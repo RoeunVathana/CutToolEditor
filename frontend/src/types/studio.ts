@@ -85,10 +85,17 @@ export interface CanvasLayer {
   fontFamily?: string;
   fontSize?: number;
   fontWeight?: number;
+  fontStyle?: 'normal' | 'italic';
   textAlign?: 'left' | 'center' | 'right';
   lineHeight?: number;
+  letterSpacing?: number;
+  textTransform?: 'none' | 'uppercase' | 'capitalize';
   color?: string;
   textShadow?: boolean;
+  textEffect?: 'none' | 'shadow' | 'neon' | 'outline' | 'gradient' | 'pill' | 'retro';
+  textGradient?: string;
+  textBgColor?: string;
+  textStrokeColor?: string;
   // Image props
   src?: string;
   fit?: 'cover' | 'contain';

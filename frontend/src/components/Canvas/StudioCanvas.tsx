@@ -520,23 +520,64 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                       }}
                     />
                   ) : (
-                    <div
-                      style={{
-                        width: '100%',
-                        height: '100%',
-                        fontFamily: layer.fontFamily || 'Inter, sans-serif',
-                        fontSize: layer.fontSize || 24,
-                        fontWeight: layer.fontWeight || 600,
-                        textAlign: layer.textAlign || 'left',
-                        lineHeight: layer.lineHeight || 1.25,
-                        color: layer.color || '#111827',
-                        textShadow: layer.textShadow ? '0 4px 14px rgba(0,0,0,0.35)' : 'none',
-                        whiteSpace: 'pre-wrap',
-                        wordBreak: 'break-word',
-                      }}
-                    >
-                      {layer.text}
-                    </div>
+                    (() => {
+                      const effect = layer.textEffect || (layer.textShadow ? 'shadow' : 'none');
+                      const baseColor = layer.color || '#111827';
+                      const effectStyle: React.CSSProperties = {};
+
+                      if (effect === 'shadow') {
+                        effectStyle.textShadow = '0 6px 20px rgba(0, 0, 0, 0.35), 0 2px 6px rgba(0, 0, 0, 0.22)';
+                      } else if (effect === 'neon') {
+                        effectStyle.textShadow = `0 0 8px ${baseColor}, 0 0 22px ${baseColor}, 0 0 42px ${baseColor}`;
+                      } else if (effect === 'retro') {
+                        effectStyle.textShadow = `3px 3px 0px ${layer.textStrokeColor || '#0F172A'}, 6px 6px 0px rgba(99,102,241,0.45)`;
+                      } else if (effect === 'outline') {
+                        effectStyle.WebkitTextStroke = `2px ${layer.textStrokeColor || '#0F172A'}`;
+                        effectStyle.paintOrder = 'stroke fill';
+                      } else if (effect === 'gradient') {
+                        effectStyle.backgroundImage =
+                          layer.textGradient || 'linear-gradient(135deg, #9AF2C1 0%, #BCA6FF 100%)';
+                        effectStyle.WebkitBackgroundClip = 'text';
+                        effectStyle.backgroundClip = 'text';
+                        effectStyle.WebkitTextFillColor = 'transparent';
+                      } else if (effect === 'pill') {
+                        effectStyle.background = layer.textBgColor || '#111827';
+                        effectStyle.padding = '8px 18px';
+                        effectStyle.borderRadius = 999;
+                        effectStyle.boxShadow = '0 8px 24px rgba(0,0,0,0.28)';
+                        effectStyle.display = 'flex';
+                        effectStyle.alignItems = 'center';
+                        effectStyle.justifyContent =
+                          layer.textAlign === 'center'
+                            ? 'center'
+                            : layer.textAlign === 'right'
+                              ? 'flex-end'
+                              : 'flex-start';
+                      }
+
+                      return (
+                        <div
+                          style={{
+                            width: '100%',
+                            height: '100%',
+                            fontFamily: layer.fontFamily || 'Plus Jakarta Sans, Inter, sans-serif',
+                            fontSize: layer.fontSize || 24,
+                            fontWeight: layer.fontWeight || 600,
+                            fontStyle: layer.fontStyle || 'normal',
+                            textAlign: layer.textAlign || 'left',
+                            lineHeight: layer.lineHeight || 1.25,
+                            letterSpacing: layer.letterSpacing ? `${layer.letterSpacing}px` : undefined,
+                            textTransform: layer.textTransform || 'none',
+                            color: baseColor,
+                            whiteSpace: 'pre-wrap',
+                            wordBreak: 'break-word',
+                            ...effectStyle,
+                          }}
+                        >
+                          {layer.text}
+                        </div>
+                      );
+                    })()
                   ))}
 
                 {/* Resize Handles */}

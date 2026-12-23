@@ -99,8 +99,22 @@ export const ExportShareModal: React.FC<ExportShareModalProps> = ({
         } else if (layer.type === 'text' && layer.text) {
           const fs = layer.fontSize || 24;
           const lh = (layer.lineHeight || 1.25) * fs;
+          const effect = layer.textEffect || (layer.textShadow ? 'shadow' : 'none');
+          if (effect === 'pill') {
+            ctx.fillStyle = layer.textBgColor || '#111827';
+            ctx.beginPath();
+            ctx.roundRect(layer.x, layer.y, layer.width, layer.height, 999);
+            ctx.fill();
+          }
+          if (effect === 'shadow' || effect === 'neon' || effect === 'retro') {
+            ctx.shadowColor =
+              effect === 'neon' ? layer.color || '#9AF2C1' : 'rgba(0,0,0,0.38)';
+            ctx.shadowBlur = effect === 'neon' ? 22 : effect === 'retro' ? 0 : 14;
+            ctx.shadowOffsetX = effect === 'retro' ? 4 : 0;
+            ctx.shadowOffsetY = effect === 'retro' ? 4 : effect === 'shadow' ? 4 : 0;
+          }
           ctx.fillStyle = layer.color || '#111827';
-          ctx.font = `${layer.fontWeight || 600} ${fs}px ${layer.fontFamily || 'sans-serif'}`;
+          ctx.font = `${layer.fontStyle === 'italic' ? 'italic ' : ''}${layer.fontWeight || 600} ${fs}px ${layer.fontFamily || 'sans-serif'}`;
           ctx.textAlign = layer.textAlign || 'left';
           const textX =
             layer.textAlign === 'center'
@@ -108,8 +122,18 @@ export const ExportShareModal: React.FC<ExportShareModalProps> = ({
               : layer.textAlign === 'right'
                 ? layer.x + layer.width
                 : layer.x;
-          layer.text.split('\n').forEach((line, idx) => {
-            ctx.fillText(line, textX, layer.y + fs + idx * lh, layer.width);
+          const rawText =
+            layer.textTransform === 'uppercase'
+              ? layer.text.toUpperCase()
+              : layer.text;
+          rawText.split('\n').forEach((line, idx) => {
+            const yPos = layer.y + fs + idx * lh;
+            if (effect === 'outline') {
+              ctx.strokeStyle = layer.textStrokeColor || '#0F172A';
+              ctx.lineWidth = 3;
+              ctx.strokeText(line, textX, yPos, layer.width);
+            }
+            ctx.fillText(line, textX, yPos, layer.width);
           });
         } else if (layer.type === 'image' && layer.src) {
           try {

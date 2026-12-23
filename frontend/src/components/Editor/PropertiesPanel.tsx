@@ -26,6 +26,138 @@ interface PropertiesPanelProps {
 
 const QUICK_COLORS = ['#FFFFFF', '#0F172A', '#9AF2C1', '#BCA6FF', '#F4C56B', '#F38C8C', '#60A5FA'];
 
+const TEXT_GRADIENTS = [
+  { name: 'Mint Violet', css: 'linear-gradient(135deg, #9AF2C1 0%, #BCA6FF 100%)' },
+  { name: 'Sunset Pop', css: 'linear-gradient(135deg, #F59E0B 0%, #EC4899 100%)' },
+  { name: 'Cyber Sky', css: 'linear-gradient(135deg, #38BDF8 0%, #818CF8 100%)' },
+  { name: 'Warm Gold', css: 'linear-gradient(135deg, #FDE68A 0%, #D97706 100%)' },
+];
+
+const COOL_TEXT_PRESETS: Array<{
+  id: string;
+  label: string;
+  previewStyle: React.CSSProperties;
+  patch: Partial<CanvasLayer>;
+}> = [
+  {
+    id: 'gradient',
+    label: 'Gradient',
+    previewStyle: {
+      fontFamily: 'Syne, sans-serif',
+      fontWeight: 800,
+      backgroundImage: 'linear-gradient(135deg, #9AF2C1, #BCA6FF)',
+      WebkitBackgroundClip: 'text',
+      WebkitTextFillColor: 'transparent',
+    },
+    patch: {
+      fontFamily: 'Syne, Plus Jakarta Sans, sans-serif',
+      fontWeight: 800,
+      fontStyle: 'normal',
+      textEffect: 'gradient',
+      textGradient: 'linear-gradient(135deg, #9AF2C1 0%, #BCA6FF 100%)',
+      letterSpacing: -0.5,
+    },
+  },
+  {
+    id: 'neon',
+    label: 'Neon Glow',
+    previewStyle: {
+      fontFamily: 'Space Grotesk, sans-serif',
+      fontWeight: 700,
+      color: '#9AF2C1',
+      textShadow: '0 0 8px #9AF2C1, 0 0 18px #9AF2C1',
+    },
+    patch: {
+      fontFamily: 'Space Grotesk, sans-serif',
+      fontWeight: 700,
+      fontStyle: 'normal',
+      color: '#9AF2C1',
+      textEffect: 'neon',
+      letterSpacing: 1,
+    },
+  },
+  {
+    id: 'poster',
+    label: '3D Poster',
+    previewStyle: {
+      fontFamily: 'Bebas Neue, sans-serif',
+      letterSpacing: 1.5,
+      color: '#F4C56B',
+      textShadow: '2px 2px 0 #0F172A',
+    },
+    patch: {
+      fontFamily: 'Bebas Neue, sans-serif',
+      fontWeight: 700,
+      fontStyle: 'normal',
+      textTransform: 'uppercase',
+      color: '#F4C56B',
+      textEffect: 'retro',
+      textStrokeColor: '#0F172A',
+      letterSpacing: 2,
+    },
+  },
+  {
+    id: 'luxury',
+    label: 'Luxury',
+    previewStyle: {
+      fontFamily: 'Playfair Display, serif',
+      fontStyle: 'italic',
+      fontWeight: 700,
+      color: '#F5F7FA',
+    },
+    patch: {
+      fontFamily: 'Playfair Display, Georgia, serif',
+      fontWeight: 700,
+      fontStyle: 'italic',
+      textTransform: 'none',
+      textEffect: 'shadow',
+      letterSpacing: 0.5,
+    },
+  },
+  {
+    id: 'outline',
+    label: 'Sticker',
+    previewStyle: {
+      fontFamily: 'Plus Jakarta Sans, sans-serif',
+      fontWeight: 800,
+      color: '#FFFFFF',
+      WebkitTextStroke: '1px #6366F1',
+    },
+    patch: {
+      fontFamily: 'Plus Jakarta Sans, Inter, sans-serif',
+      fontWeight: 800,
+      fontStyle: 'normal',
+      color: '#FFFFFF',
+      textEffect: 'outline',
+      textStrokeColor: '#1E1B4B',
+      letterSpacing: 0.5,
+    },
+  },
+  {
+    id: 'pill',
+    label: 'Badge Pill',
+    previewStyle: {
+      fontFamily: 'JetBrains Mono, monospace',
+      fontWeight: 700,
+      fontSize: 11,
+      background: '#9AF2C1',
+      color: '#090C11',
+      padding: '2px 8px',
+      borderRadius: 999,
+    },
+    patch: {
+      fontFamily: 'JetBrains Mono, monospace',
+      fontWeight: 700,
+      fontStyle: 'normal',
+      textTransform: 'uppercase',
+      color: '#090C11',
+      textEffect: 'pill',
+      textBgColor: '#9AF2C1',
+      letterSpacing: 1,
+    },
+  },
+];
+
 export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   layer,
   pageBackground,
@@ -166,142 +298,317 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
         />
       </div>
 
-      {/* TEXT CONTROLS (prioritized at top when text is selected!) */}
+      {/* TEXT CONTROLS (with 1-Click Cool Style Presets!) */}
       {layer.type === 'text' && (
-        <div className="panel-section">
-          <div className="panel-title">Typography</div>
-          <textarea
-            className="input"
-            rows={3}
-            value={layer.text || ''}
-            onChange={(e) => onUpdateLayer(layer.id, { text: e.target.value }, true)}
-          />
-
-          {overflowing && (
-            <div
-              style={{
-                padding: 10,
-                borderRadius: 8,
-                background: 'rgba(244, 197, 107, 0.13)',
-                border: '1px solid rgba(244, 197, 107, 0.35)',
-                fontSize: 11.5,
-                color: 'var(--warning)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 8,
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
-                <AlertTriangle size={14} /> Text overflows box
-              </div>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button
-                  className="btn btn-secondary btn-sm"
-                  onClick={() =>
-                    onUpdateLayer(
-                      layer.id,
-                      { fontSize: Math.max(12, Math.round((layer.fontSize || 24) * 0.85)) },
-                      true
-                    )
-                  }
-                >
-                  Fit text
-                </button>
-                <button
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => onUpdateLayer(layer.id, { height: layer.height + 40 }, true)}
-                >
-                  Resize box
-                </button>
-              </div>
+        <>
+          <div className="panel-section">
+            <div className="panel-title">
+              <span style={{ color: 'var(--accent)' }}>Cool Text Styles</span>
+              <span style={{ fontSize: 10, fontWeight: 500, textTransform: 'none' }}>1-Click</span>
             </div>
-          )}
-
-          <select
-            className="input"
-            value={layer.fontFamily || 'Inter, system-ui, sans-serif'}
-            onChange={(e) => onUpdateLayer(layer.id, { fontFamily: e.target.value }, true)}
-          >
-            <option value="Plus Jakarta Sans, Inter, sans-serif">Plus Jakarta Sans</option>
-            <option value="Inter, system-ui, sans-serif">Inter (Sans)</option>
-            <option value="Georgia, serif">Georgia (Serif)</option>
-            <option value="ui-monospace, Consolas, monospace">Monospace</option>
-          </select>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-            <div>
-              <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Size (px)</label>
-              <input
-                className="input"
-                type="number"
-                min={8}
-                max={160}
-                value={layer.fontSize || 24}
-                onChange={(e) => onUpdateLayer(layer.id, { fontSize: Number(e.target.value) }, true)}
-              />
-            </div>
-            <div>
-              <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Weight</label>
-              <select
-                className="input"
-                value={layer.fontWeight || 600}
-                onChange={(e) => onUpdateLayer(layer.id, { fontWeight: Number(e.target.value) }, true)}
-              >
-                <option value={400}>Regular</option>
-                <option value={500}>Medium</option>
-                <option value={700}>Bold</option>
-                <option value={800}>Extra Bold</option>
-              </select>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-            <div className="pill-tabs" style={{ flex: 1 }}>
-              {(
-                [
-                  ['left', <AlignLeft key="l" size={14} />],
-                  ['center', <AlignCenter key="c" size={14} />],
-                  ['right', <AlignRight key="r" size={14} />],
-                ] as const
-              ).map(([align, icon]) => (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+              {COOL_TEXT_PRESETS.map((preset) => (
                 <button
-                  key={align}
-                  className={`pill-tab${layer.textAlign === align ? ' active' : ''}`}
-                  style={{ flex: 1, padding: '5px 0' }}
-                  onClick={() => onUpdateLayer(layer.id, { textAlign: align }, true)}
+                  key={preset.id}
+                  onClick={() => onUpdateLayer(layer.id, preset.patch, true)}
+                  style={{
+                    padding: '9px 6px',
+                    borderRadius: 8,
+                    background: '#0B0F16',
+                    border: '1px solid var(--border-strong)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    minHeight: 40,
+                    fontSize: 12.5,
+                    transition: 'border-color 0.14s, transform 0.12s',
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.borderColor = 'var(--accent)';
+                    e.currentTarget.style.transform = 'translateY(-1px)';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.borderColor = 'var(--border-strong)';
+                    e.currentTarget.style.transform = 'none';
+                  }}
                 >
-                  {icon}
+                  <span style={preset.previewStyle}>{preset.label}</span>
                 </button>
               ))}
             </div>
-            <input
-              type="color"
-              value={layer.color || '#111827'}
-              onChange={(e) => onUpdateLayer(layer.id, { color: e.target.value }, true)}
-              style={{ width: 34, height: 32, border: 'none', background: 'transparent', cursor: 'pointer' }}
-            />
           </div>
 
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {QUICK_COLORS.map((c) => (
-              <button
-                key={c}
-                onClick={() => onUpdateLayer(layer.id, { color: c }, true)}
-                title={c}
+          <div className="panel-section">
+            <div className="panel-title">Typography &amp; Effects</div>
+            <textarea
+              className="input"
+              rows={2}
+              value={layer.text || ''}
+              onChange={(e) => onUpdateLayer(layer.id, { text: e.target.value }, true)}
+            />
+
+            {overflowing && (
+              <div
                 style={{
-                  width: 22,
-                  height: 22,
-                  borderRadius: 999,
-                  background: c,
-                  border:
-                    layer.color?.toLowerCase() === c.toLowerCase()
-                      ? '2px solid var(--accent)'
-                      : '1px solid var(--border-strong)',
+                  padding: 10,
+                  borderRadius: 8,
+                  background: 'rgba(244, 197, 107, 0.13)',
+                  border: '1px solid rgba(244, 197, 107, 0.35)',
+                  fontSize: 11.5,
+                  color: 'var(--warning)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
                 }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+                  <AlertTriangle size={14} /> Text overflows box
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    onClick={() =>
+                      onUpdateLayer(
+                        layer.id,
+                        { fontSize: Math.max(12, Math.round((layer.fontSize || 24) * 0.85)) },
+                        true
+                      )
+                    }
+                  >
+                    Fit text
+                  </button>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => onUpdateLayer(layer.id, { height: layer.height + 40 }, true)}
+                  >
+                    Resize box
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <select
+              className="input"
+              value={layer.fontFamily || 'Plus Jakarta Sans, Inter, sans-serif'}
+              onChange={(e) => onUpdateLayer(layer.id, { fontFamily: e.target.value }, true)}
+            >
+              <option value="Plus Jakarta Sans, Inter, sans-serif">Plus Jakarta Sans (Modern)</option>
+              <option value="Syne, Plus Jakarta Sans, sans-serif">Syne (Bold Display)</option>
+              <option value="Space Grotesk, sans-serif">Space Grotesk (Tech)</option>
+              <option value="Bebas Neue, sans-serif">Bebas Neue (Poster Caps)</option>
+              <option value="Playfair Display, Georgia, serif">Playfair Display (Luxury Serif)</option>
+              <option value="Pacifico, cursive">Pacifico (Stylish Script)</option>
+              <option value="JetBrains Mono, monospace">JetBrains Mono (Studio Mono)</option>
+              <option value="Noto Sans Khmer, Plus Jakarta Sans, sans-serif">Noto Sans Khmer (ខ្មែរ + Clean)</option>
+            </select>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <div>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Size (px)</label>
+                <input
+                  className="input"
+                  type="number"
+                  min={8}
+                  max={180}
+                  value={layer.fontSize || 24}
+                  onChange={(e) => onUpdateLayer(layer.id, { fontSize: Number(e.target.value) }, true)}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Weight</label>
+                <select
+                  className="input"
+                  value={layer.fontWeight || 600}
+                  onChange={(e) => onUpdateLayer(layer.id, { fontWeight: Number(e.target.value) }, true)}
+                >
+                  <option value={400}>Regular</option>
+                  <option value={500}>Medium</option>
+                  <option value={600}>SemiBold</option>
+                  <option value={700}>Bold</option>
+                  <option value={800}>Extra Bold</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Alignment + Italic + Uppercase + Color */}
+            <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+              <div className="pill-tabs" style={{ flex: 1 }}>
+                {(
+                  [
+                    ['left', <AlignLeft key="l" size={14} />],
+                    ['center', <AlignCenter key="c" size={14} />],
+                    ['right', <AlignRight key="r" size={14} />],
+                  ] as const
+                ).map(([align, icon]) => (
+                  <button
+                    key={align}
+                    className={`pill-tab${layer.textAlign === align ? ' active' : ''}`}
+                    style={{ flex: 1, padding: '5px 0' }}
+                    onClick={() => onUpdateLayer(layer.id, { textAlign: align }, true)}
+                  >
+                    {icon}
+                  </button>
+                ))}
+              </div>
+              <button
+                className={layer.fontStyle === 'italic' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                style={{ padding: '6px 9px', fontStyle: 'italic' }}
+                title="Italic"
+                onClick={() =>
+                  onUpdateLayer(
+                    layer.id,
+                    { fontStyle: layer.fontStyle === 'italic' ? 'normal' : 'italic' },
+                    true
+                  )
+                }
+              >
+                I
+              </button>
+              <button
+                className={layer.textTransform === 'uppercase' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                style={{ padding: '6px 7px', fontSize: 11 }}
+                title="Uppercase"
+                onClick={() =>
+                  onUpdateLayer(
+                    layer.id,
+                    { textTransform: layer.textTransform === 'uppercase' ? 'none' : 'uppercase' },
+                    true
+                  )
+                }
+              >
+                AA
+              </button>
+              <input
+                type="color"
+                value={layer.color || '#111827'}
+                onChange={(e) => onUpdateLayer(layer.id, { color: e.target.value }, true)}
+                style={{ width: 32, height: 30, border: 'none', background: 'transparent', cursor: 'pointer' }}
               />
-            ))}
+            </div>
+
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {QUICK_COLORS.map((c) => (
+                <button
+                  key={c}
+                  onClick={() => onUpdateLayer(layer.id, { color: c }, true)}
+                  title={c}
+                  style={{
+                    width: 22,
+                    height: 22,
+                    borderRadius: 999,
+                    background: c,
+                    border:
+                      layer.color?.toLowerCase() === c.toLowerCase()
+                        ? '2px solid var(--accent)'
+                        : '1px solid var(--border-strong)',
+                  }}
+                />
+              ))}
+            </div>
+
+            {/* Spacing & Line Height */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <div>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  Letter Spacing ({layer.letterSpacing ?? 0}px)
+                </label>
+                <input
+                  type="range"
+                  min={-2}
+                  max={12}
+                  step={0.5}
+                  value={layer.letterSpacing ?? 0}
+                  onChange={(e) =>
+                    onUpdateLayer(layer.id, { letterSpacing: Number(e.target.value) }, true)
+                  }
+                  style={{ width: '100%' }}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  Line Height ({(layer.lineHeight ?? 1.25).toFixed(2)})
+                </label>
+                <input
+                  type="range"
+                  min={0.9}
+                  max={2}
+                  step={0.05}
+                  value={layer.lineHeight ?? 1.25}
+                  onChange={(e) =>
+                    onUpdateLayer(layer.id, { lineHeight: Number(e.target.value) }, true)
+                  }
+                  style={{ width: '100%' }}
+                />
+              </div>
+            </div>
+
+            {/* Text Effect Selector */}
+            <div>
+              <label style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', marginBottom: 6 }}>
+                Text Effect
+              </label>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 5 }}>
+                {(['none', 'shadow', 'neon', 'gradient', 'outline', 'pill', 'retro'] as const).map(
+                  (eff) => (
+                    <button
+                      key={eff}
+                      className={
+                        (layer.textEffect || 'none') === eff
+                          ? 'btn btn-primary btn-sm'
+                          : 'btn btn-secondary btn-sm'
+                      }
+                      style={{ padding: '4px 4px', fontSize: 11, textTransform: 'capitalize' }}
+                      onClick={() => onUpdateLayer(layer.id, { textEffect: eff }, true)}
+                    >
+                      {eff}
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
+
+            {layer.textEffect === 'gradient' && (
+              <div>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', marginBottom: 6 }}>
+                  Gradient Palette
+                </label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                  {TEXT_GRADIENTS.map((g) => (
+                    <button
+                      key={g.name}
+                      onClick={() => onUpdateLayer(layer.id, { textGradient: g.css }, true)}
+                      style={{
+                        padding: '6px 8px',
+                        borderRadius: 7,
+                        background: g.css,
+                        color: '#090C11',
+                        fontWeight: 700,
+                        fontSize: 11,
+                        border:
+                          layer.textGradient === g.css
+                            ? '2px solid #FFFFFF'
+                            : '1px solid rgba(255,255,255,0.2)',
+                      }}
+                    >
+                      {g.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {layer.textEffect === 'pill' && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Pill Background</label>
+                <input
+                  type="color"
+                  value={layer.textBgColor || '#9AF2C1'}
+                  onChange={(e) => onUpdateLayer(layer.id, { textBgColor: e.target.value }, true)}
+                />
+              </div>
+            )}
           </div>
-        </div>
+        </>
       )}
 
       {/* IMAGE CONTROLS (prioritized at top when image is selected!) */}
