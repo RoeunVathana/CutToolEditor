@@ -29,6 +29,66 @@ export const DEFAULT_BRAND_KIT: BrandKit = {
 
 export const FORMAT_PRESETS: FormatPreset[] = [
   {
+    id: 'instagram-post',
+    name: 'Instagram Post',
+    category: 'Social',
+    width: 1080,
+    height: 1080,
+    unit: 'px',
+    mode: 'design',
+    description: 'Square 1:1 feed post for Instagram & campaigns',
+  },
+  {
+    id: 'instagram-story',
+    name: 'Instagram Story',
+    category: 'Social',
+    width: 1080,
+    height: 1920,
+    unit: 'px',
+    mode: 'design',
+    description: 'Vertical 9:16 story & reel cover',
+  },
+  {
+    id: 'facebook-post',
+    name: 'Facebook Post',
+    category: 'Social',
+    width: 1200,
+    height: 630,
+    unit: 'px',
+    mode: 'design',
+    description: 'Landscape social post & link share banner',
+  },
+  {
+    id: 'tiktok-video',
+    name: 'TikTok Video',
+    category: 'Video',
+    width: 540,
+    height: 960,
+    unit: 'px',
+    mode: 'video',
+    description: '9:16 vertical video with timeline, audio & captions',
+  },
+  {
+    id: 'youtube-thumbnail',
+    name: 'YouTube Thumbnail',
+    category: 'Social',
+    width: 1280,
+    height: 720,
+    unit: 'px',
+    mode: 'design',
+    description: '16:9 high-impact video cover thumbnail',
+  },
+  {
+    id: 'youtube-video',
+    name: 'YouTube Video',
+    category: 'Video',
+    width: 960,
+    height: 540,
+    unit: 'px',
+    mode: 'video',
+    description: '16:9 widescreen video & demo project',
+  },
+  {
     id: 'product-card',
     name: 'Product Card',
     category: 'E-commerce',
@@ -39,36 +99,6 @@ export const FORMAT_PRESETS: FormatPreset[] = [
     description: 'Square 1:1 card for storefronts & marketplaces',
   },
   {
-    id: 'social-post',
-    name: 'Social Post (4:5)',
-    category: 'Social',
-    width: 800,
-    height: 1000,
-    unit: 'px',
-    mode: 'design',
-    description: 'High-impact vertical feed post',
-  },
-  {
-    id: 'catalog-page',
-    name: 'Catalog Page',
-    category: 'Print & PDF',
-    width: 794,
-    height: 1123,
-    unit: 'px',
-    mode: 'design',
-    description: 'A4 product lookbook & spec sheet',
-  },
-  {
-    id: 'ad-banner',
-    name: 'Ad Banner',
-    category: 'Advertising',
-    width: 1200,
-    height: 628,
-    unit: 'px',
-    mode: 'design',
-    description: 'Landscape campaign display ad',
-  },
-  {
     id: 'flyer',
     name: 'Promo Flyer',
     category: 'Print & PDF',
@@ -76,27 +106,17 @@ export const FORMAT_PRESETS: FormatPreset[] = [
     height: 1100,
     unit: 'px',
     mode: 'design',
-    description: 'Promotional product flyer',
+    description: 'Promotional product & event flyer',
   },
   {
-    id: 'video-reel',
-    name: 'Vertical Video Reel',
-    category: 'Video',
-    width: 540,
-    height: 960,
+    id: 'audio-promo',
+    name: 'Audio & Captions',
+    category: 'Audio',
+    width: 800,
+    height: 800,
     unit: 'px',
-    mode: 'video',
-    description: '9:16 short-form product video',
-  },
-  {
-    id: 'video-wide',
-    name: 'Widescreen Video',
-    category: 'Video',
-    width: 960,
-    height: 540,
-    unit: 'px',
-    mode: 'video',
-    description: '16:9 product demo & ad',
+    mode: 'audio',
+    description: 'Voiceover, music mix & synced caption studio',
   },
 ];
 
@@ -899,15 +919,18 @@ export function createBlankProject(opts: {
   width: number;
   height: number;
   unit: 'px' | 'in' | 'mm';
-  mode: 'design' | 'video';
+  mode: 'design' | 'video' | 'audio' | 'template';
   formatLabel: string;
+  background?: string;
+  fps?: number;
 }): StudioProject {
   const now = new Date().toISOString();
+  const isMedia = opts.mode === 'video' || opts.mode === 'audio';
   const pages = [
     {
       id: 'page-1',
       name: 'Page 1',
-      background: opts.mode === 'video' ? '#111827' : '#ffffff',
+      background: opts.background || (isMedia ? '#111827' : '#ffffff'),
       layers: [],
     },
   ];
@@ -918,10 +941,11 @@ export function createBlankProject(opts: {
     width: opts.width,
     height: opts.height,
     unit: opts.unit,
-    category: 'Custom',
+    fps: opts.fps || 30,
+    category: opts.mode === 'audio' ? 'Audio' : opts.mode === 'video' ? 'Video' : 'Custom',
     formatLabel: opts.formatLabel,
     pages,
-    videoClips: opts.mode === 'video' ? JSON.parse(JSON.stringify(DEFAULT_VIDEO_CLIPS)) : [],
+    videoClips: isMedia ? JSON.parse(JSON.stringify(DEFAULT_VIDEO_CLIPS)) : [],
     editorState: { ...DEFAULT_SCHOOL_PROMO_EDITOR_STATE },
     exportHistory: [],
     brandKit: { ...DEFAULT_BRAND_KIT },

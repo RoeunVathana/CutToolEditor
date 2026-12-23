@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { StudioProject, TemplateItem } from './types/studio';
+import type { StudioProject, TemplateItem, UserRole } from './types/studio';
+import { getRolePermissions } from './services/roleService';
 import {
   TEMPLATE_GALLERY,
   createBlankProject,
@@ -21,6 +22,7 @@ import {
 const STORAGE_PROJECTS_KEY = 'cuttool_studio_projects_v1';
 const STORAGE_FAVS_KEY = 'cuttool_studio_favs_v1';
 const STORAGE_ONBOARDED_KEY = 'cuttool_onboarded_v1';
+const STORAGE_ROLE_KEY = 'cuttool_user_role_v1';
 
 function loadInitialProjects(): StudioProject[] {
   try {
@@ -59,6 +61,26 @@ export function App() {
     }
   });
   const [showTourOnOpen, setShowTourOnOpen] = useState(false);
+  const [userRole, setUserRole] = useState<UserRole>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_ROLE_KEY) as UserRole | null;
+      if (saved === 'owner' || saved === 'editor' || saved === 'reviewer' || saved === 'viewer') {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return 'owner';
+  });
+
+  const handleChangeRole = (nextRole: UserRole) => {
+    setUserRole(nextRole);
+    try {
+      localStorage.setItem(STORAGE_ROLE_KEY, nextRole);
+    } catch {
+      // ignore
+    }
+  };
 
   // Load projects from PostgreSQL on startup if backend DB is connected
   useEffect(() => {
@@ -143,6 +165,10 @@ export function App() {
   };
 
   const handleDeleteProject = (projectId: string) => {
+    if (!getRolePermissions(userRole).canDeleteProject) {
+      window.alert(`Role "${userRole}" does not have permission to delete projects. Switch to Owner in the sidebar.`);
+      return;
+    }
     const target = projects.find((p) => p.id === projectId);
     if (!target) return;
     if (!window.confirm(`Move "${target.name}" to Trash? You can restore it later.`)) return;
@@ -172,11 +198,39 @@ export function App() {
   };
 
   const handlePermanentDeleteProject = (projectId: string) => {
+    if (!getRolePermissions(userRole).canDeleteProject) {
+      window.alert(`Role "${userRole}" cannot permanently delete projects.`);
+      return;
+    }
     const target = projects.find((p) => p.id === projectId);
     if (!target) return;
     if (!window.confirm(`Permanently delete "${target.name}"? This action can’t be undone.`)) return;
     setProjects((prev) => prev.filter((p) => p.id !== projectId));
     void deleteProjectInDb(projectId, true);
+  };
+
+  const handleToggleFavoriteProject = (projectId: string) => {
+    setProjects((prev) =>
+      prev.map((p) => {
+        if (p.id !== projectId) return p;
+        const next = { ...p, isFavorite: !p.isFavorite, updatedAt: new Date().toISOString() };
+        void syncProjectToDb(next);
+        return next;
+      })
+    );
+  };
+
+  const handleSaveProjectAsTemplate = (proj: StudioProject) => {
+    const now = new Date().toISOString();
+    const savedCopy: StudioProject = {
+      ...JSON.parse(JSON.stringify(proj)),
+      id: `tpl-saved-${Date.now()}`,
+      name: proj.name.includes('(Template)') ? proj.name : `${proj.name} (Template)`,
+      isTemplate: true,
+      updatedAt: now,
+    };
+    setProjects((prev) => [savedCopy, ...prev]);
+    void syncProjectToDb(savedCopy);
   };
 
   const handleMoveProjectToFolder = (projectId: string, folder: string) => {
@@ -217,6 +271,8 @@ export function App() {
     return (
       <EditorWorkspace
         project={activeProject}
+        userRole={userRole}
+        favoriteTemplateIds={favoriteTemplateIds}
         initialShowTour={showTourOnOpen}
         onTourClosed={() => setShowTourOnOpen(false)}
         onUpdateProject={(updated) => {
@@ -224,17 +280,9 @@ export function App() {
           void syncProjectToDb(updated);
         }}
         onBackToDashboard={() => setView('dashboard')}
-        onSaveAsTemplate={(proj) => {
-          const now = new Date().toISOString();
-          const savedCopy: StudioProject = {
-            ...JSON.parse(JSON.stringify(proj)),
-            id: `tpl-saved-${Date.now()}`,
-            name: `${proj.name} (Template)`,
-            isTemplate: true,
-            updatedAt: now,
-          };
-          setProjects((prev) => [savedCopy, ...prev]);
-        }}
+        onSaveAsTemplate={handleSaveProjectAsTemplate}
+        onToggleFavoriteTemplate={handleToggleFav}
+        onUseTemplateInNewProject={(tpl) => handleUseTemplate(tpl)}
         onCreateBulkProjects={(newProjects) => setProjects((prev) => [...newProjects, ...prev])}
       />
     );
@@ -267,10 +315,18 @@ export function App() {
       ) : (
         <HomeDashboard
           projects={projects}
+          userRole={userRole}
           favoriteTemplateIds={favoriteTemplateIds}
+          onChangeRole={handleChangeRole}
           onOpenCreateNew={(tab = 'template') => setCreateModalTab(tab)}
           onOpenGallery={() => setView('gallery')}
-          onOpenAdmin={() => setView('admin')}
+          onOpenAdmin={() => {
+            if (!getRolePermissions(userRole).canAccessAdmin) {
+              window.alert('Admin Dashboard requires Owner role. Switch to Owner in the left sidebar.');
+              return;
+            }
+            setView('admin');
+          }}
           onOpenProject={(id) => {
             setActiveProjectId(id);
             setView('editor');
@@ -281,6 +337,11 @@ export function App() {
           onPermanentDeleteProject={handlePermanentDeleteProject}
           onMoveProjectToFolder={handleMoveProjectToFolder}
           onRenameProject={handleRenameProject}
+          onToggleFavoriteProject={handleToggleFavoriteProject}
+          onSaveAsTemplate={(projectId) => {
+            const found = projects.find((p) => p.id === projectId);
+            if (found) handleSaveProjectAsTemplate(found);
+          }}
           onUseTemplate={(tpl) => handleUseTemplate(tpl)}
           onToggleFavoriteTemplate={handleToggleFav}
           onQuickTask={handleQuickTask}

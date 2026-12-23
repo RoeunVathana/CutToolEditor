@@ -2,7 +2,9 @@ import type { EditorState, ExportSnapshot } from './editor';
 
 export type Unit = 'px' | 'in' | 'mm';
 
-export type ProjectMode = 'design' | 'video';
+export type ProjectMode = 'design' | 'video' | 'audio' | 'template';
+
+export type UserRole = 'owner' | 'editor' | 'reviewer' | 'viewer';
 
 export type ProjectStatus =
   | 'draft'
@@ -122,7 +124,7 @@ export interface DesignPage {
 export interface VideoClip {
   id: string;
   name: string;
-  track: 'video' | 'overlay' | 'text' | 'caption' | 'audio';
+  track: 'video' | 'overlay' | 'text' | 'caption' | 'audio' | 'sfx';
   startSec: number;
   durationSec: number;
   color: string;
@@ -184,6 +186,8 @@ export interface StudioProject {
   unit: Unit;
   category: string;
   formatLabel: string;
+  fps?: number;
+  isFavorite?: boolean;
   isTemplate?: boolean;
   templateId?: string;
   pages: DesignPage[];

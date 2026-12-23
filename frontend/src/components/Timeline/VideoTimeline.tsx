@@ -14,6 +14,7 @@ import {
   Sparkles,
   Trash2,
   Undo2,
+  Upload,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -27,8 +28,10 @@ import {
 import { useEditorHistory } from '../../hooks/useEditorHistory';
 import { createImmutableExportSnapshot } from '../../services/exportService';
 import { apiPost } from '../../services/apiClient';
+import { buildWavMixBuffer, parseSubtitles } from '../../utils/subtitleParser';
 
 interface VideoTimelineProps {
+  focusMode?: 'video' | 'audio';
   clips: VideoClip[];
   projectTitle: string;
   initialEditorState?: EditorState;
@@ -39,6 +42,7 @@ interface VideoTimelineProps {
 }
 
 export const VideoTimeline: React.FC<VideoTimelineProps> = ({
+  focusMode = 'video',
   clips,
   projectTitle,
   initialEditorState,
@@ -77,9 +81,56 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   const [selectedClipId, setSelectedClipId] = useState<string | null>(clips[0]?.id || null);
   const [pxPerSec, setPxPerSec] = useState(56);
   const [generatingCaptions, setGeneratingCaptions] = useState(false);
-  const [inspectorTab, setInspectorTab] = useState<'audio-captions' | 'clip' | 'exports'>('audio-captions');
+  const [subtitleNotice, setSubtitleNotice] = useState<string | null>(null);
+  const [prevFocusMode, setPrevFocusMode] = useState<'video' | 'audio'>(focusMode);
+  const [inspectorTab, setInspectorTab] = useState<'audio-captions' | 'clip' | 'exports'>(
+    focusMode === 'audio' ? 'audio-captions' : 'clip'
+  );
+  if (focusMode !== prevFocusMode) {
+    setPrevFocusMode(focusMode);
+    setInspectorTab(focusMode === 'audio' ? 'audio-captions' : 'clip');
+  }
   const [soloTrack, setSoloTrack] = useState<VideoClip['track'] | null>(null);
   const [mutedTracks, setMutedTracks] = useState<VideoClip['track'][]>([]);
+
+  const handleImportSubtitles = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const cues = parseSubtitles(String(reader.result || ''));
+      if (cues.length === 0) {
+        setSubtitleNotice('No valid SRT/VTT cues found in that file.');
+        return;
+      }
+      const nonCaption = clips.filter((c) => c.track !== 'caption');
+      const imported: VideoClip[] = cues.map((cue, idx) => ({
+        id: `cap-imp-${Date.now()}-${idx}`,
+        name: `Caption ${idx + 1}`,
+        track: 'caption',
+        startSec: cue.startSec,
+        durationSec: cue.durationSec,
+        color: '#f59e0b',
+        label: cue.text,
+      }));
+      onChangeClips([...nonCaption, ...imported]);
+      commitPatch({ captionsEnabled: true, captionText: cues[0].text });
+      setSubtitleNotice(`Imported ${cues.length} caption cues from ${file.name}.`);
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleDownloadWavMix = () => {
+    const wavBytes = buildWavMixBuffer(liveDraft, Math.min(12, totalDuration));
+    const blob = new Blob([wavBytes.buffer as ArrayBuffer], { type: 'audio/wav' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${projectTitle.replace(/\s+/g, '-').toLowerCase()}-mix.wav`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const totalDuration = Math.max(
     20,
@@ -256,15 +307,21 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
       text: '#ec4899',
       caption: '#f59e0b',
       audio: '#10b981',
+      sfx: '#06b6d4',
     };
     const newClip: VideoClip = {
       id: `clip-${Date.now()}`,
-      name: `New ${track}`,
+      name: track === 'sfx' ? 'Sound Effect' : `New ${track}`,
       track,
       startSec: Number(existingEnd.toFixed(1)),
-      durationSec: 2.5,
+      durationSec: track === 'sfx' ? 1.2 : 2.5,
       color: colors[track],
-      label: track === 'caption' ? liveDraft.captionText : `New ${track} clip`,
+      label:
+        track === 'caption'
+          ? liveDraft.captionText
+          : track === 'sfx'
+            ? 'Whoosh / Pop SFX'
+            : `New ${track} clip`,
       volume: track === 'audio' ? liveDraft.backgroundMusicVolume : liveDraft.voiceoverVolume,
     };
     onChangeClips([...clips, newClip]);
@@ -323,6 +380,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     { id: 'text', label: 'Text / Overlay' },
     { id: 'caption', label: 'Captions' },
     { id: 'audio', label: 'Audio' },
+    { id: 'sfx', label: 'Sound FX' },
   ];
 
   const captionPositionStyle: React.CSSProperties =
@@ -348,6 +406,15 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span
+            className="badge"
+            style={{
+              background: focusMode === 'audio' ? 'rgba(188,166,255,0.16)' : 'rgba(154,242,193,0.16)',
+              color: focusMode === 'audio' ? 'var(--accent-secondary)' : 'var(--accent)',
+            }}
+          >
+            {focusMode === 'audio' ? 'Audio & Captions Mode' : 'Video Mode'}
+          </span>
           <button
             className="btn btn-secondary"
             disabled={!canUndo}
@@ -394,6 +461,10 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                 ? `Matches Export v${latestExport.version}`
                 : 'Initial Draft'}
           </span>
+
+          <button className="btn btn-secondary btn-sm" onClick={handleDownloadWavMix}>
+            <Music size={13} /> Export WAV
+          </button>
 
           <button className="btn btn-primary" onClick={handleExportVersion}>
             <Download size={14} /> Export v{exportHistory.length + 1}
@@ -873,6 +944,19 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                       Download VTT
                     </button>
                   </div>
+
+                  <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <label
+                      className="btn btn-secondary"
+                      style={{ fontSize: 11, padding: '6px 8px', cursor: 'pointer', width: '100%' }}
+                    >
+                      <Upload size={12} /> Import SRT / VTT Subtitles
+                      <input type="file" accept=".srt,.vtt,text/plain" hidden onChange={handleImportSubtitles} />
+                    </label>
+                    {subtitleNotice && (
+                      <div style={{ fontSize: 11, color: 'var(--accent)' }}>{subtitleNotice}</div>
+                    )}
+                  </div>
                 </div>
               </div>
             )}
@@ -1113,6 +1197,9 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
           <button className="btn btn-secondary" onClick={() => handleAddClip('audio')}>
             <Music size={13} /> Audio
           </button>
+          <button className="btn btn-secondary" onClick={() => handleAddClip('sfx')}>
+            <Plus size={13} /> SFX
+          </button>
           <button
             className="btn btn-primary"
             onClick={handleGenerateCaptions}
@@ -1211,7 +1298,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                     }}
                   >
                     <span>{tr.label}</span>
-                    {(tr.id === 'audio' || tr.id === 'video') && (
+                    {(tr.id === 'audio' || tr.id === 'video' || tr.id === 'sfx') && (
                       <span style={{ display: 'flex', gap: 3 }}>
                         <button
                           title="Mute track"
@@ -1290,7 +1377,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                           gap: 6,
                         }}
                       >
-                        {clip.track === 'audio' && (
+                        {(clip.track === 'audio' || clip.track === 'sfx') && (
                           <span
                             aria-hidden="true"
                             style={{

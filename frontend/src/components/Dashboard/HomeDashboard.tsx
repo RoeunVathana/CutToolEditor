@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Bell,
+  Bookmark,
   Copy,
   Download,
   FilePlus2,
@@ -20,14 +21,17 @@ import {
   User,
   Wand2,
 } from 'lucide-react';
-import type { StudioProject, TemplateItem } from '../../types/studio';
+import type { StudioProject, TemplateItem, UserRole } from '../../types/studio';
 import { TEMPLATE_GALLERY } from '../../data/presets';
 import { formatRelativeTime } from '../../utils/canvasHelpers';
 import { STATUS_META } from '../../services/lifecycleService';
+import { getRolePermissions, ROLE_MATRIX } from '../../services/roleService';
 
 interface HomeDashboardProps {
   projects: StudioProject[];
+  userRole: UserRole;
   favoriteTemplateIds: string[];
+  onChangeRole: (role: UserRole) => void;
   onOpenCreateNew: (initialTab?: 'template' | 'blank' | 'import' | 'campaign') => void;
   onOpenGallery: () => void;
   onOpenAdmin: () => void;
@@ -38,6 +42,8 @@ interface HomeDashboardProps {
   onPermanentDeleteProject: (projectId: string) => void;
   onMoveProjectToFolder: (projectId: string, folder: string) => void;
   onRenameProject: (projectId: string, newName: string) => void;
+  onToggleFavoriteProject: (projectId: string) => void;
+  onSaveAsTemplate: (projectId: string) => void;
   onUseTemplate: (template: TemplateItem) => void;
   onToggleFavoriteTemplate: (templateId: string) => void;
   onQuickTask: (task: 'photo' | 'face' | 'background' | 'product' | 'design' | 'video') => void;
@@ -45,7 +51,9 @@ interface HomeDashboardProps {
 
 export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   projects,
+  userRole,
   favoriteTemplateIds,
+  onChangeRole,
   onOpenCreateNew,
   onOpenGallery,
   onOpenAdmin,
@@ -56,6 +64,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   onPermanentDeleteProject,
   onMoveProjectToFolder,
   onRenameProject,
+  onToggleFavoriteProject,
+  onSaveAsTemplate,
   onUseTemplate,
   onToggleFavoriteTemplate,
   onQuickTask,
@@ -64,14 +74,24 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
   const [showHelp, setShowHelp] = useState(false);
   const [showNotifs, setShowNotifs] = useState(false);
-  const [projectTab, setProjectTab] = useState<'active' | 'trash'>('active');
+  const [projectTab, setProjectTab] = useState<'active' | 'favorites' | 'templates' | 'trash'>('active');
   const [folders, setFolders] = useState<string[]>(['Campaigns', 'Social']);
   const [selectedFolder, setSelectedFolder] = useState<string>('All');
   const [sortBy, setSortBy] = useState<'updated' | 'name' | 'status'>('updated');
 
+  const rolePerms = getRolePermissions(userRole);
   const activeProjects = projects.filter((p) => p.status !== 'deleted');
+  const favoriteProjects = activeProjects.filter((p) => p.isFavorite);
+  const savedTemplateProjects = activeProjects.filter((p) => p.isTemplate);
   const trashedProjects = projects.filter((p) => p.status === 'deleted');
-  const sourceList = projectTab === 'trash' ? trashedProjects : activeProjects;
+  const sourceList =
+    projectTab === 'trash'
+      ? trashedProjects
+      : projectTab === 'favorites'
+        ? favoriteProjects
+        : projectTab === 'templates'
+          ? savedTemplateProjects
+          : activeProjects;
 
   const filteredProjects = sourceList
     .filter((p) => {
@@ -156,6 +176,32 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           </button>
 
           <button
+            className="btn"
+            onClick={() => setProjectTab('favorites')}
+            style={{
+              justifyContent: 'flex-start',
+              background: projectTab === 'favorites' ? 'rgba(244, 197, 107, 0.14)' : 'transparent',
+              color: projectTab === 'favorites' ? 'var(--warning)' : 'var(--text-secondary)',
+            }}
+          >
+            <Star size={15} /> Favorites
+            <span className="badge" style={{ marginLeft: 'auto' }}>{favoriteProjects.length}</span>
+          </button>
+
+          <button
+            className="btn"
+            onClick={() => setProjectTab('templates')}
+            style={{
+              justifyContent: 'flex-start',
+              background: projectTab === 'templates' ? 'rgba(188, 166, 255, 0.14)' : 'transparent',
+              color: projectTab === 'templates' ? 'var(--accent-secondary)' : 'var(--text-secondary)',
+            }}
+          >
+            <Bookmark size={15} /> My Templates
+            <span className="badge" style={{ marginLeft: 'auto' }}>{savedTemplateProjects.length}</span>
+          </button>
+
+          <button
             className="btn btn-ghost"
             onClick={onOpenGallery}
             style={{ justifyContent: 'flex-start' }}
@@ -205,20 +251,39 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         <div
           style={{
             marginTop: 'auto',
-            padding: 12,
+            padding: 11,
             borderRadius: 10,
-            background:
-              'linear-gradient(135deg, rgba(154, 242, 193, 0.08), rgba(188, 166, 255, 0.08))',
+            background: 'var(--bg-surface)',
             border: '1px solid var(--border)',
-            fontSize: 11.5,
+            fontSize: 11,
             color: 'var(--text-secondary)',
-            lineHeight: 1.45,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
           }}
         >
-          <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>
-            Pro Tip
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>Workspace Role</span>
+            <span className="badge" style={{ color: rolePerms.badgeColor, fontSize: 10 }}>
+              {rolePerms.label}
+            </span>
           </div>
-          Press <span className="badge">Ctrl+K</span> inside any project for quick commands &amp; Gemini AI tools.
+          <select
+            className="input"
+            aria-label="Active workspace role"
+            value={userRole}
+            onChange={(e) => onChangeRole(e.target.value as UserRole)}
+            style={{ padding: '4px 8px', fontSize: 11.5 }}
+          >
+            {(Object.keys(ROLE_MATRIX) as UserRole[]).map((r) => (
+              <option key={r} value={r}>
+                {ROLE_MATRIX[r].label}
+              </option>
+            ))}
+          </select>
+          <div style={{ fontSize: 10.5, color: 'var(--text-muted)', lineHeight: 1.35 }}>
+            {rolePerms.description}
+          </div>
         </div>
       </aside>
 
@@ -481,7 +546,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>
                   {projectTab === 'trash'
                     ? `Trash (${trashedProjects.length})`
-                    : `Recent projects (${filteredProjects.length})`}
+                    : projectTab === 'favorites'
+                      ? `Favorite projects (${filteredProjects.length})`
+                      : projectTab === 'templates'
+                        ? `My saved templates (${filteredProjects.length})`
+                        : `Recent projects (${filteredProjects.length})`}
                 </h2>
 
                 {projectTab === 'active' && (
@@ -615,7 +684,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                               color: '#F4F6F8',
                             }}
                           >
-                            {project.mode === 'video' ? 'Video' : 'Design'}
+                            {project.mode === 'video'
+                              ? 'Video'
+                              : project.mode === 'audio'
+                                ? 'Audio'
+                                : 'Design'}
                           </span>
                           <span
                             className="badge"
@@ -630,6 +703,32 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                             {STATUS_META[project.status || 'draft'].label}
                           </span>
                         </button>
+
+                        {projectTab !== 'trash' && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onToggleFavoriteProject(project.id);
+                            }}
+                            title={project.isFavorite ? 'Remove favorite' : 'Add to favorites'}
+                            aria-label={`Favorite ${project.name}`}
+                            style={{
+                              position: 'absolute',
+                              top: 118,
+                              right: 8,
+                              width: 26,
+                              height: 26,
+                              borderRadius: '50%',
+                              background: 'rgba(9, 11, 15, 0.78)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              color: project.isFavorite ? '#F4C56B' : '#CBD5E1',
+                            }}
+                          >
+                            <Star size={13} fill={project.isFavorite ? '#F4C56B' : 'none'} />
+                          </button>
+                        )}
 
                         {projectTab === 'trash' && (
                           <div style={{ display: 'flex', gap: 6, padding: '8px 12px 0' }}>
@@ -671,7 +770,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                               {project.name}
                             </div>
                             <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 1 }}>
-                              Edited {formatRelativeTime(project.updatedAt)} • {project.formatLabel}
+                              Edited {formatRelativeTime(project.updatedAt)} • {project.pages.length}p •{' '}
+                              {project.exportHistory?.length || 0} exp
                             </div>
                           </div>
 
@@ -755,7 +855,23 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                                 </button>
                                 <button
                                   className="btn btn-ghost"
-                                  style={{ width: '100%', justifyContent: 'flex-start', color: 'var(--danger)' }}
+                                  style={{ width: '100%', justifyContent: 'flex-start' }}
+                                  onClick={() => {
+                                    setMenuOpenId(null);
+                                    onSaveAsTemplate(project.id);
+                                  }}
+                                >
+                                  <Bookmark size={14} /> Save as template
+                                </button>
+                                <button
+                                  className="btn btn-ghost"
+                                  disabled={!rolePerms.canDeleteProject}
+                                  style={{
+                                    width: '100%',
+                                    justifyContent: 'flex-start',
+                                    color: 'var(--danger)',
+                                    opacity: rolePerms.canDeleteProject ? 1 : 0.45,
+                                  }}
                                   onClick={() => {
                                     setMenuOpenId(null);
                                     onDeleteProject(project.id);

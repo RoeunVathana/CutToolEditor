@@ -1,7 +1,11 @@
 import React, { useState } from 'react';
 import { AlertTriangle, CheckCircle2, Copy, Download, Share2, X } from 'lucide-react';
 import type { PreflightIssue, StudioProject } from '../../types/studio';
+import { DEFAULT_SCHOOL_PROMO_EDITOR_STATE } from '../../types/editor';
 import { buildFilterCss } from '../../utils/canvasHelpers';
+import { buildWavMixBuffer } from '../../utils/subtitleParser';
+
+export type ExportFormat = 'png' | 'jpg' | 'pdf' | 'webm' | 'wav' | 'json';
 
 interface ExportShareModalProps {
   mode: 'export' | 'share';
@@ -9,7 +13,7 @@ interface ExportShareModalProps {
   activePageId: string;
   preflightIssues: PreflightIssue[];
   onClose: () => void;
-  onExportCompleted?: (format: 'png' | 'jpg' | 'pdf' | 'json') => void;
+  onExportCompleted?: (format: ExportFormat) => void;
 }
 
 export const ExportShareModal: React.FC<ExportShareModalProps> = ({
@@ -20,10 +24,13 @@ export const ExportShareModal: React.FC<ExportShareModalProps> = ({
   onClose,
   onExportCompleted,
 }) => {
-  const [format, setFormat] = useState<'png' | 'jpg' | 'pdf' | 'json'>('png');
+  const [format, setFormat] = useState<ExportFormat>(
+    project.mode === 'audio' ? 'wav' : project.mode === 'video' ? 'webm' : 'png'
+  );
   const [scale, setScale] = useState<1 | 2>(1);
   const [quality, setQuality] = useState(92);
   const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [exportedDone, setExportedDone] = useState(false);
 
   const [shareAccess, setShareAccess] = useState<'view' | 'edit'>('view');
@@ -35,6 +42,7 @@ export const ExportShareModal: React.FC<ExportShareModalProps> = ({
   const handleExport = async () => {
     if (blockingErrors.length > 0) return;
     setExporting(true);
+    setExportError(null);
     setExportedDone(false);
 
     if (format === 'json') {
@@ -48,6 +56,22 @@ export const ExportShareModal: React.FC<ExportShareModalProps> = ({
       setExporting(false);
       setExportedDone(true);
       onExportCompleted?.('json');
+      return;
+    }
+
+    if (format === 'wav') {
+      const state = project.editorState || DEFAULT_SCHOOL_PROMO_EDITOR_STATE;
+      const wavBytes = buildWavMixBuffer(state, 6);
+      const blob = new Blob([wavBytes.buffer as ArrayBuffer], { type: 'audio/wav' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${project.name.replace(/\s+/g, '-').toLowerCase()}-audio.wav`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setExporting(false);
+      setExportedDone(true);
+      onExportCompleted?.('wav');
       return;
     }
 
@@ -153,6 +177,66 @@ export const ExportShareModal: React.FC<ExportShareModalProps> = ({
         ctx.restore();
       }
 
+      if (format === 'webm') {
+        if (typeof MediaRecorder === 'undefined' || typeof canvas.captureStream !== 'function') {
+          setExportError('WebM recording is not supported in this browser. Try PNG or WAV.');
+          setExporting(false);
+          return;
+        }
+        const fps = project.fps || 30;
+        const stream = canvas.captureStream(fps);
+        const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+          ? 'video/webm;codecs=vp9'
+          : 'video/webm';
+        const chunks: BlobPart[] = [];
+        const recorder = new MediaRecorder(stream, { mimeType });
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+        };
+        const recordedBlob = await new Promise<Blob>((resolve) => {
+          recorder.onstop = () => resolve(new Blob(chunks, { type: 'video/webm' }));
+          recorder.start();
+          // Draw active caption + progress shimmer over 2.5s real-time capture
+          const edState = project.editorState || DEFAULT_SCHOOL_PROMO_EDITOR_STATE;
+          let frame = 0;
+          const totalFrames = Math.round(fps * 2.5);
+          const interval = window.setInterval(() => {
+            frame += 1;
+            if (edState.captionsEnabled && edState.captionText) {
+              ctx.save();
+              ctx.fillStyle = edState.captionBackground || 'rgba(0,0,0,0.65)';
+              const capY =
+                edState.captionPosition === 'top'
+                  ? 32
+                  : edState.captionPosition === 'center'
+                    ? project.height / 2 - 24
+                    : project.height - 84;
+              ctx.fillRect(36, capY, project.width - 72, 48);
+              ctx.fillStyle = edState.captionColor || '#ffffff';
+              ctx.font = `700 ${Math.min(30, edState.captionFontSize || 24)}px sans-serif`;
+              ctx.textAlign = 'center';
+              ctx.fillText(edState.captionText, project.width / 2, capY + 32, project.width - 96);
+              ctx.restore();
+            }
+            if (frame >= totalFrames) {
+              window.clearInterval(interval);
+              recorder.stop();
+            }
+          }, Math.round(1000 / fps));
+        });
+
+        const url = URL.createObjectURL(recordedBlob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${project.name.replace(/\s+/g, '-').toLowerCase()}.webm`;
+        a.click();
+        URL.revokeObjectURL(url);
+        setExporting(false);
+        setExportedDone(true);
+        onExportCompleted?.('webm');
+        return;
+      }
+
       const mime = format === 'jpg' ? 'image/jpeg' : 'image/png';
       const dataUrl = canvas.toDataURL(mime, quality / 100);
       const a = document.createElement('a');
@@ -215,8 +299,8 @@ export const ExportShareModal: React.FC<ExportShareModalProps> = ({
                 <label style={{ display: 'block', fontSize: 12, color: 'var(--text-secondary)', marginBottom: 6 }}>
                   File format
                 </label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
-                  {(['png', 'jpg', 'pdf', 'json'] as const).map((fmt) => (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                  {(['png', 'jpg', 'pdf', 'webm', 'wav', 'json'] as const).map((fmt) => (
                     <button
                       key={fmt}
                       className={format === fmt ? 'btn btn-primary' : 'btn btn-secondary'}
@@ -227,7 +311,23 @@ export const ExportShareModal: React.FC<ExportShareModalProps> = ({
                     </button>
                   ))}
                 </div>
+                {format === 'webm' && (
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 6 }}>
+                    Renders a playable WebM video clip at {project.fps || 30} fps with active captions.
+                  </div>
+                )}
+                {format === 'wav' && (
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 6 }}>
+                    Exports a 16-bit PCM WAV audio mix using current Voiceover &amp; BGM volume, mute, and fade settings.
+                  </div>
+                )}
               </div>
+
+              {exportError && (
+                <div style={{ padding: 10, borderRadius: 8, background: 'rgba(243,140,140,0.14)', color: 'var(--danger)', fontSize: 12 }}>
+                  {exportError}
+                </div>
+              )}
 
               {(format === 'png' || format === 'jpg') && (
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>

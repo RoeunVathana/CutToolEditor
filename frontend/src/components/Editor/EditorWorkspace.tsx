@@ -14,16 +14,20 @@ import {
   Image as ImageIcon,
   Keyboard,
   Layers,
+  LayoutTemplate,
   Maximize2,
   MessageSquare,
   MousePointer2,
+  Music,
   Palette,
   PenTool,
   Redo2,
+  Search,
   Share2,
   Sliders,
   Sparkles,
   Square,
+  Star,
   Table,
   Type,
   Undo2,
@@ -37,13 +41,16 @@ import type {
   ObjectEditRecord,
   ProjectMode,
   StudioProject,
+  TemplateItem,
   ToolId,
+  UserRole,
 } from '../../types/studio';
-import { DEFAULT_FILTERS, SAMPLE_SNEAKER_SVG } from '../../data/presets';
+import { DEFAULT_FILTERS, SAMPLE_SNEAKER_SVG, TEMPLATE_GALLERY } from '../../data/presets';
 import { runPreflight } from '../../utils/canvasHelpers';
 import { removeImageBackground } from '../../utils/removeBackground';
 import { applyFrameResize, computeFitZoom, type FrameResizeMode } from '../../utils/resizeFrame';
 import { STATUS_META, validateStatusTransition } from '../../services/lifecycleService';
+import { getRolePermissions } from '../../services/roleService';
 import { createImmutableExportSnapshot } from '../../services/exportService';
 import { DEFAULT_SCHOOL_PROMO_EDITOR_STATE } from '../../types/editor';
 import type { ProjectStatus } from '../../types/studio';
@@ -61,23 +68,34 @@ import { GuidedTourOverlay } from './GuidedTourOverlay';
 
 interface EditorWorkspaceProps {
   project: StudioProject;
+  userRole?: UserRole;
+  favoriteTemplateIds?: string[];
   initialShowTour?: boolean;
   onTourClosed?: () => void;
   onUpdateProject: (updated: StudioProject) => void;
   onBackToDashboard: () => void;
   onSaveAsTemplate: (project: StudioProject) => void;
+  onToggleFavoriteTemplate?: (templateId: string) => void;
+  onUseTemplateInNewProject?: (template: TemplateItem) => void;
   onCreateBulkProjects: (newProjects: StudioProject[]) => void;
 }
 
 export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   project,
+  userRole = 'owner',
+  favoriteTemplateIds = [],
   initialShowTour = false,
   onTourClosed,
   onUpdateProject,
   onBackToDashboard,
   onSaveAsTemplate,
+  onToggleFavoriteTemplate,
+  onUseTemplateInNewProject,
   onCreateBulkProjects,
 }) => {
+  const rolePerms = getRolePermissions(userRole);
+  const [templateSearch, setTemplateSearch] = useState('');
+  const [templateCat, setTemplateCat] = useState<string>('All');
   const [activePageId, setActivePageId] = useState(project.pages[0]?.id || 'page-1');
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(
     project.pages[0]?.layers[0]?.id || null
@@ -165,6 +183,10 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   };
 
   const commitPages = (nextPages: DesignPage[], recordUndo = true) => {
+    if (!rolePerms.canEditDesign) {
+      showToastMsg(`Read-only for ${rolePerms.label} role. Switch to Owner or Editor on the Dashboard.`);
+      return;
+    }
     if (recordUndo) {
       setHistoryPast((prev) => [...prev.slice(-24), JSON.parse(JSON.stringify(project.pages))]);
       setHistoryFuture([]);
@@ -413,7 +435,19 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
       if (e.altKey && !mod && e.key === '2') {
         e.preventDefault();
         onUpdateProject({ ...project, mode: 'video' });
-        showToastMsg('Switched to Video & Audio Mode');
+        showToastMsg('Switched to Video Mode');
+        return;
+      }
+      if (e.altKey && !mod && e.key === '3') {
+        e.preventDefault();
+        onUpdateProject({ ...project, mode: 'audio' });
+        showToastMsg('Switched to Audio & Captions Mode');
+        return;
+      }
+      if (e.altKey && !mod && e.key === '4') {
+        e.preventDefault();
+        onUpdateProject({ ...project, mode: 'template' });
+        showToastMsg('Switched to Template Mode');
         return;
       }
 
@@ -435,8 +469,8 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         return;
       }
 
-      // Skip canvas-only shortcuts while in Video Mode (handled by VideoTimeline)
-      if (project.mode === 'video') {
+      // Skip canvas-only shortcuts while in Video / Audio / Template Mode
+      if (project.mode !== 'design') {
         if (!mod && e.key === '?') {
           setShowShortcutsModal((v) => !v);
         }
@@ -1002,16 +1036,37 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             <button
               className={`pill-tab${project.mode === 'design' ? ' active' : ''}`}
               onClick={() => onUpdateProject({ ...project, mode: 'design' as ProjectMode })}
+              title="Design Mode (Alt+1)"
             >
               <Layers size={14} /> Design
             </button>
             <button
               className={`pill-tab${project.mode === 'video' ? ' active' : ''}`}
               onClick={() => onUpdateProject({ ...project, mode: 'video' as ProjectMode })}
+              title="Video Mode (Alt+2)"
             >
-              <Film size={14} /> Video &amp; Audio
+              <Film size={14} /> Video
+            </button>
+            <button
+              className={`pill-tab${project.mode === 'audio' ? ' active' : ''}`}
+              onClick={() => onUpdateProject({ ...project, mode: 'audio' as ProjectMode })}
+              title="Audio & Captions Mode (Alt+3)"
+            >
+              <Music size={14} /> Audio
+            </button>
+            <button
+              className={`pill-tab${project.mode === 'template' ? ' active' : ''}`}
+              onClick={() => onUpdateProject({ ...project, mode: 'template' as ProjectMode })}
+              title="Template Mode (Alt+4)"
+            >
+              <LayoutTemplate size={14} /> Templates
             </button>
           </div>
+          {userRole !== 'owner' && (
+            <span className="badge" style={{ color: rolePerms.badgeColor }} title={rolePerms.description}>
+              {rolePerms.label}
+            </span>
+          )}
         </div>
 
         {/* Right: 4 Focused Primary Actions + Clean More Menu */}
@@ -1035,7 +1090,12 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             More <ChevronDown size={13} />
           </button>
 
-          <button className="btn btn-primary btn-sm" onClick={() => setExportShareMode('export')}>
+          <button
+            className="btn btn-primary btn-sm"
+            disabled={!rolePerms.canExport}
+            title={!rolePerms.canExport ? `Export disabled for ${rolePerms.label} role` : 'Export (Ctrl+E)'}
+            onClick={() => setExportShareMode('export')}
+          >
             <Download size={14} /> Export
           </button>
 
@@ -1224,9 +1284,10 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Main Workspace */}
-      {project.mode === 'video' ? (
+      {/* Main Workspace across all 4 Application Modes */}
+      {project.mode === 'video' || project.mode === 'audio' ? (
         <VideoTimeline
+          focusMode={project.mode}
           clips={project.videoClips}
           projectTitle={project.name}
           initialEditorState={project.editorState}
@@ -1247,6 +1308,168 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             showToastMsg(`Exported immutable Export v${snapshot.version}.`);
           }}
         />
+      ) : project.mode === 'template' ? (
+        <div style={{ flex: 1, overflowY: 'auto', padding: '24px 28px', background: 'var(--bg-app)' }}>
+          <div style={{ maxWidth: 1120, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 18 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: 19, fontWeight: 800 }}>Template Mode</h2>
+                <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>
+                  Apply a reusable layout to this project (undoable) or save your current design as a template.
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => onUpdateProject({ ...project, mode: 'design' })}
+                >
+                  <Layers size={14} /> Back to Canvas
+                </button>
+                <button
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    onSaveAsTemplate(project);
+                    showToastMsg('Saved current project to My Templates.');
+                  }}
+                >
+                  <BookmarkPlus size={14} /> Save Current as Template
+                </button>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+              <div style={{ position: 'relative', flex: '1 1 260px' }}>
+                <Search
+                  size={14}
+                  style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }}
+                />
+                <input
+                  className="input"
+                  value={templateSearch}
+                  onChange={(e) => setTemplateSearch(e.target.value)}
+                  placeholder="Search templates by name, format, or category..."
+                  style={{ paddingLeft: 32 }}
+                />
+              </div>
+              {['All', 'Favorites', 'Product Card', 'Social Post', 'Flyer', 'Ad Banner', 'Video Ad'].map((cat) => (
+                <button
+                  key={cat}
+                  className={templateCat === cat ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                  onClick={() => setTemplateCat(cat)}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 16 }}>
+              {TEMPLATE_GALLERY.filter((tpl) => {
+                if (templateCat === 'Favorites' && !favoriteTemplateIds.includes(tpl.id)) return false;
+                if (templateCat !== 'All' && templateCat !== 'Favorites' && tpl.category !== templateCat) return false;
+                const q = templateSearch.trim().toLowerCase();
+                if (!q) return true;
+                return (
+                  tpl.name.toLowerCase().includes(q) ||
+                  tpl.category.toLowerCase().includes(q) ||
+                  tpl.description.toLowerCase().includes(q)
+                );
+              }).map((tpl) => {
+                const isFav = favoriteTemplateIds.includes(tpl.id);
+                const firstImg = tpl.pages[0]?.layers.find((l) => l.type === 'image' && l.src);
+                const editableCount = tpl.pages.reduce(
+                  (sum, p) => sum + p.layers.filter((l) => l.isTemplateField).length,
+                  0
+                );
+                return (
+                  <div key={tpl.id} className="studio-card" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                    <div
+                      style={{
+                        height: 150,
+                        background: tpl.pages[0]?.background || '#1E2530',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        position: 'relative',
+                        padding: 14,
+                      }}
+                    >
+                      {firstImg?.src && (
+                        <img src={firstImg.src} alt={tpl.name} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
+                      )}
+                      {onToggleFavoriteTemplate && (
+                        <button
+                          onClick={() => onToggleFavoriteTemplate(tpl.id)}
+                          style={{
+                            position: 'absolute',
+                            top: 8,
+                            right: 8,
+                            width: 28,
+                            height: 28,
+                            borderRadius: '50%',
+                            background: 'rgba(9,11,15,0.8)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            color: isFav ? '#F4C56B' : '#F4F6F8',
+                          }}
+                          title="Toggle favorite"
+                        >
+                          <Star size={14} fill={isFav ? '#F4C56B' : 'none'} />
+                        </button>
+                      )}
+                    </div>
+                    <div style={{ padding: 13, display: 'flex', flexDirection: 'column', gap: 8, flex: 1 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                        <span style={{ fontWeight: 700, fontSize: 13 }}>{tpl.name}</span>
+                        <span className="badge">{tpl.category}</span>
+                      </div>
+                      <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', flex: 1 }}>
+                        {tpl.description}
+                      </div>
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        {tpl.formatLabel} • {editableCount} editable field(s)
+                      </div>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          className="btn btn-primary btn-sm"
+                          style={{ flex: 1 }}
+                          onClick={() => {
+                            const clonedPages: DesignPage[] = JSON.parse(JSON.stringify(tpl.pages));
+                            setHistoryPast((prev) => [...prev.slice(-24), JSON.parse(JSON.stringify(project.pages))]);
+                            setHistoryFuture([]);
+                            onUpdateProject({
+                              ...project,
+                              mode: 'design',
+                              width: tpl.width,
+                              height: tpl.height,
+                              formatLabel: tpl.formatLabel,
+                              pages: clonedPages,
+                              updatedAt: new Date().toISOString(),
+                            });
+                            setActivePageId(clonedPages[0]?.id || 'page-1');
+                            setSelectedLayerId(clonedPages[0]?.layers[0]?.id || null);
+                            setZoom(computeFitZoom(tpl.width, tpl.height));
+                            showToastMsg(`Applied "${tpl.name}" to current project — Ctrl+Z to undo.`);
+                          }}
+                        >
+                          Apply here
+                        </button>
+                        {onUseTemplateInNewProject && (
+                          <button
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => onUseTemplateInNewProject(tpl)}
+                          >
+                            New copy
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
       ) : (
         <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
           {/* Left Labeled Tool Rail */}
@@ -2031,14 +2254,30 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               {
                 id: 'cmd-design',
                 label: 'Switch to Design Mode',
+                shortcut: 'Alt+1',
                 category: 'Mode',
                 onRun: () => onUpdateProject({ ...project, mode: 'design' }),
               },
               {
                 id: 'cmd-video',
-                label: 'Switch to Video & Audio/Captions Mode',
+                label: 'Switch to Video Mode',
+                shortcut: 'Alt+2',
                 category: 'Mode',
                 onRun: () => onUpdateProject({ ...project, mode: 'video' }),
+              },
+              {
+                id: 'cmd-audio',
+                label: 'Switch to Audio & Captions Mode',
+                shortcut: 'Alt+3',
+                category: 'Mode',
+                onRun: () => onUpdateProject({ ...project, mode: 'audio' }),
+              },
+              {
+                id: 'cmd-templates',
+                label: 'Switch to Template Mode',
+                shortcut: 'Alt+4',
+                category: 'Mode',
+                onRun: () => onUpdateProject({ ...project, mode: 'template' }),
               },
               {
                 id: 'cmd-undo',
@@ -2264,7 +2503,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                 {
                   group: 'Workspace, Modes & AI',
                   items: [
-                    ['Switch Design / Video Mode', 'Alt+1 / Alt+2'],
+                    ['Design / Video / Audio / Templates', 'Alt+1 / 2 / 3 / 4'],
                     ['Command Palette', 'Ctrl+K'],
                     ['Gemini AI Tools', 'Ctrl+I'],
                     ['Save Draft', 'Ctrl+S'],

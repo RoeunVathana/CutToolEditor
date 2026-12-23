@@ -13,6 +13,8 @@ interface CreateNewModalProps {
     unit: Unit;
     mode: ProjectMode;
     formatLabel: string;
+    background?: string;
+    fps?: number;
   }) => void;
   onUseTemplate: (template: TemplateItem, customName?: string) => void;
   onImportJson: (jsonText: string) => void;
@@ -32,6 +34,8 @@ export const CreateNewModal: React.FC<CreateNewModalProps> = ({
   const [height, setHeight] = useState(FORMAT_PRESETS[0].height);
   const [unit, setUnit] = useState<Unit>('px');
   const [mode, setMode] = useState<ProjectMode>('design');
+  const [background, setBackground] = useState('#ffffff');
+  const [fps, setFps] = useState(30);
   const [importError, setImportError] = useState('');
 
   const handleSelectPreset = (preset: FormatPreset) => {
@@ -40,6 +44,7 @@ export const CreateNewModal: React.FC<CreateNewModalProps> = ({
     setHeight(preset.height);
     setUnit(preset.unit);
     setMode(preset.mode);
+    setBackground(preset.mode === 'video' || preset.mode === 'audio' ? '#111827' : '#ffffff');
   };
 
   const handleSwapOrientation = () => {
@@ -278,6 +283,52 @@ export const CreateNewModal: React.FC<CreateNewModalProps> = ({
                   >
                     <option value="design">Design</option>
                     <option value="video">Video</option>
+                    <option value="audio">Audio &amp; Captions</option>
+                  </select>
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>
+                    Canvas background
+                  </label>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <input
+                      type="color"
+                      value={background}
+                      onChange={(e) => setBackground(e.target.value)}
+                      style={{ width: 34, height: 32, border: 'none', background: 'transparent', cursor: 'pointer' }}
+                    />
+                    {['#ffffff', '#0F172A', '#11151B', '#FEF3C7'].map((swatch) => (
+                      <button
+                        key={swatch}
+                        type="button"
+                        onClick={() => setBackground(swatch)}
+                        title={swatch}
+                        style={{
+                          width: 22,
+                          height: 22,
+                          borderRadius: 6,
+                          background: swatch,
+                          border: background === swatch ? '2px solid var(--accent)' : '1px solid var(--border-strong)',
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>
+                    Frame rate (Video)
+                  </label>
+                  <select
+                    className="input"
+                    value={fps}
+                    onChange={(e) => setFps(Number(e.target.value))}
+                  >
+                    <option value={24}>24 fps (Cinematic)</option>
+                    <option value={30}>30 fps (Standard)</option>
+                    <option value={60}>60 fps (Smooth)</option>
                   </select>
                 </div>
               </div>
@@ -323,6 +374,8 @@ export const CreateNewModal: React.FC<CreateNewModalProps> = ({
                   unit,
                   mode,
                   formatLabel: `${width} × ${height} ${unit}`,
+                  background,
+                  fps,
                 })
               }
             >
