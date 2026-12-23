@@ -13,6 +13,7 @@ import {
   MoreVertical,
   Plus,
   Search,
+  Shield,
   Sparkles,
   Star,
   Trash2,
@@ -29,6 +30,7 @@ interface HomeDashboardProps {
   favoriteTemplateIds: string[];
   onOpenCreateNew: (initialTab?: 'template' | 'blank' | 'import' | 'campaign') => void;
   onOpenGallery: () => void;
+  onOpenAdmin: () => void;
   onOpenProject: (projectId: string) => void;
   onDuplicateProject: (projectId: string) => void;
   onDeleteProject: (projectId: string) => void;
@@ -46,6 +48,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   favoriteTemplateIds,
   onOpenCreateNew,
   onOpenGallery,
+  onOpenAdmin,
   onOpenProject,
   onDuplicateProject,
   onDeleteProject,
@@ -183,6 +186,19 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 {trashedProjects.length}
               </span>
             )}
+          </button>
+
+          <div style={{ height: 1, background: 'var(--border)', margin: '6px 4px' }} />
+
+          <button
+            className="btn btn-ai"
+            onClick={onOpenAdmin}
+            style={{ justifyContent: 'flex-start' }}
+          >
+            <Shield size={15} color="var(--accent)" /> Admin Dashboard
+            <span className="badge" style={{ marginLeft: 'auto', color: 'var(--accent)', fontSize: 9.5 }}>
+              PG
+            </span>
           </button>
         </nav>
 

@@ -7,6 +7,7 @@ import {
 } from './data/presets';
 import { HomeDashboard } from './components/Dashboard/HomeDashboard';
 import { TemplateGallery } from './components/Dashboard/TemplateGallery';
+import { AdminDashboard } from './components/Dashboard/AdminDashboard';
 import { CreateNewModal } from './components/Modals/CreateNewModal';
 import { OnboardingWizard } from './components/Modals/OnboardingWizard';
 import { EditorWorkspace } from './components/Editor/EditorWorkspace';
@@ -47,7 +48,7 @@ export function App() {
       return [];
     }
   });
-  const [view, setView] = useState<'dashboard' | 'gallery' | 'editor'>('dashboard');
+  const [view, setView] = useState<'dashboard' | 'gallery' | 'editor' | 'admin'>('dashboard');
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [createModalTab, setCreateModalTab] = useState<'template' | 'blank' | 'import' | 'campaign' | null>(null);
   const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
@@ -239,6 +240,21 @@ export function App() {
     );
   }
 
+  if (view === 'admin') {
+    return (
+      <AdminDashboard
+        localProjects={projects}
+        onBack={() => setView('dashboard')}
+        onOpenProject={(id) => {
+          setActiveProjectId(id);
+          setView('editor');
+        }}
+        onRestoreProject={handleRestoreProject}
+        onPermanentDeleteProject={handlePermanentDeleteProject}
+      />
+    );
+  }
+
   return (
     <>
       {view === 'gallery' ? (
@@ -254,6 +270,7 @@ export function App() {
           favoriteTemplateIds={favoriteTemplateIds}
           onOpenCreateNew={(tab = 'template') => setCreateModalTab(tab)}
           onOpenGallery={() => setView('gallery')}
+          onOpenAdmin={() => setView('admin')}
           onOpenProject={(id) => {
             setActiveProjectId(id);
             setView('editor');

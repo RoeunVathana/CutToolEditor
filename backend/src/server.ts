@@ -3,6 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import aiRoutes from './routes/aiRoutes';
 import projectRoutes from './routes/projectRoutes';
+import adminRoutes from './routes/adminRoutes';
 import { isGeminiConfigured } from './services/geminiService';
 import { getDbStatus, initDatabase } from './db/postgres';
 import { errorHandler } from './middleware/errorHandler';
@@ -31,6 +32,7 @@ app.get('/api/health', (_req, res) => {
 
 app.use('/api/ai', aiRoutes);
 app.use('/api/projects', projectRoutes);
+app.use('/api/admin', adminRoutes);
 app.use(errorHandler);
 
 void initDatabase().finally(() => {
