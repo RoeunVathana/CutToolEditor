@@ -12,10 +12,12 @@ import {
 import type { CanvasLayer, ObjectEditRecord } from '../../types/studio';
 import { apiPost } from '../../services/apiClient';
 import { removeImageBackground, removeImageBackgroundAI } from '../../utils/removeBackground';
+import { CutoutBrushCanvas } from './CutoutBrushCanvas';
 
 interface ObjectImageEditorModalProps {
   layer: CanvasLayer;
   initialTarget?: 'person' | 'product' | 'background' | 'logo';
+  initialCutoutEngine?: 'studio' | 'ai-neural' | 'manual-draw';
   onClose: () => void;
   onApplyEdit: (layerId: string, edit: ObjectEditRecord, cutoutDataUrl?: string) => void;
   onRestoreOriginal: (layerId: string) => void;
@@ -34,6 +36,7 @@ const CHECKERBOARD_BG =
 export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
   layer,
   initialTarget = 'person',
+  initialCutoutEngine = 'studio',
   onClose,
   onApplyEdit,
   onRestoreOriginal,
@@ -57,8 +60,13 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
   const [variations, setVariations] = useState<VariationOption[]>([]);
   const [selectedVarId, setSelectedVarId] = useState<string>('var-1');
 
-  // Dual-Engine Remove Background controls (AI Neural HD + Smart Studio Matte)
-  const [cutoutEngine, setCutoutEngine] = useState<'studio' | 'ai-neural'>('studio');
+  // 3-Engine Remove Background controls (Draw / Brush, AI Neural HD, Smart Studio Matte)
+  const [cutoutEngine, setCutoutEngine] = useState<'studio' | 'ai-neural' | 'manual-draw'>(
+    initialCutoutEngine
+  );
+  const [drawSeedSrc, setDrawSeedSrc] = useState<string | null>(
+    initialCutoutEngine === 'manual-draw' ? layer.src || null : null
+  );
   const [bgMode, setBgMode] = useState<'transparent' | 'solid' | 'gradient'>('transparent');
   const [bgColor, setBgColor] = useState('#f5efe6');
   const [bgGradient, setBgGradient] = useState('linear-gradient(135deg, #0f172a 0%, #312e81 100%)');
@@ -294,8 +302,8 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
           </button>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', overflow: 'hidden', flex: 1 }}>
-          {/* Left: Live Before / After Comparison & Checkerboard Cutout Stage */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1.25fr 1fr', overflow: 'hidden', flex: 1 }}>
+          {/* Left: Interactive Draw-to-Remove Canvas OR Before / After Comparison Stage */}
           <div
             style={{
               background: '#090C11',
@@ -304,111 +312,126 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
               flexDirection: 'column',
               gap: 12,
               borderRight: '1px solid var(--border)',
+              overflowY: 'auto',
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span className="badge">
-                {cutoutUrl ? 'Cutout Ready • Drag slider for Before / After' : `Before / After (${splitPct}%)`}
-              </span>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-                <input
-                  type="checkbox"
-                  checked={showMask}
-                  onChange={(e) => setShowMask(e.target.checked)}
-                />
-                Show mask guide
-              </label>
-            </div>
-
-            <div
-              style={{
-                position: 'relative',
-                height: 340,
-                borderRadius: 12,
-                overflow: 'hidden',
-                background: stageBackdrop,
-                border: '1px solid var(--border-strong)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              {/* Original (Left side of split) */}
-              {sourceImage && (
-                <img
-                  src={sourceImage}
-                  alt="Before"
-                  style={{
-                    maxWidth: '90%',
-                    maxHeight: '90%',
-                    objectFit: 'contain',
-                    position: 'absolute',
-                    clipPath: `inset(0 ${100 - splitPct}% 0 0)`,
-                  }}
-                />
-              )}
-
-              {/* Edited / Transparent Cutout (Right side of split) */}
-              {(cutoutUrl || sourceImage) && (
-                <img
-                  src={cutoutUrl || sourceImage}
-                  alt="After"
-                  style={{
-                    maxWidth: '90%',
-                    maxHeight: '90%',
-                    objectFit: 'contain',
-                    position: 'absolute',
-                    filter: previewFilter,
-                    clipPath: `inset(0 0 0 ${splitPct}%)`,
-                  }}
-                />
-              )}
-
-              {/* Selection Mask Overlay */}
-              {showMask && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    width: target === 'person' ? 140 : target === 'product' ? 220 : '85%',
-                    height: target === 'person' ? 150 : target === 'product' ? 180 : '85%',
-                    borderRadius: target === 'person' ? '50%' : 18,
-                    border: '2px dashed #9AF2C1',
-                    background: 'rgba(154, 242, 193, 0.12)',
-                    boxShadow: `0 0 ${feather}px rgba(154,242,193,0.35)`,
-                    pointerEvents: 'none',
-                  }}
-                />
-              )}
-
-              {/* Split Line */}
-              {splitPct > 0 && splitPct < 100 && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    left: `${splitPct}%`,
-                    top: 0,
-                    bottom: 0,
-                    width: 2,
-                    background: '#9AF2C1',
-                    boxShadow: '0 0 10px rgba(0,0,0,0.7)',
-                    pointerEvents: 'none',
-                  }}
-                />
-              )}
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>After (Cutout)</span>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                value={splitPct}
-                onChange={(e) => setSplitPct(Number(e.target.value))}
-                style={{ flex: 1 }}
+            {target === 'background' && cutoutEngine === 'manual-draw' ? (
+              <CutoutBrushCanvas
+                originalSrc={sourceImage}
+                initialCutoutSrc={drawSeedSrc}
+                backdropCss={stageBackdrop}
+                onChangeCutout={(dataUrl, note) => {
+                  setCutoutUrl(dataUrl);
+                  setBgStats(`Manual Draw Cutout • ${note}`);
+                }}
               />
-              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Before (Original)</span>
-            </div>
+            ) : (
+              <>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span className="badge">
+                    {cutoutUrl ? 'Cutout Ready • Drag slider for Before / After' : `Before / After (${splitPct}%)`}
+                  </span>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+                    <input
+                      type="checkbox"
+                      checked={showMask}
+                      onChange={(e) => setShowMask(e.target.checked)}
+                    />
+                    Show mask guide
+                  </label>
+                </div>
+
+                <div
+                  style={{
+                    position: 'relative',
+                    height: 340,
+                    borderRadius: 12,
+                    overflow: 'hidden',
+                    background: stageBackdrop,
+                    border: '1px solid var(--border-strong)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  {/* Original (Left side of split) */}
+                  {sourceImage && (
+                    <img
+                      src={sourceImage}
+                      alt="Before"
+                      style={{
+                        maxWidth: '90%',
+                        maxHeight: '90%',
+                        objectFit: 'contain',
+                        position: 'absolute',
+                        clipPath: `inset(0 ${100 - splitPct}% 0 0)`,
+                      }}
+                    />
+                  )}
+
+                  {/* Edited / Transparent Cutout (Right side of split) */}
+                  {(cutoutUrl || sourceImage) && (
+                    <img
+                      src={cutoutUrl || sourceImage}
+                      alt="After"
+                      style={{
+                        maxWidth: '90%',
+                        maxHeight: '90%',
+                        objectFit: 'contain',
+                        position: 'absolute',
+                        filter: previewFilter,
+                        clipPath: `inset(0 0 0 ${splitPct}%)`,
+                      }}
+                    />
+                  )}
+
+                  {/* Selection Mask Overlay */}
+                  {showMask && (
+                    <div
+                      style={{
+                        position: 'absolute',
+                        width: target === 'person' ? 140 : target === 'product' ? 220 : '85%',
+                        height: target === 'person' ? 150 : target === 'product' ? 180 : '85%',
+                        borderRadius: target === 'person' ? '50%' : 18,
+                        border: '2px dashed #9AF2C1',
+                        background: 'rgba(154, 242, 193, 0.12)',
+                        boxShadow: `0 0 ${feather}px rgba(154,242,193,0.35)`,
+                        pointerEvents: 'none',
+                      }}
+                    />
+                  )}
+
+                  {/* Split Line */}
+                  {splitPct > 0 && splitPct < 100 && (
+                    <div
+                      style={{
+                        position: 'absolute',
+                        left: `${splitPct}%`,
+                        top: 0,
+                        bottom: 0,
+                        width: 2,
+                        background: '#9AF2C1',
+                        boxShadow: '0 0 10px rgba(0,0,0,0.7)',
+                        pointerEvents: 'none',
+                      }}
+                    />
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>After (Cutout)</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={splitPct}
+                    onChange={(e) => setSplitPct(Number(e.target.value))}
+                    style={{ flex: 1 }}
+                  />
+                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Before (Original)</span>
+                </div>
+              </>
+            )}
 
             {bgStats && (
               <div
@@ -478,37 +501,49 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
 
                   <div className="pill-tabs" style={{ width: '100%' }}>
                     <button
+                      className={`pill-tab${cutoutEngine === 'manual-draw' ? ' active' : ''}`}
+                      style={{ flex: 1, fontSize: 11, padding: '6px 3px' }}
+                      onClick={() => {
+                        setDrawSeedSrc(cutoutUrl || layer.src || sourceImage);
+                        setCutoutEngine('manual-draw');
+                      }}
+                    >
+                      Draw / Brush
+                    </button>
+                    <button
                       className={`pill-tab${cutoutEngine === 'ai-neural' ? ' active' : ''}`}
-                      style={{ flex: 1, fontSize: 11.5, padding: '6px 4px' }}
+                      style={{ flex: 1, fontSize: 11, padding: '6px 3px' }}
                       onClick={() => {
                         setCutoutEngine('ai-neural');
                         void handleRemoveBackground('ai-neural');
                       }}
                     >
-                      AI Neural HD (Photos)
+                      AI Neural HD
                     </button>
                     <button
                       className={`pill-tab${cutoutEngine === 'studio' ? ' active' : ''}`}
-                      style={{ flex: 1, fontSize: 11.5, padding: '6px 4px' }}
+                      style={{ flex: 1, fontSize: 11, padding: '6px 3px' }}
                       onClick={() => setCutoutEngine('studio')}
                     >
-                      Studio Matte (Logos)
+                      Studio Matte
                     </button>
                   </div>
 
-                  <button
-                    className="btn btn-primary"
-                    onClick={() => void handleRemoveBackground()}
-                    disabled={removingBg || !sourceImage}
-                    style={{ width: '100%', padding: '10px 14px' }}
-                  >
-                    <Eraser size={15} />
-                    {removingBg
-                      ? aiProgressText || 'Processing cutout…'
-                      : cutoutEngine === 'ai-neural'
-                        ? 'Run AI Neural HD Cutout'
-                        : 'Re-run Studio Matte Cutout'}
-                  </button>
+                  {cutoutEngine !== 'manual-draw' && (
+                    <button
+                      className="btn btn-primary"
+                      onClick={() => void handleRemoveBackground()}
+                      disabled={removingBg || !sourceImage}
+                      style={{ width: '100%', padding: '10px 14px' }}
+                    >
+                      <Eraser size={15} />
+                      {removingBg
+                        ? aiProgressText || 'Processing cutout…'
+                        : cutoutEngine === 'ai-neural'
+                          ? 'Run AI Neural HD Cutout'
+                          : 'Re-run Studio Matte Cutout'}
+                    </button>
+                  )}
 
                   {removingBg && aiProgressPct > 0 && (
                     <div
@@ -534,7 +569,48 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
                     <div style={{ fontSize: 11.5, color: 'var(--danger)' }}>{bgError}</div>
                   )}
 
-                  {cutoutEngine === 'studio' ? (
+                  {cutoutEngine === 'manual-draw' ? (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                        fontSize: 12,
+                        color: 'var(--text-secondary)',
+                        lineHeight: 1.5,
+                      }}
+                    >
+                      <div>
+                        Draw directly on the left canvas to choose the exact position to remove or keep:
+                      </div>
+                      <ul style={{ margin: 0, paddingLeft: 16, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <li><strong>Erase Brush:</strong> paint over any background area to erase it.</li>
+                        <li><strong>Keep / Restore:</strong> paint back original pixels if too much was removed.</li>
+                        <li><strong>Draw Remove Area:</strong> trace an outline to erase everything inside.</li>
+                        <li><strong>Draw Keep Area:</strong> trace around your subject to cut away everything outside.</li>
+                        <li><strong>Magic Click:</strong> click inside any letter hole (O, A, R) to erase it cleanly.</li>
+                      </ul>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginTop: 4 }}>
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          style={{ fontSize: 11 }}
+                          onClick={() => {
+                            setCutoutEngine('ai-neural');
+                            void handleRemoveBackground('ai-neural');
+                          }}
+                        >
+                          Auto AI First → Then Draw
+                        </button>
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          style={{ fontSize: 11 }}
+                          onClick={() => setDrawSeedSrc(sourceImage)}
+                        >
+                          Start from Full Original
+                        </button>
+                      </div>
+                    </div>
+                  ) : cutoutEngine === 'studio' ? (
                     <>
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
                         <button

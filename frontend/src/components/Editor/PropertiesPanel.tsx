@@ -8,6 +8,7 @@ import {
   FlipHorizontal2,
   FlipVertical2,
   Maximize,
+  Paintbrush,
   RotateCcw,
   RotateCw,
   ScanSearch,
@@ -28,7 +29,11 @@ interface PropertiesPanelProps {
   onUpdatePageBackground: (color: string) => void;
   onUpdateLayer: (id: string, patch: Partial<CanvasLayer>, commit?: boolean) => void;
   onAlignLayer: (id: string, alignment: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => void;
-  onOpenObjectImageEditor: (layerId: string, initialTarget?: 'person' | 'product' | 'background' | 'logo') => void;
+  onOpenObjectImageEditor: (
+    layerId: string,
+    initialTarget?: 'person' | 'product' | 'background' | 'logo',
+    initialCutoutEngine?: 'studio' | 'ai-neural' | 'manual-draw'
+  ) => void;
   onQuickRemoveBackground?: (layerId: string) => void;
   onQuickRemoveBackgroundAI?: (layerId: string) => void;
   onRestoreOriginalImage?: (layerId: string) => void;
@@ -846,10 +851,17 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 <Sparkles size={13} color="var(--accent)" /> Fast Logo Cutout (Defringe + Holes)
               </button>
             )}
+            <button
+              className="btn btn-ai btn-sm"
+              style={{ width: '100%' }}
+              onClick={() => onOpenObjectImageEditor(layer.id, 'background', 'manual-draw')}
+            >
+              <Paintbrush size={13} color="var(--accent)" /> Draw / Brush Area to Remove BG
+            </button>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
               <button
-                className="btn btn-ai btn-sm"
-                onClick={() => onOpenObjectImageEditor(layer.id, 'background')}
+                className="btn btn-secondary btn-sm"
+                onClick={() => onOpenObjectImageEditor(layer.id, 'background', 'studio')}
               >
                 <Sparkles size={13} /> Refine Cutout
               </button>

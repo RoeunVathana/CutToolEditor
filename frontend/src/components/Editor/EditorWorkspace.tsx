@@ -131,6 +131,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   // Modals
   const [objectEditorLayerId, setObjectEditorLayerId] = useState<string | null>(null);
   const [objectEditorTarget, setObjectEditorTarget] = useState<'person' | 'product' | 'background' | 'logo'>('person');
+  const [objectEditorCutoutEngine, setObjectEditorCutoutEngine] = useState<'studio' | 'ai-neural' | 'manual-draw'>('studio');
   const [exportShareMode, setExportShareMode] = useState<'export' | 'share' | null>(null);
   const [showPreflight, setShowPreflight] = useState(false);
   const [showBrandKit, setShowBrandKit] = useState(false);
@@ -1973,6 +1974,10 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                   handleZoomToSelection(layerId);
                 } else if (action === 'remove-bg') {
                   void handleQuickRemoveBackgroundAI(layerId);
+                } else if (action === 'draw-remove-bg') {
+                  setObjectEditorTarget('background');
+                  setObjectEditorCutoutEngine('manual-draw');
+                  setObjectEditorLayerId(layerId);
                 }
               }}
               onLockedNotice={(name) =>
@@ -2014,8 +2019,9 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               }}
               onUpdateLayer={handleUpdateLayer}
               onAlignLayer={handleAlignLayer}
-              onOpenObjectImageEditor={(layerId, target = 'person') => {
+              onOpenObjectImageEditor={(layerId, target = 'person', cutoutEngine = 'studio') => {
                 setObjectEditorTarget(target);
+                setObjectEditorCutoutEngine(cutoutEngine);
                 setObjectEditorLayerId(layerId);
               }}
               onQuickRemoveBackground={handleQuickRemoveBackground}
@@ -2242,6 +2248,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         <ObjectImageEditorModal
           layer={objectEditorLayer}
           initialTarget={objectEditorTarget}
+          initialCutoutEngine={objectEditorCutoutEngine}
           onClose={() => setObjectEditorLayerId(null)}
           onApplyEdit={handleApplyObjectEdit}
           onRestoreOriginal={handleRestoreOriginalImage}

@@ -4,6 +4,7 @@ import {
   FlipHorizontal2,
   Maximize,
   MessageSquare,
+  Paintbrush,
   RotateCw,
   ScanSearch,
   Sparkles,
@@ -25,6 +26,7 @@ export type LayerContextAction =
   | 'fit-canvas'
   | 'zoom-selection'
   | 'remove-bg'
+  | 'draw-remove-bg'
   | 'delete';
 
 interface StudioCanvasProps {
@@ -596,14 +598,24 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
             }}
           >
             {singleSelectedLayer.type === 'image' && (
-              <button
-                className="btn btn-primary btn-sm"
-                style={{ padding: '3px 8px', fontSize: 11, borderRadius: 999 }}
-                title="1-Click Remove Background"
-                onClick={() => onLayerContextAction(singleSelectedLayer.id, 'remove-bg')}
-              >
-                <Sparkles size={11} /> Remove BG
-              </button>
+              <>
+                <button
+                  className="btn btn-primary btn-sm"
+                  style={{ padding: '3px 8px', fontSize: 11, borderRadius: 999 }}
+                  title="AI Neural HD Remove Background"
+                  onClick={() => onLayerContextAction(singleSelectedLayer.id, 'remove-bg')}
+                >
+                  <Sparkles size={11} /> Remove BG
+                </button>
+                <button
+                  className="btn btn-secondary btn-sm"
+                  style={{ padding: '3px 8px', fontSize: 11, borderRadius: 999 }}
+                  title="Draw / Brush exact area to remove or keep"
+                  onClick={() => onLayerContextAction(singleSelectedLayer.id, 'draw-remove-bg')}
+                >
+                  <Paintbrush size={11} color="var(--accent)" /> Draw Cutout
+                </button>
+              </>
             )}
             <button
               className="icon-btn"
