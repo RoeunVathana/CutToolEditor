@@ -76,8 +76,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [tab, setTab] = useState<'projects' | 'exports' | 'database'>('projects');
   const [statusFilter, setStatusFilter] = useState<string>('all');
 
-  const loadOverview = useCallback(async () => {
-    setLoading(true);
+  const loadOverview = useCallback(async (showSpinner = true) => {
+    if (showSpinner) setLoading(true);
     setError('');
     try {
       const res = await fetch(`${API_BASE_URL}/api/admin/overview`);
@@ -92,8 +92,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   }, []);
 
   useEffect(() => {
-    void loadOverview();
-  }, [loadOverview]);
+    let active = true;
+    fetch(`${API_BASE_URL}/api/admin/overview`)
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then((json: AdminOverviewData) => {
+        if (active) setData(json);
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : 'Unable to reach admin API.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const dbConnected = data?.system.database.connected ?? false;
   const projectRows =
