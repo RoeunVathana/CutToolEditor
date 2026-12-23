@@ -19,6 +19,8 @@ export type ProjectStatus =
 
 export type ToolId =
   | 'select'
+  | 'hand'
+  | 'zoom'
   | 'text'
   | 'image'
   | 'shape'
@@ -73,6 +75,11 @@ export interface CanvasLayer {
   width: number;
   height: number;
   rotation: number;
+  flipX?: boolean;
+  flipY?: boolean;
+  shadow?: 'none' | 'soft' | 'elevated' | 'glow';
+  borderColor?: string;
+  borderWidth?: number;
   opacity: number; // 0-1
   visible: boolean;
   locked: boolean;

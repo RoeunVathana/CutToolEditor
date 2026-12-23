@@ -10,6 +10,7 @@ import {
   Eye,
   Film,
   Grid,
+  Hand,
   History,
   Image as ImageIcon,
   Keyboard,
@@ -22,6 +23,8 @@ import {
   Palette,
   PenTool,
   Redo2,
+  Ruler,
+  ScanSearch,
   Search,
   Share2,
   Sliders,
@@ -49,6 +52,15 @@ import { DEFAULT_FILTERS, SAMPLE_SNEAKER_SVG, TEMPLATE_GALLERY } from '../../dat
 import { runPreflight } from '../../utils/canvasHelpers';
 import { removeImageBackground } from '../../utils/removeBackground';
 import { applyFrameResize, computeFitZoom, type FrameResizeMode } from '../../utils/resizeFrame';
+import {
+  clampZoom,
+  computeFitToViewport,
+  computeZoomToSelection,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  stepZoom,
+  ZOOM_PRESETS,
+} from '../../utils/zoomHelpers';
 import { STATUS_META, validateStatusTransition } from '../../services/lifecycleService';
 import { getRolePermissions } from '../../services/roleService';
 import { createImmutableExportSnapshot } from '../../services/exportService';
@@ -104,7 +116,10 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   const [leftPanelTab, setLeftPanelTab] = useState<'layers' | 'media'>('layers');
   const [activeTool, setActiveTool] = useState<ToolId>('select');
   const [zoom, setZoom] = useState(0.68);
+  const [viewportSize, setViewportSize] = useState({ w: 920, h: 680 });
   const [showGrid, setShowGrid] = useState(false);
+  const [showRulers, setShowRulers] = useState(false);
+  const [showZoomMenu, setShowZoomMenu] = useState(false);
   const [previewMode, setPreviewMode] = useState(false);
   const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved');
   const [toast, setToast] = useState<string | null>(null);
@@ -372,27 +387,57 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         return;
       }
 
-      // Adobe-style View & Zoom shortcuts
+      // Adobe / Figma View & Zoom shortcuts (10% - 500%)
       if (mod && (e.key === '=' || e.key === '+')) {
         e.preventDefault();
-        setZoom((z) => Math.min(2, Number((z + 0.1).toFixed(2))));
+        setZoom((z) => stepZoom(z, 'in'));
         return;
       }
       if (mod && e.key === '-') {
         e.preventDefault();
-        setZoom((z) => Math.max(0.2, Number((z - 0.1).toFixed(2))));
+        setZoom((z) => stepZoom(z, 'out'));
         return;
       }
       if (mod && e.key === '0') {
         e.preventDefault();
-        setZoom(0.68);
-        showToastMsg('Zoom: Fit to screen');
+        const fit = computeFitToViewport(project.width, project.height, viewportSize.w, viewportSize.h);
+        setZoom(fit);
+        showToastMsg(`Zoom: Fit (${Math.round(fit * 100)}%)`);
         return;
       }
       if (mod && e.key === '1') {
         e.preventDefault();
         setZoom(1);
         showToastMsg('Zoom: 100%');
+        return;
+      }
+      if (!mod && e.shiftKey && (e.key === '2' || e.key === '@') && selectedLayer) {
+        e.preventDefault();
+        const zSel = computeZoomToSelection(
+          selectedLayer.width,
+          selectedLayer.height,
+          viewportSize.w,
+          viewportSize.h
+        );
+        setZoom(zSel);
+        showToastMsg(`Zoomed to "${selectedLayer.name}" (${Math.round(zSel * 100)}%)`);
+        return;
+      }
+      if (!mod && e.shiftKey && lower === 'r') {
+        e.preventDefault();
+        setShowRulers((r) => !r);
+        return;
+      }
+      if (!mod && e.shiftKey && lower === 'h' && selectedLayer && !selectedLayer.locked) {
+        e.preventDefault();
+        handleUpdateLayer(selectedLayer.id, { flipX: !selectedLayer.flipX }, true);
+        showToastMsg(`Flipped "${selectedLayer.name}" horizontally.`);
+        return;
+      }
+      if (!mod && e.shiftKey && lower === 'v' && selectedLayer && !selectedLayer.locked) {
+        e.preventDefault();
+        handleUpdateLayer(selectedLayer.id, { flipY: !selectedLayer.flipY }, true);
+        showToastMsg(`Flipped "${selectedLayer.name}" vertically.`);
         return;
       }
       if (mod && (e.key === "'" || e.key === ';')) {
@@ -670,6 +715,12 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         }
       } else if (!mod && lower === 'v') {
         setActiveTool('select');
+      } else if (!mod && lower === 'h') {
+        setActiveTool('hand');
+        showToastMsg('Hand tool active — drag anywhere to pan canvas.');
+      } else if (!mod && lower === 'z') {
+        setActiveTool('zoom');
+        showToastMsg('Zoom tool active — Click to Zoom In, Alt+Click to Zoom Out.');
       } else if (!mod && lower === 't') {
         createElementAt('text', project.width / 2 - 120, project.height / 2 - 40);
       } else if (!mod && (lower === 'r' || lower === 'u')) {
@@ -930,8 +981,48 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
 
   const objectEditorLayer = activePage?.layers.find((l) => l.id === objectEditorLayerId) || null;
 
+  const handleFitLayerToCanvas = (layerId: string) => {
+    const target = activePage.layers.find((l) => l.id === layerId);
+    if (!target || target.locked) return;
+    const ratio = target.width / Math.max(1, target.height);
+    let nextW = project.width;
+    let nextH = Math.round(nextW / ratio);
+    if (nextH > project.height) {
+      nextH = project.height;
+      nextW = Math.round(nextH * ratio);
+    }
+    handleUpdateLayer(
+      layerId,
+      {
+        width: nextW,
+        height: nextH,
+        x: Math.round((project.width - nextW) / 2),
+        y: Math.round((project.height - nextH) / 2),
+      },
+      true
+    );
+    showToastMsg(`Fitted "${target.name}" to canvas.`);
+  };
+
+  const handleZoomToSelection = (layerId?: string) => {
+    const target = layerId
+      ? activePage.layers.find((l) => l.id === layerId)
+      : selectedLayer;
+    if (!target) return;
+    const nextZ = computeZoomToSelection(target.width, target.height, viewportSize.w, viewportSize.h);
+    setZoom(nextZ);
+    showToastMsg(`Zoomed to "${target.name}" (${Math.round(nextZ * 100)}%)`);
+  };
+
+  const handleFitToScreen = () => {
+    const fit = computeFitToViewport(project.width, project.height, viewportSize.w, viewportSize.h);
+    setZoom(fit);
+  };
+
   const tools: { id: ToolId; label: string; short: string; shortcut: string; icon: React.ReactNode }[] = [
     { id: 'select', label: 'Select / Move', short: 'Select', shortcut: 'V', icon: <MousePointer2 size={18} /> },
+    { id: 'hand', label: 'Hand / Pan Canvas', short: 'Pan', shortcut: 'H', icon: <Hand size={18} /> },
+    { id: 'zoom', label: 'Zoom Tool (Click / Alt+Click)', short: 'Zoom', shortcut: 'Z', icon: <ZoomIn size={18} /> },
     { id: 'text', label: 'Add Text', short: 'Text', shortcut: 'T', icon: <Type size={18} /> },
     { id: 'image', label: 'Add Image', short: 'Image', shortcut: 'I', icon: <ImageIcon size={18} /> },
     { id: 'shape', label: 'Add Shape', short: 'Shape', shortcut: 'R', icon: <Square size={18} /> },
@@ -1537,6 +1628,10 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                       setActiveTool(t.id);
                       if (t.id === 'comment') {
                         showToastMsg('Click anywhere on the canvas to pin a comment.');
+                      } else if (t.id === 'hand') {
+                        showToastMsg('Hand tool active — drag anywhere to pan.');
+                      } else if (t.id === 'zoom') {
+                        showToastMsg('Zoom tool active — Click to Zoom In, Alt+Click to Zoom Out.');
                       }
                     }}
                   >
@@ -1800,8 +1895,13 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               selectedLayerIds={selectedLayerIds}
               zoom={zoom}
               showGrid={showGrid}
+              showRulers={showRulers}
               previewMode={previewMode}
               activeTool={activeTool}
+              onZoomChange={(nextZ) => setZoom(clampZoom(nextZ))}
+              onViewportSizeChange={(w, h) =>
+                setViewportSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }))
+              }
               onSelectLayer={(id, shiftKey) => {
                 if (!id) {
                   setSelectedLayerId(null);
@@ -1822,16 +1922,27 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               onUpdateLayer={handleUpdateLayer}
               onCanvasToolClick={handleCanvasToolClick}
               onLayerContextAction={(layerId, action) => {
+                const t = activePage.layers.find((l) => l.id === layerId);
                 if (action === 'duplicate') handleDuplicateLayer(layerId);
                 else if (action === 'forward') handleMoveLayer(layerId, 'up');
                 else if (action === 'backward') handleMoveLayer(layerId, 'down');
                 else if (action === 'delete') handleDeleteLayer(layerId);
-                else if (action === 'lock') {
-                  const t = activePage.layers.find((l) => l.id === layerId);
-                  if (t) handleUpdateLayer(layerId, { locked: !t.locked }, true);
-                } else if (action === 'hide') {
-                  const t = activePage.layers.find((l) => l.id === layerId);
-                  if (t) handleUpdateLayer(layerId, { visible: !t.visible }, true);
+                else if (action === 'lock' && t) {
+                  handleUpdateLayer(layerId, { locked: !t.locked }, true);
+                } else if (action === 'hide' && t) {
+                  handleUpdateLayer(layerId, { visible: !t.visible }, true);
+                } else if (action === 'flip-x' && t) {
+                  handleUpdateLayer(layerId, { flipX: !t.flipX }, true);
+                } else if (action === 'flip-y' && t) {
+                  handleUpdateLayer(layerId, { flipY: !t.flipY }, true);
+                } else if (action === 'rotate-90' && t) {
+                  handleUpdateLayer(layerId, { rotation: ((t.rotation || 0) + 90) % 360 }, true);
+                } else if (action === 'fit-canvas') {
+                  handleFitLayerToCanvas(layerId);
+                } else if (action === 'zoom-selection') {
+                  handleZoomToSelection(layerId);
+                } else if (action === 'remove-bg') {
+                  void handleQuickRemoveBackground(layerId);
                 }
               }}
               onLockedNotice={(name) =>
@@ -1880,6 +1991,8 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               onQuickRemoveBackground={handleQuickRemoveBackground}
               onRestoreOriginalImage={handleRestoreOriginalImage}
               onOpenResizeFrame={() => setShowResizeModal(true)}
+              onFitToCanvas={handleFitLayerToCanvas}
+              onZoomToSelection={handleZoomToSelection}
               onQuickResizeFrame={(w, h) =>
                 handleResizeFrame({
                   width: w,
@@ -1894,11 +2007,11 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Bottom Status Bar */}
+      {/* Bottom Status & Pro Zoom Console */}
       {project.mode === 'design' && (
         <footer
           style={{
-            height: 36,
+            height: 40,
             borderTop: '1px solid var(--border)',
             background: 'var(--bg-panel)',
             padding: '0 14px',
@@ -1908,12 +2021,14 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             fontSize: 12,
             color: 'var(--text-secondary)',
             flexShrink: 0,
+            position: 'relative',
+            zIndex: 25,
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <button
               className="btn btn-secondary btn-sm"
-              style={{ padding: '2px 9px', fontSize: 11.5 }}
+              style={{ padding: '3px 9px', fontSize: 11.5 }}
               onClick={() => setShowResizeModal(true)}
               title="Click to customize frame size"
             >
@@ -1921,27 +2036,149 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               {project.width} × {project.height} {project.unit} • Resize Frame
             </button>
             <span style={{ color: 'var(--text-muted)' }}>{activePage.name}</span>
+            <span className="badge" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+              Ctrl + Scroll to Zoom • Space + Drag to Pan
+            </span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative' }}>
+            <button
+              className={showRulers ? 'btn btn-primary' : 'btn btn-ghost'}
+              style={{ padding: '3px 8px', fontSize: 11 }}
+              onClick={() => setShowRulers((r) => !r)}
+              title="Toggle Pixel Rulers (Shift+R)"
+            >
+              <Ruler size={12} /> Rulers
+            </button>
             <button
               className={showGrid ? 'btn btn-primary' : 'btn btn-ghost'}
-              style={{ padding: '2px 8px', fontSize: 11 }}
+              style={{ padding: '3px 8px', fontSize: 11 }}
               onClick={() => setShowGrid((g) => !g)}
+              title="Toggle Grid & Safe Area (Ctrl+')"
             >
-              <Grid size={12} /> Grid &amp; Safe Area
+              <Grid size={12} /> Grid
             </button>
-            <button className="btn btn-ghost" style={{ padding: 4 }} onClick={() => setZoom((z) => Math.max(0.2, z - 0.1))}>
-              <ZoomOut size={13} />
+
+            <div style={{ width: 1, height: 18, background: 'var(--border)', margin: '0 2px' }} />
+
+            <button
+              className="btn btn-ghost"
+              style={{ padding: 4 }}
+              title="Zoom Out (Ctrl+-)"
+              aria-label="Zoom Out"
+              onClick={() => setZoom((z) => stepZoom(z, 'out'))}
+            >
+              <ZoomOut size={14} />
             </button>
-            <span style={{ minWidth: 44, textAlign: 'center', fontFamily: 'var(--mono)' }}>
-              {Math.round(zoom * 100)}%
-            </span>
-            <button className="btn btn-ghost" style={{ padding: 4 }} onClick={() => setZoom((z) => Math.min(2, z + 0.1))}>
-              <ZoomIn size={13} />
+
+            <input
+              type="range"
+              aria-label="Canvas Zoom Slider"
+              min={Math.round(MIN_ZOOM * 100)}
+              max={Math.round(MAX_ZOOM * 100)}
+              step={5}
+              value={Math.round(zoom * 100)}
+              onChange={(e) => setZoom(clampZoom(Number(e.target.value) / 100))}
+              style={{ width: 96, accentColor: '#9AF2C1', cursor: 'pointer' }}
+            />
+
+            <button
+              className="btn btn-ghost"
+              style={{ padding: 4 }}
+              title="Zoom In (Ctrl++)"
+              aria-label="Zoom In"
+              onClick={() => setZoom((z) => stepZoom(z, 'in'))}
+            >
+              <ZoomIn size={14} />
             </button>
-            <button className="btn btn-ghost" style={{ padding: '2px 6px', fontSize: 11 }} onClick={() => setZoom(0.68)}>
+
+            <button
+              className="btn btn-secondary btn-sm"
+              style={{ minWidth: 64, padding: '2px 8px', fontFamily: 'var(--mono)', fontSize: 11.5 }}
+              onClick={() => setShowZoomMenu((v) => !v)}
+              title="Choose exact zoom preset"
+            >
+              {Math.round(zoom * 100)}% <ChevronDown size={11} />
+            </button>
+
+            <button
+              className="btn btn-ghost"
+              style={{ padding: '3px 7px', fontSize: 11 }}
+              onClick={handleFitToScreen}
+              title="Fit Full Canvas to Screen (Ctrl+0)"
+            >
               <Maximize2 size={12} /> Fit
             </button>
+
+            {selectedLayer && (
+              <button
+                className="btn btn-ghost"
+                style={{ padding: '3px 7px', fontSize: 11, color: 'var(--accent)' }}
+                onClick={() => handleZoomToSelection()}
+                title="Zoom directly to selected layer (Shift+2)"
+              >
+                <ScanSearch size={12} /> Selection
+              </button>
+            )}
+
+            {showZoomMenu && (
+              <div
+                className="dropdown-menu"
+                style={{
+                  position: 'absolute',
+                  bottom: 36,
+                  right: 48,
+                  width: 176,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 2,
+                }}
+              >
+                {ZOOM_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    className={
+                      Math.round(zoom * 100) === Math.round(preset * 100)
+                        ? 'btn btn-primary btn-sm'
+                        : 'btn btn-ghost btn-sm'
+                    }
+                    style={{ justifyContent: 'space-between', fontFamily: 'var(--mono)' }}
+                    onClick={() => {
+                      setZoom(preset);
+                      setShowZoomMenu(false);
+                    }}
+                  >
+                    <span>{Math.round(preset * 100)}%</span>
+                    {preset === 1 && <span style={{ fontSize: 10, opacity: 0.7 }}>Ctrl+1</span>}
+                  </button>
+                ))}
+                <div style={{ height: 1, background: 'var(--border)', margin: '3px 0' }} />
+                <button
+                  className="btn btn-ghost btn-sm"
+                  style={{ justifyContent: 'space-between' }}
+                  onClick={() => {
+                    handleFitToScreen();
+                    setShowZoomMenu(false);
+                  }}
+                >
+                  <span>Fit to Screen</span>
+                  <span style={{ fontSize: 10, opacity: 0.7 }}>Ctrl+0</span>
+                </button>
+                {selectedLayer && (
+                  <button
+                    className="btn btn-ghost btn-sm"
+                    style={{ justifyContent: 'space-between', color: 'var(--accent)' }}
+                    onClick={() => {
+                      handleZoomToSelection();
+                      setShowZoomMenu(false);
+                    }}
+                  >
+                    <span>Zoom to Selection</span>
+                    <span style={{ fontSize: 10, opacity: 0.7 }}>Shift+2</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </footer>
       )}
@@ -2458,13 +2695,14 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                 {
                   group: 'Design Tools & Navigation',
                   items: [
-                    ['Select / Move Tool', 'V'],
+                    ['Select / Hand Pan / Zoom Tool', 'V / H / Z'],
                     ['Add Text / Image / Shape / Pen', 'T / I / R or U / P'],
                     ['AI Face & Object Edit', 'E'],
                     ['Color Filters / Pin Comment', 'A / C'],
-                    ['Pan Canvas', 'Space + Drag'],
-                    ['Zoom In / Out / Fit / 100%', 'Ctrl++ / - / 0 / 1'],
-                    ['Toggle Grid & Safe Area', "Ctrl+' or Ctrl+;"],
+                    ['Pan Canvas / Wheel Zoom', 'Space+Drag / Ctrl+Wheel'],
+                    ['Zoom In / Out / Fit / 100% / Sel', 'Ctrl++ / - / 0 / 1 • Shift+2'],
+                    ['Toggle Rulers / Grid', "Shift+R / Ctrl+'"],
+                    ['Flip Horizontal / Vertical', 'Shift+H / Shift+V'],
                     ['Toggle Preview Mode', 'F'],
                     ['Next / Prev Page', 'PageDown / PageUp'],
                   ],

@@ -1,7 +1,31 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { MessageSquare } from 'lucide-react';
+import {
+  Copy,
+  FlipHorizontal2,
+  Maximize,
+  MessageSquare,
+  RotateCw,
+  ScanSearch,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
 import type { CanvasLayer, CommentPin, ToolId } from '../../types/studio';
 import { buildFilterCss } from '../../utils/canvasHelpers';
+import { stepZoom } from '../../utils/zoomHelpers';
+
+export type LayerContextAction =
+  | 'duplicate'
+  | 'lock'
+  | 'hide'
+  | 'forward'
+  | 'backward'
+  | 'flip-x'
+  | 'flip-y'
+  | 'rotate-90'
+  | 'fit-canvas'
+  | 'zoom-selection'
+  | 'remove-bg'
+  | 'delete';
 
 interface StudioCanvasProps {
   width: number;
@@ -13,15 +37,15 @@ interface StudioCanvasProps {
   selectedLayerIds?: string[];
   zoom: number;
   showGrid: boolean;
+  showRulers?: boolean;
   previewMode: boolean;
   activeTool: ToolId;
+  onZoomChange?: (nextZoom: number) => void;
+  onViewportSizeChange?: (w: number, h: number) => void;
   onSelectLayer: (id: string | null, shiftKey?: boolean) => void;
   onUpdateLayer: (id: string, patch: Partial<CanvasLayer>, commitHistory?: boolean) => void;
   onCanvasToolClick: (x: number, y: number) => void;
-  onLayerContextAction?: (
-    layerId: string,
-    action: 'duplicate' | 'lock' | 'hide' | 'forward' | 'backward' | 'delete'
-  ) => void;
+  onLayerContextAction?: (layerId: string, action: LayerContextAction) => void;
   onLockedNotice?: (layerName: string) => void;
   onQuickAdd?: (kind: 'text' | 'image' | 'shape') => void;
   onAltDuplicateDrop?: (layerId: string, nextX: number, nextY: number) => void;
@@ -31,6 +55,15 @@ interface SnapGuide {
   orientation: 'v' | 'h';
   pos: number;
 }
+
+type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+
+const SHADOW_CSS: Record<NonNullable<CanvasLayer['shadow']>, string> = {
+  none: 'none',
+  soft: '0 10px 26px rgba(0, 0, 0, 0.28)',
+  elevated: '0 22px 48px rgba(0, 0, 0, 0.48), 0 6px 14px rgba(0, 0, 0, 0.24)',
+  glow: '0 0 28px rgba(154, 242, 193, 0.55), 0 8px 24px rgba(188, 166, 255, 0.35)',
+};
 
 export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   width,
@@ -42,8 +75,11 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   selectedLayerIds = [],
   zoom,
   showGrid,
+  showRulers = false,
   previewMode,
   activeTool,
+  onZoomChange,
+  onViewportSizeChange,
   onSelectLayer,
   onUpdateLayer,
   onCanvasToolClick,
@@ -56,20 +92,61 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   const boardRef = useRef<HTMLDivElement | null>(null);
   const updateLayerRef = useRef(onUpdateLayer);
   const altDupRef = useRef(onAltDuplicateDrop);
+  const zoomRef = useRef(zoom);
+  const onZoomChangeRef = useRef(onZoomChange);
   const [spacePressed, setSpacePressed] = useState(false);
+  const [altPressed, setAltPressed] = useState(false);
+  const [isPanning, setIsPanning] = useState(false);
 
   useEffect(() => {
     updateLayerRef.current = onUpdateLayer;
     altDupRef.current = onAltDuplicateDrop;
-  }, [onUpdateLayer, onAltDuplicateDrop]);
+    zoomRef.current = zoom;
+    onZoomChangeRef.current = onZoomChange;
+  }, [onUpdateLayer, onAltDuplicateDrop, zoom, onZoomChange]);
+
+  // Measure viewport so Fit-to-Screen and Zoom-to-Selection calculate accurately
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el || !onViewportSizeChange) return;
+    const report = () => onViewportSizeChange(el.clientWidth, el.clientHeight);
+    report();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(report);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [onViewportSizeChange]);
+
+  // Smooth Ctrl / Cmd / Alt + Mouse Wheel & Trackpad Pinch Zoom
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) return;
+      e.preventDefault();
+      const cb = onZoomChangeRef.current;
+      if (!cb) return;
+      const factor = Math.abs(e.deltaY) < 25 ? 1.08 : 1.15;
+      const next = stepZoom(zoomRef.current, e.deltaY < 0 ? 'in' : 'out', factor);
+      cb(next);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) {
+      if (e.key === 'Alt') setAltPressed(true);
+      if (
+        e.code === 'Space' &&
+        !(e.target instanceof HTMLInputElement) &&
+        !(e.target instanceof HTMLTextAreaElement)
+      ) {
         setSpacePressed(true);
       }
     };
     const up = (e: KeyboardEvent) => {
+      if (e.key === 'Alt') setAltPressed(false);
       if (e.code === 'Space') setSpacePressed(false);
     };
     window.addEventListener('keydown', down);
@@ -80,11 +157,14 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     };
   }, []);
 
+  const canPanNow = spacePressed || activeTool === 'hand';
+
   const startPan = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!spacePressed && e.button !== 1) return;
+    if (!canPanNow && e.button !== 1) return;
     const el = viewportRef.current;
     if (!el) return;
     e.preventDefault();
+    setIsPanning(true);
     const startX = e.clientX;
     const startY = e.clientY;
     const origLeft = el.scrollLeft;
@@ -94,6 +174,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       el.scrollTop = origTop - (ev.clientY - startY);
     };
     const onUp = () => {
+      setIsPanning(false);
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
@@ -103,17 +184,21 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
 
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [guides, setGuides] = useState<SnapGuide[]>([]);
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; layerId: string } | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; layerId: string } | null>(
+    null
+  );
   const [liveTransform, setLiveTransform] = useState<{
     id: string;
     x: number;
     y: number;
     width: number;
     height: number;
+    rotation: number;
   } | null>(null);
+  const [rotatingAngle, setRotatingAngle] = useState<number | null>(null);
 
   const startDrag = (e: React.MouseEvent, layer: CanvasLayer) => {
-    if (previewMode || editingTextId === layer.id) return;
+    if (previewMode || editingTextId === layer.id || canPanNow || activeTool === 'zoom') return;
     if (layer.locked) {
       e.stopPropagation();
       onSelectLayer(layer.id, false);
@@ -154,6 +239,14 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
         nextY = Math.round(canvasCenterY - layer.height / 2);
         newGuides.push({ orientation: 'h', pos: canvasCenterY });
       }
+      if (Math.abs(nextX) < 6) {
+        nextX = 0;
+        newGuides.push({ orientation: 'v', pos: 0 });
+      }
+      if (Math.abs(nextY) < 6) {
+        nextY = 0;
+        newGuides.push({ orientation: 'h', pos: 0 });
+      }
 
       latestPos = { x: nextX, y: nextY };
       setGuides(newGuides);
@@ -163,6 +256,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
         y: nextY,
         width: layer.width,
         height: layer.height,
+        rotation: layer.rotation || 0,
       });
     };
 
@@ -184,13 +278,14 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     window.addEventListener('mouseup', handleUp);
   };
 
-  const startResize = (e: React.MouseEvent, layer: CanvasLayer, corner: 'se' | 'ne' | 'sw' | 'nw') => {
+  const startResize = (e: React.MouseEvent, layer: CanvasLayer, handle: ResizeHandle) => {
     if (previewMode || layer.locked) return;
     e.preventDefault();
     e.stopPropagation();
     const startX = e.clientX;
     const startY = e.clientY;
     const orig = { x: layer.x, y: layer.y, w: layer.width, h: layer.height };
+    const ratio = orig.w / Math.max(1, orig.h);
     let latestBox = { x: orig.x, y: orig.y, width: orig.w, height: orig.h };
     let didResize = false;
 
@@ -204,19 +299,28 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       let w = orig.w;
       let h = orig.h;
 
-      if (corner.includes('e')) w = Math.max(24, Math.round(orig.w + dx));
-      if (corner.includes('s')) h = Math.max(24, Math.round(orig.h + dy));
-      if (corner.includes('w')) {
+      if (handle.includes('e')) w = Math.max(24, Math.round(orig.w + dx));
+      if (handle.includes('s')) h = Math.max(24, Math.round(orig.h + dy));
+      if (handle.includes('w')) {
         w = Math.max(24, Math.round(orig.w - dx));
         x = Math.round(orig.x + (orig.w - w));
       }
-      if (corner.includes('n')) {
+      if (handle.includes('n')) {
         h = Math.max(24, Math.round(orig.h - dy));
         y = Math.round(orig.y + (orig.h - h));
       }
 
+      // Hold Shift on corner handles to maintain exact aspect ratio
+      if (ev.shiftKey && handle.length === 2) {
+        const lockedH = Math.max(24, Math.round(w / ratio));
+        if (handle.includes('n')) {
+          y = Math.round(orig.y + (orig.h - lockedH));
+        }
+        h = lockedH;
+      }
+
       latestBox = { x, y, width: w, height: h };
-      setLiveTransform({ id: layer.id, ...latestBox });
+      setLiveTransform({ id: layer.id, ...latestBox, rotation: layer.rotation || 0 });
     };
 
     const handleUp = () => {
@@ -232,11 +336,64 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     window.addEventListener('mouseup', handleUp);
   };
 
+  const startRotate = (e: React.MouseEvent, layer: CanvasLayer) => {
+    if (previewMode || layer.locked || !boardRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const boardRect = boardRef.current.getBoundingClientRect();
+    const cx = boardRect.left + (layer.x + layer.width / 2) * zoom;
+    const cy = boardRect.top + (layer.y + layer.height / 2) * zoom;
+    let latestAngle = layer.rotation || 0;
+    let didRotate = false;
+
+    const handleMove = (ev: MouseEvent) => {
+      const radians = Math.atan2(ev.clientY - cy, ev.clientX - cx);
+      let deg = Math.round((radians * 180) / Math.PI + 90);
+      if (ev.shiftKey) {
+        deg = Math.round(deg / 15) * 15;
+      }
+      deg = ((deg % 360) + 360) % 360;
+      if (deg > 180) deg -= 360;
+      didRotate = true;
+      latestAngle = deg;
+      setRotatingAngle(deg);
+      setLiveTransform({
+        id: layer.id,
+        x: layer.x,
+        y: layer.y,
+        width: layer.width,
+        height: layer.height,
+        rotation: deg,
+      });
+    };
+
+    const handleUp = () => {
+      setRotatingAngle(null);
+      setLiveTransform(null);
+      window.removeEventListener('mousemove', handleMove);
+      window.removeEventListener('mouseup', handleUp);
+      if (didRotate) {
+        updateLayerRef.current(layer.id, { rotation: latestAngle }, true);
+      }
+    };
+
+    window.addEventListener('mousemove', handleMove);
+    window.addEventListener('mouseup', handleUp);
+  };
+
   const handleBoardClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (previewMode) return;
     setContextMenu(null);
 
-    // If a placement tool (e.g., comment/text/shape) is active, clicking ANYWHERE on the artboard works!
+    if (activeTool === 'hand') return;
+
+    if (activeTool === 'zoom' && onZoomChange) {
+      e.stopPropagation();
+      onZoomChange(stepZoom(zoom, e.altKey ? 'out' : 'in', 1.25));
+      return;
+    }
+
     if (activeTool !== 'select' && boardRef.current) {
       const rect = boardRef.current.getBoundingClientRect();
       const x = Math.round((e.clientX - rect.left) / zoom);
@@ -248,6 +405,51 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     if (e.target === boardRef.current) {
       onSelectLayer(null);
     }
+  };
+
+  const singleSelectedLayer =
+    !previewMode && selectedLayerIds.length <= 1 && selectedLayerId
+      ? layers.find((l) => l.id === selectedLayerId && l.visible) || null
+      : null;
+
+  const isTransparentBg = background === 'transparent';
+  const boardBgStyle: React.CSSProperties = isTransparentBg
+    ? {
+        backgroundColor: '#1E2430',
+        backgroundImage:
+          'linear-gradient(45deg, #2D3546 25%, transparent 25%), linear-gradient(-45deg, #2D3546 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #2D3546 75%), linear-gradient(-45deg, transparent 75%, #2D3546 75%)',
+        backgroundSize: '20px 20px',
+        backgroundPosition: '0 0, 0 10px, 10px -10px, -10px 0px',
+      }
+    : { background };
+
+  const rulerStep = zoom < 0.4 ? 200 : zoom < 0.8 ? 100 : 50;
+  const hTicks = showRulers
+    ? Array.from({ length: Math.floor(width / rulerStep) + 1 }, (_, i) => i * rulerStep)
+    : [];
+  const vTicks = showRulers
+    ? Array.from({ length: Math.floor(height / rulerStep) + 1 }, (_, i) => i * rulerStep)
+    : [];
+
+  const viewportCursor = isPanning
+    ? 'grabbing'
+    : canPanNow
+      ? 'grab'
+      : activeTool === 'zoom'
+        ? altPressed
+          ? 'zoom-out'
+          : 'zoom-in'
+        : 'default';
+
+  const handlePositions: Record<ResizeHandle, React.CSSProperties> = {
+    nw: { top: -5, left: -5, cursor: 'nwse-resize' },
+    n: { top: -5, left: '50%', transform: 'translateX(-50%)', cursor: 'ns-resize' },
+    ne: { top: -5, right: -5, cursor: 'nesw-resize' },
+    e: { top: '50%', right: -5, transform: 'translateY(-50%)', cursor: 'ew-resize' },
+    se: { bottom: -5, right: -5, cursor: 'nwse-resize' },
+    s: { bottom: -5, left: '50%', transform: 'translateX(-50%)', cursor: 'ns-resize' },
+    sw: { bottom: -5, left: -5, cursor: 'nesw-resize' },
+    w: { top: '50%', left: -5, transform: 'translateY(-50%)', cursor: 'ew-resize' },
   };
 
   return (
@@ -263,12 +465,16 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: 48,
+        padding: showRulers ? 64 : 48,
         position: 'relative',
-        cursor: spacePressed ? 'grab' : 'default',
+        cursor: viewportCursor,
       }}
-      onClick={() => {
+      onClick={(e) => {
         setContextMenu(null);
+        if (activeTool === 'zoom' && onZoomChange) {
+          onZoomChange(stepZoom(zoom, e.altKey ? 'out' : 'in', 1.25));
+          return;
+        }
         if (activeTool === 'select') onSelectLayer(null);
       }}
     >
@@ -282,6 +488,171 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
           borderRadius: 6,
         }}
       >
+        {/* Optional Pixel Rulers (Shift+R) */}
+        {showRulers && !previewMode && (
+          <>
+            <div
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                top: -22,
+                left: 0,
+                width: width * zoom,
+                height: 20,
+                background: 'rgba(16, 21, 30, 0.92)',
+                borderBottom: '1px solid var(--border-strong)',
+                borderRadius: '4px 4px 0 0',
+                overflow: 'hidden',
+                pointerEvents: 'none',
+              }}
+            >
+              {hTicks.map((px) => (
+                <div
+                  key={px}
+                  style={{
+                    position: 'absolute',
+                    left: px * zoom,
+                    top: 0,
+                    bottom: 0,
+                    borderLeft: '1px solid rgba(154, 242, 193, 0.3)',
+                    paddingLeft: 3,
+                    fontSize: 9,
+                    fontFamily: 'var(--mono)',
+                    color: 'var(--text-muted)',
+                    lineHeight: '18px',
+                  }}
+                >
+                  {px}
+                </div>
+              ))}
+            </div>
+            <div
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: -26,
+                width: 24,
+                height: height * zoom,
+                background: 'rgba(16, 21, 30, 0.92)',
+                borderRight: '1px solid var(--border-strong)',
+                borderRadius: '4px 0 0 4px',
+                overflow: 'hidden',
+                pointerEvents: 'none',
+              }}
+            >
+              {vTicks.map((px) => (
+                <div
+                  key={px}
+                  style={{
+                    position: 'absolute',
+                    top: px * zoom,
+                    left: 0,
+                    right: 0,
+                    borderTop: '1px solid rgba(154, 242, 193, 0.3)',
+                    fontSize: 8.5,
+                    fontFamily: 'var(--mono)',
+                    color: 'var(--text-muted)',
+                    paddingLeft: 2,
+                    paddingTop: 1,
+                  }}
+                >
+                  {px}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+
+        {/* Floating Quick-Action Pill above Selected Element (Screen-Space Crisp!) */}
+        {singleSelectedLayer && !liveTransform && onLayerContextAction && activeTool === 'select' && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            style={{
+              position: 'absolute',
+              left: Math.max(
+                0,
+                Math.min(
+                  width * zoom - 220,
+                  (singleSelectedLayer.x + singleSelectedLayer.width / 2) * zoom - 125
+                )
+              ),
+              top: Math.max(-44, singleSelectedLayer.y * zoom - 44),
+              zIndex: 55,
+              background: 'rgba(16, 21, 30, 0.96)',
+              backdropFilter: 'blur(10px)',
+              border: '1px solid var(--border-strong)',
+              borderRadius: 999,
+              padding: '4px 8px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 3,
+              boxShadow: '0 12px 30px rgba(0,0,0,0.65)',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {singleSelectedLayer.type === 'image' && (
+              <button
+                className="btn btn-primary btn-sm"
+                style={{ padding: '3px 8px', fontSize: 11, borderRadius: 999 }}
+                title="1-Click Remove Background"
+                onClick={() => onLayerContextAction(singleSelectedLayer.id, 'remove-bg')}
+              >
+                <Sparkles size={11} /> Remove BG
+              </button>
+            )}
+            <button
+              className="icon-btn"
+              style={{ width: 26, height: 26 }}
+              title="Fit to Canvas"
+              onClick={() => onLayerContextAction(singleSelectedLayer.id, 'fit-canvas')}
+            >
+              <Maximize size={13} />
+            </button>
+            <button
+              className="icon-btn"
+              style={{ width: 26, height: 26 }}
+              title="Flip Horizontal (Shift+H)"
+              onClick={() => onLayerContextAction(singleSelectedLayer.id, 'flip-x')}
+            >
+              <FlipHorizontal2 size={13} />
+            </button>
+            <button
+              className="icon-btn"
+              style={{ width: 26, height: 26 }}
+              title="Rotate 90°"
+              onClick={() => onLayerContextAction(singleSelectedLayer.id, 'rotate-90')}
+            >
+              <RotateCw size={13} />
+            </button>
+            <button
+              className="icon-btn"
+              style={{ width: 26, height: 26 }}
+              title="Zoom to Selection (Shift+2)"
+              onClick={() => onLayerContextAction(singleSelectedLayer.id, 'zoom-selection')}
+            >
+              <ScanSearch size={13} />
+            </button>
+            <button
+              className="icon-btn"
+              style={{ width: 26, height: 26 }}
+              title="Duplicate (Ctrl+J)"
+              onClick={() => onLayerContextAction(singleSelectedLayer.id, 'duplicate')}
+            >
+              <Copy size={13} />
+            </button>
+            <button
+              className="icon-btn"
+              style={{ width: 26, height: 26, color: 'var(--danger)' }}
+              title="Delete (Del)"
+              onClick={() => onLayerContextAction(singleSelectedLayer.id, 'delete')}
+            >
+              <Trash2 size={13} />
+            </button>
+          </div>
+        )}
+
         <div
           ref={boardRef}
           onClick={handleBoardClick}
@@ -290,10 +661,21 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
             height,
             transform: `scale(${zoom})`,
             transformOrigin: 'top left',
-            background,
+            ...boardBgStyle,
             position: 'relative',
             overflow: 'hidden',
-            cursor: activeTool === 'select' ? 'default' : 'crosshair',
+            cursor:
+              activeTool === 'select'
+                ? 'default'
+                : activeTool === 'hand'
+                  ? isPanning
+                    ? 'grabbing'
+                    : 'grab'
+                  : activeTool === 'zoom'
+                    ? altPressed
+                      ? 'zoom-out'
+                      : 'zoom-in'
+                    : 'crosshair',
           }}
         >
           {/* Optional Grid & Safe Area */}
@@ -384,20 +766,32 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
               !previewMode &&
               (layer.id === selectedLayerId || selectedLayerIds.includes(layer.id));
             const activeObjectEdits = (layer.objectEdits || []).filter((oe) => oe.enabled);
-            const extraFilter = activeObjectEdits.map((oe) => oe.appliedFilterCss).filter(Boolean).join(' ');
+            const extraFilter = activeObjectEdits
+              .map((oe) => oe.appliedFilterCss)
+              .filter(Boolean)
+              .join(' ');
             const bgOverride = activeObjectEdits.find((oe) => oe.backgroundOverride)?.backgroundOverride;
             const filterCss = buildFilterCss(layer.filters, extraFilter);
+            const curX = liveTransform?.id === layer.id ? liveTransform.x : layer.x;
+            const curY = liveTransform?.id === layer.id ? liveTransform.y : layer.y;
+            const curW = liveTransform?.id === layer.id ? liveTransform.width : layer.width;
+            const curH = liveTransform?.id === layer.id ? liveTransform.height : layer.height;
+            const curRot = liveTransform?.id === layer.id ? liveTransform.rotation : layer.rotation || 0;
+            const contentFlipTransform =
+              layer.flipX || layer.flipY
+                ? `scale(${layer.flipX ? -1 : 1}, ${layer.flipY ? -1 : 1})`
+                : undefined;
+            const boxShadow = layer.shadow && layer.shadow !== 'none' ? SHADOW_CSS[layer.shadow] : undefined;
 
             return (
               <div
                 key={layer.id}
                 onMouseDown={(e) => {
-                  if (activeTool !== 'select') return;
+                  if (activeTool !== 'select' || canPanNow) return;
                   if (e.button === 0 && !e.shiftKey) startDrag(e, layer);
                 }}
                 onClick={(e) => {
                   if (activeTool !== 'select') {
-                    // Let the click bubble to handleBoardClick so placement/comment tools work over any layer!
                     return;
                   }
                   e.stopPropagation();
@@ -419,13 +813,23 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                 }}
                 style={{
                   position: 'absolute',
-                  left: liveTransform?.id === layer.id ? liveTransform.x : layer.x,
-                  top: liveTransform?.id === layer.id ? liveTransform.y : layer.y,
-                  width: liveTransform?.id === layer.id ? liveTransform.width : layer.width,
-                  height: liveTransform?.id === layer.id ? liveTransform.height : layer.height,
-                  transform: `rotate(${layer.rotation || 0}deg)`,
+                  left: curX,
+                  top: curY,
+                  width: curW,
+                  height: curH,
+                  transform: `rotate(${curRot}deg)`,
                   opacity: layer.opacity ?? 1,
-                  cursor: previewMode ? 'default' : layer.locked ? 'not-allowed' : 'move',
+                  cursor: previewMode
+                    ? 'default'
+                    : canPanNow
+                      ? 'grab'
+                      : activeTool === 'zoom'
+                        ? altPressed
+                          ? 'zoom-out'
+                          : 'zoom-in'
+                        : layer.locked
+                          ? 'not-allowed'
+                          : 'move',
                   outline: isSelected ? '2px solid #9AF2C1' : 'none',
                   outlineOffset: 1,
                   userSelect: editingTextId === layer.id ? 'text' : 'none',
@@ -437,6 +841,8 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                       width: '100%',
                       height: '100%',
                       background: layer.fill || '#6366f1',
+                      transform: contentFlipTransform,
+                      boxShadow,
                       border:
                         layer.strokeWidth && layer.strokeWidth > 0
                           ? `${layer.strokeWidth}px solid ${layer.stroke || '#111827'}`
@@ -459,6 +865,12 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                       borderRadius: layer.cornerRadius ?? 0,
                       overflow: 'hidden',
                       background: bgOverride || 'transparent',
+                      boxShadow,
+                      border:
+                        layer.borderWidth && layer.borderWidth > 0
+                          ? `${layer.borderWidth}px solid ${layer.borderColor || '#FFFFFF'}`
+                          : 'none',
+                      boxSizing: 'border-box',
                     }}
                   >
                     {layer.src ? (
@@ -471,6 +883,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                           height: '100%',
                           objectFit: layer.fit || 'cover',
                           filter: filterCss,
+                          transform: contentFlipTransform,
                           display: 'block',
                         }}
                       />
@@ -526,7 +939,8 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                       const effectStyle: React.CSSProperties = {};
 
                       if (effect === 'shadow') {
-                        effectStyle.textShadow = '0 6px 20px rgba(0, 0, 0, 0.35), 0 2px 6px rgba(0, 0, 0, 0.22)';
+                        effectStyle.textShadow =
+                          '0 6px 20px rgba(0, 0, 0, 0.35), 0 2px 6px rgba(0, 0, 0, 0.22)';
                       } else if (effect === 'neon') {
                         effectStyle.textShadow = `0 0 8px ${baseColor}, 0 0 22px ${baseColor}, 0 0 42px ${baseColor}`;
                       } else if (effect === 'retro') {
@@ -560,6 +974,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                           style={{
                             width: '100%',
                             height: '100%',
+                            transform: contentFlipTransform,
                             fontFamily: layer.fontFamily || 'Plus Jakarta Sans, Inter, sans-serif',
                             fontSize: layer.fontSize || 24,
                             fontWeight: layer.fontWeight || 600,
@@ -580,28 +995,74 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                     })()
                   ))}
 
-                {/* Resize Handles */}
+                {/* 8 Resize Handles + Top Circular Rotation Handle */}
                 {isSelected && !layer.locked && (
                   <>
-                    {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
+                    {(Object.keys(handlePositions) as ResizeHandle[]).map((handle) => (
                       <div
-                        key={corner}
-                        onMouseDown={(e) => startResize(e, layer, corner)}
+                        key={handle}
+                        onMouseDown={(e) => startResize(e, layer, handle)}
                         style={{
                           position: 'absolute',
-                          width: 10,
-                          height: 10,
+                          width: handle.length === 2 ? 10 : 8,
+                          height: handle.length === 2 ? 10 : 8,
                           background: '#ffffff',
                           border: '2px solid #6366f1',
-                          borderRadius: 2,
-                          top: corner.includes('n') ? -5 : undefined,
-                          bottom: corner.includes('s') ? -5 : undefined,
-                          left: corner.includes('w') ? -5 : undefined,
-                          right: corner.includes('e') ? -5 : undefined,
-                          cursor: `${corner}-resize`,
+                          borderRadius: handle.length === 2 ? 2 : 99,
+                          ...handlePositions[handle],
                         }}
                       />
                     ))}
+
+                    {/* Stem + Circular Rotation Grab Handle */}
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: -28,
+                        left: '50%',
+                        transform: 'translateX(-50%)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <div
+                        onMouseDown={(e) => startRotate(e, layer)}
+                        title="Drag to rotate (hold Shift for 15° snap)"
+                        style={{
+                          width: 14,
+                          height: 14,
+                          borderRadius: '50%',
+                          background: '#9AF2C1',
+                          border: '2px solid #090C11',
+                          cursor: 'grab',
+                          boxShadow: '0 2px 6px rgba(0,0,0,0.4)',
+                        }}
+                      />
+                      <div style={{ width: 1.5, height: 14, background: '#9AF2C1' }} />
+                    </div>
+
+                    {rotatingAngle !== null && liveTransform?.id === layer.id && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          top: -54,
+                          left: '50%',
+                          transform: 'translateX(-50%)',
+                          background: '#090C11',
+                          color: '#9AF2C1',
+                          border: '1px solid #9AF2C1',
+                          padding: '2px 7px',
+                          borderRadius: 999,
+                          fontSize: 11,
+                          fontFamily: 'var(--mono)',
+                          fontWeight: 700,
+                          pointerEvents: 'none',
+                        }}
+                      >
+                        {rotatingAngle}°
+                      </div>
+                    )}
                   </>
                 )}
               </div>
@@ -673,7 +1134,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
             position: 'fixed',
             left: contextMenu.x,
             top: contextMenu.y,
-            width: 176,
+            width: 192,
             background: 'var(--bg-elevated)',
             border: '1px solid var(--border-strong)',
             borderRadius: 10,
@@ -685,12 +1146,17 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
         >
           {(
             [
-              ['duplicate', 'Duplicate (Ctrl+D)'],
-              ['forward', 'Bring Forward'],
-              ['backward', 'Send Backward'],
-              ['lock', 'Lock / Unlock'],
-              ['hide', 'Hide Layer'],
-              ['delete', 'Delete Layer'],
+              ['zoom-selection', 'Zoom to Selection (Shift+2)'],
+              ['fit-canvas', 'Fit to Canvas'],
+              ['flip-x', 'Flip Horizontal (Shift+H)'],
+              ['flip-y', 'Flip Vertical (Shift+V)'],
+              ['rotate-90', 'Rotate 90° CW'],
+              ['duplicate', 'Duplicate (Ctrl+J)'],
+              ['forward', 'Bring Forward (Ctrl+])'],
+              ['backward', 'Send Backward (Ctrl+[)'],
+              ['lock', 'Lock / Unlock (Ctrl+L)'],
+              ['hide', 'Hide Layer (Ctrl+H)'],
+              ['delete', 'Delete Layer (Del)'],
             ] as const
           ).map(([action, label]) => (
             <button

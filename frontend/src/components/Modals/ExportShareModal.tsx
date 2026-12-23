@@ -90,19 +90,33 @@ export const ExportShareModal: React.FC<ExportShareModalProps> = ({
     const ctx = canvas.getContext('2d');
     if (ctx && activePage) {
       ctx.scale(scale, scale);
-      ctx.fillStyle = activePage.background || '#ffffff';
-      ctx.fillRect(0, 0, project.width, project.height);
+      if (activePage.background !== 'transparent' || format === 'jpg') {
+        ctx.fillStyle =
+          activePage.background && activePage.background !== 'transparent'
+            ? activePage.background
+            : '#ffffff';
+        ctx.fillRect(0, 0, project.width, project.height);
+      }
 
       for (const layer of activePage.layers) {
         if (!layer.visible) continue;
         ctx.save();
         ctx.globalAlpha = layer.opacity ?? 1;
-        if (layer.rotation) {
+        if (layer.rotation || layer.flipX || layer.flipY) {
           const cx = layer.x + layer.width / 2;
           const cy = layer.y + layer.height / 2;
           ctx.translate(cx, cy);
-          ctx.rotate((layer.rotation * Math.PI) / 180);
+          if (layer.rotation) ctx.rotate((layer.rotation * Math.PI) / 180);
+          if (layer.flipX || layer.flipY) {
+            ctx.scale(layer.flipX ? -1 : 1, layer.flipY ? -1 : 1);
+          }
           ctx.translate(-cx, -cy);
+        }
+        if (layer.shadow && layer.shadow !== 'none') {
+          ctx.shadowColor =
+            layer.shadow === 'glow' ? 'rgba(154, 242, 193, 0.55)' : 'rgba(0, 0, 0, 0.36)';
+          ctx.shadowBlur = layer.shadow === 'elevated' ? 32 : 18;
+          ctx.shadowOffsetY = layer.shadow === 'glow' ? 0 : 10;
         }
         if (layer.type === 'shape') {
           ctx.fillStyle = layer.fill || '#9AF2C1';
@@ -169,7 +183,23 @@ export const ExportShareModal: React.FC<ExportShareModalProps> = ({
               img.src = layer.src!;
             });
             ctx.filter = buildFilterCss(layer.filters);
+            if (layer.cornerRadius && layer.cornerRadius > 0) {
+              ctx.beginPath();
+              ctx.roundRect(
+                layer.x,
+                layer.y,
+                layer.width,
+                layer.height,
+                Math.min(layer.cornerRadius, Math.min(layer.width, layer.height) / 2)
+              );
+              ctx.clip();
+            }
             ctx.drawImage(img, layer.x, layer.y, layer.width, layer.height);
+            if (layer.borderWidth && layer.borderWidth > 0) {
+              ctx.strokeStyle = layer.borderColor || '#ffffff';
+              ctx.lineWidth = layer.borderWidth;
+              ctx.strokeRect(layer.x, layer.y, layer.width, layer.height);
+            }
           } catch {
             // Skip tainted image if cross-origin
           }

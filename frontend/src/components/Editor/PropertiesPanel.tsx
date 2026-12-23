@@ -5,6 +5,12 @@ import {
   AlignRight,
   AlertTriangle,
   ChevronDown,
+  FlipHorizontal2,
+  FlipVertical2,
+  Maximize,
+  RotateCcw,
+  RotateCw,
+  ScanSearch,
   Sparkles,
   Upload,
   Wand2,
@@ -27,6 +33,8 @@ interface PropertiesPanelProps {
   onRestoreOriginalImage?: (layerId: string) => void;
   onOpenResizeFrame?: () => void;
   onQuickResizeFrame?: (width: number, height: number) => void;
+  onFitToCanvas?: (id: string) => void;
+  onZoomToSelection?: (id: string) => void;
 }
 
 const QUICK_COLORS = ['#FFFFFF', '#0F172A', '#9AF2C1', '#BCA6FF', '#F4C56B', '#F38C8C', '#60A5FA'];
@@ -202,6 +210,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   onRestoreOriginalImage,
   onOpenResizeFrame,
   onQuickResizeFrame,
+  onFitToCanvas,
+  onZoomToSelection,
 }) => {
   const [fontPickerOpen, setFontPickerOpen] = useState(false);
 
@@ -277,7 +287,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <input
               type="color"
-              value={pageBackground}
+              value={pageBackground === 'transparent' ? '#ffffff' : pageBackground}
               onChange={(e) => onUpdatePageBackground(e.target.value)}
               style={{
                 width: 36,
@@ -296,7 +306,34 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             />
           </div>
 
-          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>Brand &amp; Studio Swatches</div>
+          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+            Studio &amp; ID Photo Backdrops
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+            {[
+              { label: 'Transparent', value: 'transparent' },
+              { label: 'White', value: '#FFFFFF' },
+              { label: 'ID Blue', value: '#00A8FF' },
+              { label: 'ID Red', value: '#DC2626' },
+              { label: 'Soft Gray', value: '#E5E7EB' },
+              { label: 'Studio Dark', value: '#0F172A' },
+            ].map((bg) => (
+              <button
+                key={bg.value}
+                className={
+                  pageBackground.toLowerCase() === bg.value.toLowerCase()
+                    ? 'btn btn-primary btn-sm'
+                    : 'btn btn-secondary btn-sm'
+                }
+                style={{ fontSize: 10.5, padding: '5px 4px' }}
+                onClick={() => onUpdatePageBackground(bg.value)}
+              >
+                {bg.label}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>Brand Swatches</div>
           <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
             {[...new Set([...brandColors, '#FFFFFF', '#F8FAFC', '#0F172A'])].map((c) => (
               <button
@@ -828,7 +865,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           </div>
 
           <div className="panel-section">
-            <div className="panel-title">Frame &amp; Fit</div>
+            <div className="panel-title">Frame, Mask, Border &amp; Shadow</div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
               <div>
                 <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Fit Mode</label>
@@ -847,11 +884,69 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   className="input"
                   type="number"
                   min={0}
-                  max={200}
+                  max={500}
                   value={layer.cornerRadius || 0}
                   onChange={(e) => onUpdateLayer(layer.id, { cornerRadius: Number(e.target.value) }, true)}
                 />
               </div>
+            </div>
+
+            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Quick Shape Mask</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 5 }}>
+              {[
+                { label: 'Sharp', r: 0 },
+                { label: 'Soft', r: 16 },
+                { label: 'Card', r: 36 },
+                { label: 'Circle', r: 999 },
+              ].map((m) => (
+                <button
+                  key={m.label}
+                  className={
+                    (layer.cornerRadius || 0) === m.r ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'
+                  }
+                  style={{ fontSize: 10.5, padding: '4px 3px' }}
+                  onClick={() => onUpdateLayer(layer.id, { cornerRadius: m.r }, true)}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, alignItems: 'end' }}>
+              <div>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Photo Border (px)</label>
+                <input
+                  className="input"
+                  type="number"
+                  min={0}
+                  max={40}
+                  value={layer.borderWidth || 0}
+                  onChange={(e) => onUpdateLayer(layer.id, { borderWidth: Number(e.target.value) }, true)}
+                />
+              </div>
+              <input
+                type="color"
+                title="Border color"
+                value={layer.borderColor || '#FFFFFF'}
+                onChange={(e) => onUpdateLayer(layer.id, { borderColor: e.target.value }, true)}
+                style={{ width: 34, height: 32, border: 'none', background: 'transparent', cursor: 'pointer' }}
+              />
+            </div>
+
+            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Drop Shadow</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 5 }}>
+              {(['none', 'soft', 'elevated', 'glow'] as const).map((sh) => (
+                <button
+                  key={sh}
+                  className={
+                    (layer.shadow || 'none') === sh ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'
+                  }
+                  style={{ fontSize: 10.5, padding: '4px 3px', textTransform: 'capitalize' }}
+                  onClick={() => onUpdateLayer(layer.id, { shadow: sh }, true)}
+                >
+                  {sh}
+                </button>
+              ))}
             </div>
           </div>
 
@@ -986,9 +1081,112 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
         </div>
       )}
 
-      {/* LAYOUT & ALIGNMENT */}
+      {/* LAYOUT, TRANSFORM & ALIGNMENT */}
       <div className="panel-section">
-        <div className="panel-title">Layout &amp; Align</div>
+        <div className="panel-title">
+          <span>Transform &amp; Align</span>
+          {onZoomToSelection && (
+            <button
+              className="btn btn-ghost btn-sm"
+              style={{ padding: '2px 6px', fontSize: 10.5 }}
+              onClick={() => onZoomToSelection(layer.id)}
+              title="Zoom to Selection (Shift+2)"
+            >
+              <ScanSearch size={12} /> Focus
+            </button>
+          )}
+        </div>
+
+        {/* Quick Flip, Rotate & Fit Canvas */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 5 }}>
+          <button
+            className={layer.flipX ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+            title="Flip Horizontal (Shift+H)"
+            style={{ padding: '5px 4px' }}
+            onClick={() => onUpdateLayer(layer.id, { flipX: !layer.flipX }, true)}
+          >
+            <FlipHorizontal2 size={13} />
+          </button>
+          <button
+            className={layer.flipY ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+            title="Flip Vertical (Shift+V)"
+            style={{ padding: '5px 4px' }}
+            onClick={() => onUpdateLayer(layer.id, { flipY: !layer.flipY }, true)}
+          >
+            <FlipVertical2 size={13} />
+          </button>
+          <button
+            className="btn btn-secondary btn-sm"
+            title="Rotate -90°"
+            style={{ padding: '5px 4px' }}
+            onClick={() => onUpdateLayer(layer.id, { rotation: ((layer.rotation || 0) - 90) % 360 }, true)}
+          >
+            <RotateCcw size={13} />
+          </button>
+          <button
+            className="btn btn-secondary btn-sm"
+            title="Rotate +90°"
+            style={{ padding: '5px 4px' }}
+            onClick={() => onUpdateLayer(layer.id, { rotation: ((layer.rotation || 0) + 90) % 360 }, true)}
+          >
+            <RotateCw size={13} />
+          </button>
+        </div>
+
+        {/* Proportional Quick Scale + Fit Canvas */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1.4fr', gap: 5 }}>
+          <button
+            className="btn btn-secondary btn-sm"
+            style={{ fontSize: 11, padding: '4px 6px' }}
+            onClick={() => {
+              const nextW = Math.max(24, Math.round(layer.width * 0.85));
+              const nextH = Math.max(24, Math.round(layer.height * 0.85));
+              onUpdateLayer(
+                layer.id,
+                {
+                  width: nextW,
+                  height: nextH,
+                  x: Math.round(layer.x + (layer.width - nextW) / 2),
+                  y: Math.round(layer.y + (layer.height - nextH) / 2),
+                },
+                true
+              );
+            }}
+          >
+            Scale −15%
+          </button>
+          <button
+            className="btn btn-secondary btn-sm"
+            style={{ fontSize: 11, padding: '4px 6px' }}
+            onClick={() => {
+              const nextW = Math.round(layer.width * 1.15);
+              const nextH = Math.round(layer.height * 1.15);
+              onUpdateLayer(
+                layer.id,
+                {
+                  width: nextW,
+                  height: nextH,
+                  x: Math.round(layer.x - (nextW - layer.width) / 2),
+                  y: Math.round(layer.y - (nextH - layer.height) / 2),
+                },
+                true
+              );
+            }}
+          >
+            Scale +15%
+          </button>
+          {onFitToCanvas && (
+            <button
+              className="btn btn-secondary btn-sm"
+              style={{ fontSize: 11, padding: '4px 6px' }}
+              onClick={() => onFitToCanvas(layer.id)}
+              title="Scale & center layer to fill canvas"
+            >
+              <Maximize size={11} /> Fit Canvas
+            </button>
+          )}
+        </div>
+
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
           <button className="btn btn-secondary btn-sm" onClick={() => onAlignLayer(layer.id, 'left')}>
             Left
@@ -998,6 +1196,15 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           </button>
           <button className="btn btn-secondary btn-sm" onClick={() => onAlignLayer(layer.id, 'right')}>
             Right
+          </button>
+          <button className="btn btn-secondary btn-sm" onClick={() => onAlignLayer(layer.id, 'top')}>
+            Top
+          </button>
+          <button className="btn btn-secondary btn-sm" onClick={() => onAlignLayer(layer.id, 'middle')}>
+            Middle
+          </button>
+          <button className="btn btn-secondary btn-sm" onClick={() => onAlignLayer(layer.id, 'bottom')}>
+            Bottom
           </button>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
