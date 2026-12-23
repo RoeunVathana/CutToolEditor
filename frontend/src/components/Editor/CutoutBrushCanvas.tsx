@@ -17,6 +17,7 @@ import {
   applyMagicClickErase,
   type BrushPoint,
 } from '../../utils/cutoutBrush';
+import { isTextInputTarget } from '../../utils/keyboardHelpers';
 
 export type DrawCutoutTool =
   | 'erase'
@@ -149,10 +150,6 @@ export const CutoutBrushCanvas: React.FC<CutoutBrushCanvasProps> = ({
         historyFutureRef.current = [];
         setHistoryCounts({ past: 0, future: 0 });
         setLoading(false);
-
-        requestAnimationFrame(() => {
-          syncCanvasFromWorking();
-        });
       } catch {
         if (!cancelled) setLoading(false);
       }
@@ -162,6 +159,12 @@ export const CutoutBrushCanvas: React.FC<CutoutBrushCanvasProps> = ({
       cancelled = true;
     };
   }, [originalSrc, initialCutoutSrc]);
+
+  // Always repaint canvas AFTER React commits the mounted <canvas> & updated dimensions
+  useEffect(() => {
+    if (loading) return;
+    syncCanvasFromWorking();
+  }, [loading, canvasDim]);
 
   const toImagePoint = (e: React.PointerEvent<HTMLCanvasElement>): BrushPoint => {
     const canvas = canvasRef.current;
@@ -349,6 +352,98 @@ export const CutoutBrushCanvas: React.FC<CutoutBrushCanvasProps> = ({
     commitExportToParent('Reset canvas to full original image — draw any area you want to remove.');
   };
 
+  // Photoshop-style keyboard shortcuts inside Draw Cutout Studio (capture phase so background editor ignores them)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isTextInputTarget(e.target)) return;
+      const mod = e.ctrlKey || e.metaKey;
+      const lower = e.key.toLowerCase();
+
+      if (mod && lower === 'z') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.shiftKey) handleRedoStroke();
+        else handleUndoStroke();
+        return;
+      }
+      if (mod && lower === 'y') {
+        e.preventDefault();
+        e.stopPropagation();
+        handleRedoStroke();
+        return;
+      }
+      if (!mod && lower === 'e') {
+        e.preventDefault();
+        e.stopPropagation();
+        setTool('erase');
+        setStatusNote('Erase Brush (E) — paint over background to remove.');
+        return;
+      }
+      if (!mod && (lower === 'b' || lower === 'r')) {
+        e.preventDefault();
+        e.stopPropagation();
+        setTool('restore');
+        setStatusNote('Keep / Restore Brush (B) — paint back original image.');
+        return;
+      }
+      if (!mod && lower === 'l') {
+        e.preventDefault();
+        e.stopPropagation();
+        setTool('lasso-erase');
+        setStatusNote('Draw Remove Area (L) — trace around area to erase.');
+        return;
+      }
+      if (!mod && lower === 'k') {
+        e.preventDefault();
+        e.stopPropagation();
+        setTool('lasso-keep');
+        setStatusNote('Draw Keep Area (K) — trace around subject to keep.');
+        return;
+      }
+      if (!mod && lower === 'w') {
+        e.preventDefault();
+        e.stopPropagation();
+        setTool('magic-click');
+        setStatusNote('Magic Click (W) — click inside a hole (O, A, R) to erase it.');
+        return;
+      }
+      if (!mod && e.key === '[') {
+        e.preventDefault();
+        e.stopPropagation();
+        const step = e.shiftKey ? 16 : 6;
+        setBrushSize((s) => Math.max(6, s - step));
+        return;
+      }
+      if (!mod && e.key === ']') {
+        e.preventDefault();
+        e.stopPropagation();
+        const step = e.shiftKey ? 16 : 6;
+        setBrushSize((s) => Math.min(120, s + step));
+        return;
+      }
+      if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        e.stopPropagation();
+        setCanvasZoom((z) => Math.min(3.5, Number((z + 0.25).toFixed(2))));
+        return;
+      }
+      if (e.key === '-') {
+        e.preventDefault();
+        e.stopPropagation();
+        setCanvasZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))));
+        return;
+      }
+      if (e.key === '0') {
+        e.preventDefault();
+        e.stopPropagation();
+        setCanvasZoom(1);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  });
+
   // Calculate display size to fit cleanly inside the modal stage, multiplied by canvasZoom
   const baseScale = Math.min(440 / Math.max(1, canvasDim.w), 310 / Math.max(1, canvasDim.h));
   const dispW = Math.round(canvasDim.w * baseScale * canvasZoom);
@@ -360,11 +455,11 @@ export const CutoutBrushCanvas: React.FC<CutoutBrushCanvasProps> = ({
       {/* Drawing Tool Selector */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
         {[
-          { id: 'erase' as const, label: 'Erase Brush', icon: <Eraser size={13} />, tip: 'Paint over background to erase' },
-          { id: 'restore' as const, label: 'Keep / Restore', icon: <Paintbrush size={13} />, tip: 'Paint back original subject' },
-          { id: 'lasso-erase' as const, label: 'Draw Remove Area', icon: <Lasso size={13} />, tip: 'Draw outline around area to remove' },
-          { id: 'lasso-keep' as const, label: 'Draw Keep Area', icon: <Scissors size={13} />, tip: 'Draw outline around subject to keep' },
-          { id: 'magic-click' as const, label: 'Magic Click', icon: <Sparkles size={13} />, tip: 'Click inside a hole (O, A, R) to erase it' },
+          { id: 'erase' as const, label: 'Erase (E)', icon: <Eraser size={13} />, tip: 'Erase Brush (E) — Paint over background to erase' },
+          { id: 'restore' as const, label: 'Restore (B)', icon: <Paintbrush size={13} />, tip: 'Keep / Restore Brush (B) — Paint back original subject' },
+          { id: 'lasso-erase' as const, label: 'Draw Remove (L)', icon: <Lasso size={13} />, tip: 'Draw Remove Area (L) — Trace outline around area to remove' },
+          { id: 'lasso-keep' as const, label: 'Draw Keep (K)', icon: <Scissors size={13} />, tip: 'Draw Keep Area (K) — Trace outline around subject to keep' },
+          { id: 'magic-click' as const, label: 'Magic Click (W)', icon: <Sparkles size={13} />, tip: 'Magic Click (W) — Click inside a hole (O, A, R) to erase it' },
         ].map((item) => (
           <button
             key={item.id}
@@ -591,8 +686,13 @@ export const CutoutBrushCanvas: React.FC<CutoutBrushCanvasProps> = ({
         )}
       </div>
 
-      <div style={{ fontSize: 11.5, color: 'var(--accent)', fontWeight: 500 }}>
-        {statusNote}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+        <span style={{ fontSize: 11.5, color: 'var(--accent)', fontWeight: 500 }}>
+          {statusNote}
+        </span>
+        <span style={{ fontSize: 10.5, color: 'var(--text-muted)', fontFamily: 'var(--mono)' }}>
+          Ctrl+Z Undo • [ ] Size • E/B/L/K/W Tools • +/− Zoom
+        </span>
       </div>
     </div>
   );

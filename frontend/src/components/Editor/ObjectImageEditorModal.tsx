@@ -268,6 +268,20 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
     onClose();
   };
 
+  useEffect(() => {
+    const onModalKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        handleApply();
+      }
+    };
+    window.addEventListener('keydown', onModalKey);
+    return () => window.removeEventListener('keydown', onModalKey);
+  });
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div

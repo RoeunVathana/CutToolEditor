@@ -29,6 +29,7 @@ import { useEditorHistory } from '../../hooks/useEditorHistory';
 import { createImmutableExportSnapshot } from '../../services/exportService';
 import { apiPost } from '../../services/apiClient';
 import { buildWavMixBuffer, parseSubtitles } from '../../utils/subtitleParser';
+import { isTextInputTarget } from '../../utils/keyboardHelpers';
 
 interface VideoTimelineProps {
   focusMode?: 'video' | 'audio';
@@ -202,11 +203,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   // Premiere Pro / CapCut Video & Audio Timeline Keyboard Shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement ||
-        e.target instanceof HTMLSelectElement
-      ) {
+      if (isTextInputTarget(e.target)) {
         return;
       }
       const mod = e.ctrlKey || e.metaKey;

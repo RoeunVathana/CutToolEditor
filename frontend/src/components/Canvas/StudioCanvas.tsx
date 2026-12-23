@@ -13,6 +13,7 @@ import {
 import type { CanvasLayer, CommentPin, ToolId } from '../../types/studio';
 import { buildFilterCss } from '../../utils/canvasHelpers';
 import { stepZoom } from '../../utils/zoomHelpers';
+import { isTextInputTarget } from '../../utils/keyboardHelpers';
 
 export type LayerContextAction =
   | 'duplicate'
@@ -147,11 +148,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (e.key === 'Alt') setAltPressed(true);
-      if (
-        e.code === 'Space' &&
-        !(e.target instanceof HTMLInputElement) &&
-        !(e.target instanceof HTMLTextAreaElement)
-      ) {
+      if (e.code === 'Space' && !isTextInputTarget(e.target)) {
         setSpacePressed(true);
       }
     };

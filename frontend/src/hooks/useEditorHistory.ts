@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useReducer } from 'react';
 import type { EditorState, ExportSnapshot, HistoryState } from '../types/editor';
+import { isTextInputTarget } from '../utils/keyboardHelpers';
 
 export type HistoryAction<T> =
   | { type: 'COMMIT_EDIT'; nextState: T }
@@ -101,7 +102,7 @@ export function useEditorHistory(
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+      if (isTextInputTarget(e.target)) {
         return;
       }
       const mod = e.ctrlKey || e.metaKey;

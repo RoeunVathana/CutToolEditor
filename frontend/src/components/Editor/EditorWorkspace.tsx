@@ -76,6 +76,7 @@ import {
   reorderById,
   type WorkspaceLayoutConfig,
 } from '../../utils/layoutHelpers';
+import { isTextInputTarget } from '../../utils/keyboardHelpers';
 import { STATUS_META, validateStatusTransition } from '../../services/lifecycleService';
 import { getRolePermissions } from '../../services/roleService';
 import { createImmutableExportSnapshot } from '../../services/exportService';
@@ -449,6 +450,29 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // Do not intercept shortcuts when an editor modal (e.g. Draw Cutout, AI Tools, Export) is open
+      const modalOpen = Boolean(
+        objectEditorLayerId ||
+          exportShareMode ||
+          showAITools ||
+          showResizeModal ||
+          showPreflight ||
+          showBrandKit ||
+          showCsvModal ||
+          showHistoryModal ||
+          showExitGuard
+      );
+      if (modalOpen) {
+        if (e.key === 'Escape') {
+          setShowPreflight(false);
+          setShowBrandKit(false);
+          setShowCsvModal(false);
+          setShowHistoryModal(false);
+          setShowExitGuard(false);
+        }
+        return;
+      }
+
       const mod = e.ctrlKey || e.metaKey;
       const lower = e.key.toLowerCase();
 
@@ -462,11 +486,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         handleManualSave();
         return;
       }
-      if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement ||
-        e.target instanceof HTMLSelectElement
-      ) {
+      if (isTextInputTarget(e.target)) {
         return;
       }
 
