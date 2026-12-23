@@ -1,0 +1,97 @@
+import 'dotenv/config';
+import { Pool } from 'pg';
+
+const connectionString = process.env.DATABASE_URL?.trim();
+
+const hasPgConfig = Boolean(
+  connectionString ||
+    (process.env.PGHOST && process.env.PGDATABASE && process.env.PGUSER)
+);
+
+export const pool = hasPgConfig
+  ? new Pool(
+      connectionString
+        ? { connectionString }
+        : {
+            host: process.env.PGHOST || 'localhost',
+            port: Number(process.env.PGPORT || 5432),
+            database: process.env.PGDATABASE || 'cuttool_studio',
+            user: process.env.PGUSER || 'postgres',
+            password: process.env.PGPASSWORD || '',
+          }
+    )
+  : null;
+
+let dbReady = false;
+let dbErrorMessage: string | null = hasPgConfig
+  ? null
+  : 'DATABASE_URL not configured in backend/.env';
+
+export function isDbConnected(): boolean {
+  return dbReady;
+}
+
+export function getDbStatus(): { connected: boolean; engine: string; error: string | null } {
+  return {
+    connected: dbReady,
+    engine: 'postgresql',
+    error: dbErrorMessage,
+  };
+}
+
+const INIT_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS projects (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  mode TEXT NOT NULL DEFAULT 'design',
+  status TEXT NOT NULL DEFAULT 'draft',
+  folder TEXT,
+  width INTEGER NOT NULL DEFAULT 800,
+  height INTEGER NOT NULL DEFAULT 800,
+  unit TEXT NOT NULL DEFAULT 'px',
+  category TEXT NOT NULL DEFAULT 'Custom',
+  format_label TEXT NOT NULL DEFAULT '800 x 800 px',
+  data_json JSONB NOT NULL,
+  deleted_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS export_snapshots (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL,
+  file_name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'completed',
+  editor_state_json JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS project_versions (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  label TEXT NOT NULL,
+  pages_json JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+`;
+
+export async function initDatabase(): Promise<boolean> {
+  if (!pool) {
+    dbReady = false;
+    return false;
+  }
+  try {
+    await pool.query('SELECT 1');
+    await pool.query(INIT_SCHEMA_SQL);
+    dbReady = true;
+    dbErrorMessage = null;
+    console.log('PostgreSQL connected and schema verified (tables: projects, export_snapshots, project_versions)');
+    return true;
+  } catch (err) {
+    dbReady = false;
+    dbErrorMessage = err instanceof Error ? err.message : 'PostgreSQL connection failed';
+    console.warn('PostgreSQL unavailable (app will continue in local mode):', dbErrorMessage);
+    return false;
+  }
+}

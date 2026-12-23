@@ -2,7 +2,9 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import aiRoutes from './routes/aiRoutes';
+import projectRoutes from './routes/projectRoutes';
 import { isGeminiConfigured } from './services/geminiService';
+import { getDbStatus, initDatabase } from './db/postgres';
 import { errorHandler } from './middleware/errorHandler';
 
 const app = express();
@@ -13,22 +15,26 @@ const FRONTEND_ORIGIN =
 app.use(
   cors({
     origin: FRONTEND_ORIGIN,
-    methods: ['GET', 'POST'],
+    methods: ['GET', 'POST', 'PATCH', 'DELETE'],
   })
 );
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '15mb' }));
 
 app.get('/api/health', (_req, res) => {
   res.json({
     status: 'ok',
     geminiConfigured: isGeminiConfigured,
+    database: getDbStatus(),
     message: 'Creative Studio Gemini API is running',
   });
 });
 
 app.use('/api/ai', aiRoutes);
+app.use('/api/projects', projectRoutes);
 app.use(errorHandler);
 
-app.listen(PORT, () => {
-  console.log(`Server running on http://localhost:${PORT}`);
+void initDatabase().finally(() => {
+  app.listen(PORT, () => {
+    console.log(`Server running on http://localhost:${PORT}`);
+  });
 });

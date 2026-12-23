@@ -1,0 +1,21 @@
+import { Router } from 'express';
+import {
+  deleteProject,
+  getProjectById,
+  listProjectExports,
+  listProjects,
+  restoreProject,
+  upsertProject,
+} from '../controllers/projectController';
+
+const router = Router();
+
+router.get('/', listProjects);
+router.post('/', upsertProject);
+router.get('/:id', getProjectById);
+router.patch('/:id', upsertProject);
+router.delete('/:id', deleteProject);
+router.post('/:id/restore', restoreProject);
+router.get('/:id/exports', listProjectExports);
+
+export default router;

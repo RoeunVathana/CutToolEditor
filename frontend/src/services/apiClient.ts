@@ -1,3 +1,5 @@
+import type { StudioProject } from '../types/studio';
+
 export const API_BASE_URL =
   import.meta.env.VITE_API_URL?.replace(/\/$/, '') || 'http://localhost:5000';
 
@@ -16,4 +18,48 @@ export async function apiPost<T>(path: string, body: unknown): Promise<T> {
     throw new Error(msg);
   }
   return data as T;
+}
+
+export async function fetchProjectsFromDb(): Promise<StudioProject[] | null> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/projects`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    return Array.isArray(data.projects) ? (data.projects as StudioProject[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function syncProjectToDb(project: StudioProject): Promise<void> {
+  try {
+    await fetch(`${API_BASE_URL}/api/projects`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(project),
+    });
+  } catch {
+    // Graceful offline fallback; localStorage already holds the latest state
+  }
+}
+
+export async function deleteProjectInDb(projectId: string, permanent = false): Promise<void> {
+  try {
+    await fetch(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}${permanent ? '?permanent=true' : ''}`,
+      { method: 'DELETE' }
+    );
+  } catch {
+    // Graceful fallback
+  }
+}
+
+export async function restoreProjectInDb(projectId: string): Promise<void> {
+  try {
+    await fetch(`${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/restore`, {
+      method: 'POST',
+    });
+  } catch {
+    // Graceful fallback
+  }
 }

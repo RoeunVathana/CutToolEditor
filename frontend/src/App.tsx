@@ -10,6 +10,12 @@ import { TemplateGallery } from './components/Dashboard/TemplateGallery';
 import { CreateNewModal } from './components/Modals/CreateNewModal';
 import { OnboardingWizard } from './components/Modals/OnboardingWizard';
 import { EditorWorkspace } from './components/Editor/EditorWorkspace';
+import {
+  deleteProjectInDb,
+  fetchProjectsFromDb,
+  restoreProjectInDb,
+  syncProjectToDb,
+} from './services/apiClient';
 
 const STORAGE_PROJECTS_KEY = 'cuttool_studio_projects_v1';
 const STORAGE_FAVS_KEY = 'cuttool_studio_favs_v1';
@@ -53,6 +59,25 @@ export function App() {
   });
   const [showTourOnOpen, setShowTourOnOpen] = useState(false);
 
+  // Load projects from PostgreSQL on startup if backend DB is connected
+  useEffect(() => {
+    let active = true;
+    void fetchProjectsFromDb().then((dbProjects) => {
+      if (!active || !dbProjects) return;
+      if (dbProjects.length > 0) {
+        setProjects(dbProjects);
+      } else {
+        // Seed initial projects into PostgreSQL so pgAdmin immediately shows rows
+        projects.forEach((p) => void syncProjectToDb(p));
+      }
+    });
+    return () => {
+      active = false;
+    };
+    // Run once on initial mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const completeOnboarding = () => {
     setShowOnboarding(false);
     try {
@@ -85,6 +110,7 @@ export function App() {
       const exists = prev.some((p) => p.id === proj.id);
       return exists ? prev : [proj, ...prev];
     });
+    void syncProjectToDb(proj);
     setActiveProjectId(proj.id);
     setView('editor');
     setCreateModalTab(null);
@@ -112,6 +138,7 @@ export function App() {
       updatedAt: now,
     };
     setProjects((prev) => [copy, ...prev]);
+    void syncProjectToDb(copy);
   };
 
   const handleDeleteProject = (projectId: string) => {
@@ -125,6 +152,7 @@ export function App() {
           : p
       )
     );
+    void deleteProjectInDb(projectId, false);
     if (activeProjectId === projectId) {
       setActiveProjectId(null);
       setView('dashboard');
@@ -139,6 +167,7 @@ export function App() {
           : p
       )
     );
+    void restoreProjectInDb(projectId);
   };
 
   const handlePermanentDeleteProject = (projectId: string) => {
@@ -146,6 +175,7 @@ export function App() {
     if (!target) return;
     if (!window.confirm(`Permanently delete "${target.name}"? This action can’t be undone.`)) return;
     setProjects((prev) => prev.filter((p) => p.id !== projectId));
+    void deleteProjectInDb(projectId, true);
   };
 
   const handleMoveProjectToFolder = (projectId: string, folder: string) => {
@@ -188,9 +218,10 @@ export function App() {
         project={activeProject}
         initialShowTour={showTourOnOpen}
         onTourClosed={() => setShowTourOnOpen(false)}
-        onUpdateProject={(updated) =>
-          setProjects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
-        }
+        onUpdateProject={(updated) => {
+          setProjects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+          void syncProjectToDb(updated);
+        }}
         onBackToDashboard={() => setView('dashboard')}
         onSaveAsTemplate={(proj) => {
           const now = new Date().toISOString();
