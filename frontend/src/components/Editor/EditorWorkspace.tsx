@@ -42,6 +42,7 @@ import type {
 import { DEFAULT_FILTERS, SAMPLE_SNEAKER_SVG } from '../../data/presets';
 import { runPreflight } from '../../utils/canvasHelpers';
 import { removeImageBackground } from '../../utils/removeBackground';
+import { applyFrameResize, computeFitZoom, type FrameResizeMode } from '../../utils/resizeFrame';
 import { STATUS_META, validateStatusTransition } from '../../services/lifecycleService';
 import { createImmutableExportSnapshot } from '../../services/exportService';
 import { DEFAULT_SCHOOL_PROMO_EDITOR_STATE } from '../../types/editor';
@@ -55,6 +56,7 @@ import { VideoTimeline } from '../Timeline/VideoTimeline';
 import { ExportShareModal } from '../Modals/ExportShareModal';
 import { CommandPalette, type CommandItem } from '../Modals/CommandPalette';
 import { AIToolsModal } from '../Modals/AIToolsModal';
+import { ResizeFrameModal } from '../Modals/ResizeFrameModal';
 import { GuidedTourOverlay } from './GuidedTourOverlay';
 
 interface EditorWorkspaceProps {
@@ -109,6 +111,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   const [clipboardLayer, setClipboardLayer] = useState<CanvasLayer | null>(null);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [showResizeModal, setShowResizeModal] = useState(false);
 
   const crashDraftKey = `cuttool_crash_draft_${project.id}`;
   const [foundCrashDraft, setFoundCrashDraft] = useState<DesignPage[] | null>(() => {
@@ -807,6 +810,36 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
     showToastMsg('Restored original image.');
   };
 
+  const handleResizeFrame = (opts: {
+    width: number;
+    height: number;
+    unit: StudioProject['unit'];
+    mode: FrameResizeMode;
+    formatLabel: string;
+  }) => {
+    const nextPages = applyFrameResize(
+      project.pages,
+      project.width,
+      project.height,
+      opts.width,
+      opts.height,
+      opts.mode
+    );
+    setHistoryPast((prev) => [...prev.slice(-24), JSON.parse(JSON.stringify(project.pages))]);
+    setHistoryFuture([]);
+    onUpdateProject({
+      ...project,
+      width: opts.width,
+      height: opts.height,
+      unit: opts.unit,
+      formatLabel: opts.formatLabel,
+      pages: nextPages,
+      updatedAt: new Date().toISOString(),
+    });
+    setZoom(computeFitZoom(opts.width, opts.height));
+    showToastMsg(`Frame resized to ${opts.width} × ${opts.height} ${opts.unit}.`);
+  };
+
   const handleApplyBrandKit = () => {
     const nextPages = project.pages.map((p) => ({
       ...p,
@@ -1049,6 +1082,16 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                 </select>
               </div>
               <div style={{ height: 1, background: 'var(--border)', margin: '2px 0' }} />
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => {
+                  setShowMoreMenu(false);
+                  setShowResizeModal(true);
+                }}
+              >
+                <Maximize2 size={14} /> Custom Frame Size
+              </button>
               <button
                 className="btn btn-ghost btn-sm"
                 style={{ justifyContent: 'flex-start' }}
@@ -1589,6 +1632,16 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               }}
               onQuickRemoveBackground={handleQuickRemoveBackground}
               onRestoreOriginalImage={handleRestoreOriginalImage}
+              onOpenResizeFrame={() => setShowResizeModal(true)}
+              onQuickResizeFrame={(w, h) =>
+                handleResizeFrame({
+                  width: w,
+                  height: h,
+                  unit: project.unit,
+                  mode: 'canvas-only',
+                  formatLabel: `${w} × ${h} ${project.unit}`,
+                })
+              }
             />
           )}
         </div>
@@ -1610,8 +1663,17 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             flexShrink: 0,
           }}
         >
-          <div>
-            {project.width} × {project.height} {project.unit} • {activePage.name}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <button
+              className="btn btn-secondary btn-sm"
+              style={{ padding: '2px 9px', fontSize: 11.5 }}
+              onClick={() => setShowResizeModal(true)}
+              title="Click to customize frame size"
+            >
+              <Maximize2 size={11} color="var(--accent)" />
+              {project.width} × {project.height} {project.unit} • Resize Frame
+            </button>
+            <span style={{ color: 'var(--text-muted)' }}>{activePage.name}</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <button
@@ -1892,6 +1954,17 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         </div>
       )}
 
+      {/* Custom Frame Resize Modal */}
+      {showResizeModal && (
+        <ResizeFrameModal
+          currentWidth={project.width}
+          currentHeight={project.height}
+          currentUnit={project.unit}
+          onClose={() => setShowResizeModal(false)}
+          onApply={handleResizeFrame}
+        />
+      )}
+
       {/* Command Palette (Ctrl/Cmd+K) */}
       {showCommandPalette && (
         <CommandPalette
@@ -1962,6 +2035,12 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                 label: previewMode ? 'Exit Preview Mode' : 'Enter Preview Mode',
                 category: 'View',
                 onRun: () => setPreviewMode((v) => !v),
+              },
+              {
+                id: 'cmd-resize',
+                label: 'Resize Frame / Custom Canvas Size',
+                category: 'Canvas',
+                onRun: () => setShowResizeModal(true),
               },
               {
                 id: 'cmd-fit',

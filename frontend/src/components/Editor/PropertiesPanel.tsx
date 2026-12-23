@@ -25,6 +25,8 @@ interface PropertiesPanelProps {
   onOpenObjectImageEditor: (layerId: string, initialTarget?: 'person' | 'product' | 'background' | 'logo') => void;
   onQuickRemoveBackground?: (layerId: string) => void;
   onRestoreOriginalImage?: (layerId: string) => void;
+  onOpenResizeFrame?: () => void;
+  onQuickResizeFrame?: (width: number, height: number) => void;
 }
 
 const QUICK_COLORS = ['#FFFFFF', '#0F172A', '#9AF2C1', '#BCA6FF', '#F4C56B', '#F38C8C', '#60A5FA'];
@@ -198,6 +200,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   onOpenObjectImageEditor,
   onQuickRemoveBackground,
   onRestoreOriginalImage,
+  onOpenResizeFrame,
+  onQuickResizeFrame,
 }) => {
   const [fontPickerOpen, setFontPickerOpen] = useState(false);
 
@@ -218,8 +222,55 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
       >
         <div className="panel-section">
           <div className="panel-title">
-            <span>Canvas Settings</span>
+            <span>Frame &amp; Canvas Size</span>
             <span className="badge">{canvasWidth} × {canvasHeight}</span>
+          </div>
+
+          {onQuickResizeFrame && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <div>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Width (px)</label>
+                <input
+                  className="input"
+                  type="number"
+                  min={100}
+                  max={4096}
+                  value={canvasWidth}
+                  onChange={(e) =>
+                    onQuickResizeFrame(Math.max(100, Number(e.target.value) || 100), canvasHeight)
+                  }
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Height (px)</label>
+                <input
+                  className="input"
+                  type="number"
+                  min={100}
+                  max={4096}
+                  value={canvasHeight}
+                  onChange={(e) =>
+                    onQuickResizeFrame(canvasWidth, Math.max(100, Number(e.target.value) || 100))
+                  }
+                />
+              </div>
+            </div>
+          )}
+
+          {onOpenResizeFrame && (
+            <button
+              className="btn btn-primary btn-sm"
+              style={{ width: '100%' }}
+              onClick={onOpenResizeFrame}
+            >
+              Custom Frame Size &amp; Presets…
+            </button>
+          )}
+        </div>
+
+        <div className="panel-section">
+          <div className="panel-title">
+            <span>Canvas Background</span>
           </div>
 
           <label style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Background color</label>
