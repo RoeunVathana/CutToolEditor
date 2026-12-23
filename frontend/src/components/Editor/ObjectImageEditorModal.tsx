@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import type { CanvasLayer, ObjectEditRecord } from '../../types/studio';
 import { apiPost } from '../../services/apiClient';
-import { removeImageBackground } from '../../utils/removeBackground';
+import { removeImageBackground, removeImageBackgroundAI } from '../../utils/removeBackground';
 
 interface ObjectImageEditorModalProps {
   layer: CanvasLayer;
@@ -57,23 +57,29 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
   const [variations, setVariations] = useState<VariationOption[]>([]);
   const [selectedVarId, setSelectedVarId] = useState<string>('var-1');
 
-  // Real pixel-level Remove Background controls
+  // Dual-Engine Remove Background controls (AI Neural HD + Smart Studio Matte)
+  const [cutoutEngine, setCutoutEngine] = useState<'studio' | 'ai-neural'>('studio');
   const [bgMode, setBgMode] = useState<'transparent' | 'solid' | 'gradient'>('transparent');
   const [bgColor, setBgColor] = useState('#f5efe6');
   const [bgGradient, setBgGradient] = useState('linear-gradient(135deg, #0f172a 0%, #312e81 100%)');
-  const [tolerance, setTolerance] = useState(42);
-  const [softness, setSoftness] = useState(18);
-  const [removeInterior, setRemoveInterior] = useState(false);
+  const [tolerance, setTolerance] = useState(40);
+  const [softness, setSoftness] = useState(24);
+  const [edgeChoke, setEdgeChoke] = useState(1);
+  const [defringe, setDefringe] = useState(true);
+  const [removeInterior, setRemoveInterior] = useState(true);
+  const [trimTransparent, setTrimTransparent] = useState(false);
   const [useCustomKey, setUseCustomKey] = useState(false);
   const [customKeyColor, setCustomKeyColor] = useState('#ffffff');
   const [cutoutUrl, setCutoutUrl] = useState<string | null>(null);
   const [bgStats, setBgStats] = useState<string>('');
+  const [aiProgressText, setAiProgressText] = useState<string>('');
+  const [aiProgressPct, setAiProgressPct] = useState<number>(0);
   const [removingBg, setRemovingBg] = useState(false);
   const [bgError, setBgError] = useState('');
 
-  // Auto-preview live cutout whenever target === 'background' or sliders change
+  // Auto-preview live studio matte cutout whenever sliders change in Studio mode
   useEffect(() => {
-    if (target !== 'background' || !sourceImage) return;
+    if (target !== 'background' || cutoutEngine !== 'studio' || !sourceImage) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       setRemovingBg(true);
@@ -81,14 +87,20 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
       void removeImageBackground(sourceImage, {
         tolerance,
         softness,
+        edgeChoke,
+        defringe,
+        edgeSmooth: true,
         removeInterior,
+        trimTransparent,
         keyColorHex: useCustomKey ? customKeyColor : undefined,
       })
         .then((res) => {
           if (cancelled) return;
           setCutoutUrl(res.dataUrl);
           setShowMask(false);
-          setBgStats(`Removed ${res.removedPercent}% background • Detected ${res.sampledHex}`);
+          setBgStats(
+            `Studio Matte • Removed ${res.removedPercent}% • Key ${res.sampledHex}${defringe ? ' • Defringed' : ''}`
+          );
         })
         .catch((err) => {
           if (cancelled) return;
@@ -97,33 +109,70 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
         .finally(() => {
           if (!cancelled) setRemovingBg(false);
         });
-    }, 120);
+    }, 110);
 
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [target, sourceImage, tolerance, softness, removeInterior, useCustomKey, customKeyColor]);
+  }, [
+    target,
+    cutoutEngine,
+    sourceImage,
+    tolerance,
+    softness,
+    edgeChoke,
+    defringe,
+    removeInterior,
+    trimTransparent,
+    useCustomKey,
+    customKeyColor,
+  ]);
 
-  const handleRemoveBackground = async () => {
+  const handleRemoveBackground = async (forcedEngine?: 'studio' | 'ai-neural') => {
     if (!sourceImage) return;
+    const engine = forcedEngine || cutoutEngine;
     setRemovingBg(true);
     setBgError('');
+    setAiProgressText('');
+    setAiProgressPct(0);
     try {
-      const res = await removeImageBackground(sourceImage, {
-        tolerance,
-        softness,
-        removeInterior,
-        keyColorHex: useCustomKey ? customKeyColor : undefined,
-      });
-      setCutoutUrl(res.dataUrl);
-      setShowMask(false);
-      setSplitPct(0); // Show full transparent cutout immediately (drag slider to compare Before/After)
-      setBgStats(`Removed ${res.removedPercent}% background • Key color ${res.sampledHex}`);
+      if (engine === 'ai-neural') {
+        const res = await removeImageBackgroundAI(
+          sourceImage,
+          (text, pct) => {
+            setAiProgressText(text);
+            setAiProgressPct(pct);
+          },
+          trimTransparent
+        );
+        setCutoutUrl(res.dataUrl);
+        setShowMask(false);
+        setSplitPct(0);
+        setBgStats('AI Neural HD Cutout (ISNet) • Clean hair & portrait edges');
+      } else {
+        const res = await removeImageBackground(sourceImage, {
+          tolerance,
+          softness,
+          edgeChoke,
+          defringe,
+          edgeSmooth: true,
+          removeInterior,
+          trimTransparent,
+          keyColorHex: useCustomKey ? customKeyColor : undefined,
+        });
+        setCutoutUrl(res.dataUrl);
+        setShowMask(false);
+        setSplitPct(0);
+        setBgStats(
+          `Studio Matte • Removed ${res.removedPercent}% • Key ${res.sampledHex}${defringe ? ' • Defringed' : ''}`
+        );
+      }
     } catch (err) {
       setBgError(err instanceof Error ? err.message : 'Background removal failed. Try another image.');
     } finally {
       setRemovingBg(false);
+      setAiProgressText('');
     }
   };
 
@@ -425,81 +474,191 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
             {target === 'background' ? (
               <>
                 <div className="panel-section">
-                  <div className="panel-title">2. Remove Background Engine</div>
+                  <div className="panel-title">2. Cutout Engine</div>
+
+                  <div className="pill-tabs" style={{ width: '100%' }}>
+                    <button
+                      className={`pill-tab${cutoutEngine === 'ai-neural' ? ' active' : ''}`}
+                      style={{ flex: 1, fontSize: 11.5, padding: '6px 4px' }}
+                      onClick={() => {
+                        setCutoutEngine('ai-neural');
+                        void handleRemoveBackground('ai-neural');
+                      }}
+                    >
+                      AI Neural HD (Photos)
+                    </button>
+                    <button
+                      className={`pill-tab${cutoutEngine === 'studio' ? ' active' : ''}`}
+                      style={{ flex: 1, fontSize: 11.5, padding: '6px 4px' }}
+                      onClick={() => setCutoutEngine('studio')}
+                    >
+                      Studio Matte (Logos)
+                    </button>
+                  </div>
 
                   <button
                     className="btn btn-primary"
-                    onClick={handleRemoveBackground}
+                    onClick={() => void handleRemoveBackground()}
                     disabled={removingBg || !sourceImage}
                     style={{ width: '100%', padding: '10px 14px' }}
                   >
                     <Eraser size={15} />
                     {removingBg
-                      ? 'Removing background...'
-                      : cutoutUrl
-                        ? 'Re-run Remove Background'
-                        : 'Remove Background Now'}
+                      ? aiProgressText || 'Processing cutout…'
+                      : cutoutEngine === 'ai-neural'
+                        ? 'Run AI Neural HD Cutout'
+                        : 'Re-run Studio Matte Cutout'}
                   </button>
+
+                  {removingBg && aiProgressPct > 0 && (
+                    <div
+                      style={{
+                        height: 6,
+                        borderRadius: 999,
+                        background: 'var(--bg-surface)',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: `${aiProgressPct}%`,
+                          height: '100%',
+                          background: 'linear-gradient(90deg, #9AF2C1, #BCA6FF)',
+                          transition: 'width 0.2s',
+                        }}
+                      />
+                    </div>
+                  )}
 
                   {bgError && (
                     <div style={{ fontSize: 11.5, color: 'var(--danger)' }}>{bgError}</div>
                   )}
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                    <div>
-                      <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                        Tolerance ({tolerance})
+                  {cutoutEngine === 'studio' ? (
+                    <>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          style={{ fontSize: 11 }}
+                          onClick={() => {
+                            setTolerance(42);
+                            setSoftness(24);
+                            setEdgeChoke(1);
+                            setDefringe(true);
+                            setRemoveInterior(true);
+                          }}
+                        >
+                          Preset: Logo / Text
+                        </button>
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          style={{ fontSize: 11 }}
+                          onClick={() => {
+                            setTolerance(36);
+                            setSoftness(28);
+                            setEdgeChoke(1);
+                            setDefringe(true);
+                            setRemoveInterior(false);
+                          }}
+                        >
+                          Preset: Solid Photo BG
+                        </button>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                        <div>
+                          <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                            Tolerance ({tolerance})
+                          </label>
+                          <input
+                            type="range"
+                            min={5}
+                            max={120}
+                            value={tolerance}
+                            onChange={(e) => setTolerance(Number(e.target.value))}
+                            style={{ width: '100%' }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                            Edge Smoothness ({softness})
+                          </label>
+                          <input
+                            type="range"
+                            min={0}
+                            max={60}
+                            value={softness}
+                            onChange={(e) => setSoftness(Number(e.target.value))}
+                            style={{ width: '100%' }}
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                          Trim Fringe / Edge Choke ({edgeChoke}px)
+                        </label>
+                        <input
+                          type="range"
+                          min={0}
+                          max={2}
+                          step={1}
+                          value={edgeChoke}
+                          onChange={(e) => setEdgeChoke(Number(e.target.value))}
+                          style={{ width: '100%' }}
+                        />
+                      </div>
+
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12 }}>
+                        <input
+                          type="checkbox"
+                          checked={defringe}
+                          onChange={(e) => setDefringe(e.target.checked)}
+                        />
+                        Defringe edges (remove black/color halo)
                       </label>
-                      <input
-                        type="range"
-                        min={5}
-                        max={120}
-                        value={tolerance}
-                        onChange={(e) => setTolerance(Number(e.target.value))}
-                        style={{ width: '100%' }}
-                      />
-                    </div>
-                    <div>
-                      <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                        Edge Softness ({softness})
+
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12 }}>
+                        <input
+                          type="checkbox"
+                          checked={removeInterior}
+                          onChange={(e) => setRemoveInterior(e.target.checked)}
+                        />
+                        Remove inside letter holes &amp; enclosed gaps (O, A, R)
                       </label>
-                      <input
-                        type="range"
-                        min={0}
-                        max={50}
-                        value={softness}
-                        onChange={(e) => setSoftness(Number(e.target.value))}
-                        style={{ width: '100%' }}
-                      />
+
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12 }}>
+                          <input
+                            type="checkbox"
+                            checked={useCustomKey}
+                            onChange={(e) => setUseCustomKey(e.target.checked)}
+                          />
+                          Custom key color
+                        </label>
+                        {useCustomKey && (
+                          <input
+                            type="color"
+                            value={customKeyColor}
+                            onChange={(e) => setCustomKeyColor(e.target.value)}
+                          />
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                      Runs an in-browser <strong>ISNet AI neural network</strong> for studio-grade hair, portrait, and complex scene cutouts (first run downloads &amp; caches the model automatically).
                     </div>
-                  </div>
+                  )}
 
                   <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12 }}>
                     <input
                       type="checkbox"
-                      checked={removeInterior}
-                      onChange={(e) => setRemoveInterior(e.target.checked)}
+                      checked={trimTransparent}
+                      onChange={(e) => setTrimTransparent(e.target.checked)}
                     />
-                    Also remove matching interior gaps/holes
+                    Auto-trim empty transparent border
                   </label>
-
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12 }}>
-                      <input
-                        type="checkbox"
-                        checked={useCustomKey}
-                        onChange={(e) => setUseCustomKey(e.target.checked)}
-                      />
-                      Custom key color (instead of auto corners)
-                    </label>
-                    {useCustomKey && (
-                      <input
-                        type="color"
-                        value={customKeyColor}
-                        onChange={(e) => setCustomKeyColor(e.target.value)}
-                      />
-                    )}
-                  </div>
                 </div>
 
                 <div className="panel-section">

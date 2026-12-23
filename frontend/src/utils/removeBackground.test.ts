@@ -105,4 +105,50 @@ describe('removeBackgroundFromRgba (Real Pixel Background Removal)', () => {
     expect(data[(2 * w + 2) * 4 + 3]).toBe(0);
     expect(data[(1 * w + 1) * 4 + 3]).toBe(255);
   });
+
+  it('defringes dark color spill from semi-transparent border pixels on black-background logos', () => {
+    const w = 10;
+    const h = 10;
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const off = (y * w + x) * 4;
+        const isInterior = x >= 3 && x <= 6 && y >= 3 && y <= 6;
+        const isFringe = x >= 2 && x <= 7 && y >= 2 && y <= 7 && !isInterior;
+        if (isInterior) {
+          // Bright gold logo interior
+          data[off] = 240;
+          data[off + 1] = 200;
+          data[off + 2] = 100;
+          data[off + 3] = 255;
+        } else if (isFringe) {
+          // Muddy black-blended anti-aliased fringe pixel
+          data[off] = 60;
+          data[off + 1] = 50;
+          data[off + 2] = 25;
+          data[off + 3] = 255;
+        } else {
+          // Pure black background
+          data[off] = 0;
+          data[off + 1] = 0;
+          data[off + 2] = 0;
+          data[off + 3] = 255;
+        }
+      }
+    }
+
+    removeBackgroundFromRgba(data, w, h, {
+      tolerance: 35,
+      softness: 45,
+      removeInterior: true,
+      defringe: true,
+      edgeSmooth: false,
+    });
+
+    // Outer black background must be fully transparent
+    expect(data[3]).toBe(0);
+    // Fringe pixel should have its red channel lifted away from muddy dark halo toward gold
+    const fringeOff = (2 * w + 4) * 4;
+    expect(data[fringeOff]).toBeGreaterThan(120);
+  });
 });

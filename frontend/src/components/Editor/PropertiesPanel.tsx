@@ -30,6 +30,7 @@ interface PropertiesPanelProps {
   onAlignLayer: (id: string, alignment: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => void;
   onOpenObjectImageEditor: (layerId: string, initialTarget?: 'person' | 'product' | 'background' | 'logo') => void;
   onQuickRemoveBackground?: (layerId: string) => void;
+  onQuickRemoveBackgroundAI?: (layerId: string) => void;
   onRestoreOriginalImage?: (layerId: string) => void;
   onOpenResizeFrame?: () => void;
   onQuickResizeFrame?: (width: number, height: number) => void;
@@ -207,6 +208,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   onAlignLayer,
   onOpenObjectImageEditor,
   onQuickRemoveBackground,
+  onQuickRemoveBackgroundAI,
   onRestoreOriginalImage,
   onOpenResizeFrame,
   onQuickResizeFrame,
@@ -826,13 +828,22 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             <div className="panel-title">
               <span style={{ color: 'var(--accent)' }}>AI Image &amp; Cutout Studio</span>
             </div>
-            {onQuickRemoveBackground && (
+            {onQuickRemoveBackgroundAI && (
               <button
                 className="btn btn-primary btn-sm"
                 style={{ width: '100%' }}
+                onClick={() => onQuickRemoveBackgroundAI(layer.id)}
+              >
+                <Sparkles size={14} /> AI Neural HD Cutout (Best Quality)
+              </button>
+            )}
+            {onQuickRemoveBackground && (
+              <button
+                className="btn btn-secondary btn-sm"
+                style={{ width: '100%' }}
                 onClick={() => onQuickRemoveBackground(layer.id)}
               >
-                <Sparkles size={14} /> 1-Click Remove Background
+                <Sparkles size={13} color="var(--accent)" /> Fast Logo Cutout (Defringe + Holes)
               </button>
             )}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>

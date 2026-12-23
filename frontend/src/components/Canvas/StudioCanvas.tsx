@@ -578,7 +578,10 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                   (singleSelectedLayer.x + singleSelectedLayer.width / 2) * zoom - 125
                 )
               ),
-              top: Math.max(-44, singleSelectedLayer.y * zoom - 44),
+              top:
+                singleSelectedLayer.y * zoom > 78
+                  ? singleSelectedLayer.y * zoom - 72
+                  : (singleSelectedLayer.y + singleSelectedLayer.height) * zoom + 14,
               zIndex: 55,
               background: 'rgba(16, 21, 30, 0.96)',
               backdropFilter: 'blur(10px)',

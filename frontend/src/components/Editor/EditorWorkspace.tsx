@@ -50,7 +50,7 @@ import type {
 } from '../../types/studio';
 import { DEFAULT_FILTERS, SAMPLE_SNEAKER_SVG, TEMPLATE_GALLERY } from '../../data/presets';
 import { runPreflight } from '../../utils/canvasHelpers';
-import { removeImageBackground } from '../../utils/removeBackground';
+import { removeImageBackground, removeImageBackgroundAI } from '../../utils/removeBackground';
 import { applyFrameResize, computeFitZoom, type FrameResizeMode } from '../../utils/resizeFrame';
 import {
   clampZoom,
@@ -858,12 +858,16 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
     const target = activePage.layers.find((l) => l.id === layerId);
     const source = target?.originalSrc || target?.src;
     if (!target || !source) return;
-    showToastMsg('Removing background...');
+    showToastMsg('Removing background with edge defringing & hole cleanup…');
     try {
       const res = await removeImageBackground(source, {
         tolerance: 42,
-        softness: 18,
-        removeInterior: false,
+        softness: 24,
+        edgeChoke: 1,
+        defringe: true,
+        edgeSmooth: true,
+        removeInterior: true,
+        trimTransparent: true,
       });
       handleUpdateLayer(
         layerId,
@@ -873,9 +877,35 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         },
         true
       );
-      showToastMsg(`Removed ${res.removedPercent}% background — Press Ctrl+Z to undo.`);
+      showToastMsg(`Clean cutout ready (${res.removedPercent}% removed, defringed) — Ctrl+Z to undo.`);
     } catch {
       showToastMsg('Could not remove background from this image.');
+    }
+  };
+
+  const handleQuickRemoveBackgroundAI = async (layerId: string) => {
+    const target = activePage.layers.find((l) => l.id === layerId);
+    const source = target?.originalSrc || target?.src;
+    if (!target || !source) return;
+    setToast('AI Neural Cutout: loading model…');
+    try {
+      const res = await removeImageBackgroundAI(
+        source,
+        (label, pct) => setToast(`${label} (${pct}%)`),
+        true
+      );
+      handleUpdateLayer(
+        layerId,
+        {
+          originalSrc: source,
+          src: res.dataUrl,
+        },
+        true
+      );
+      showToastMsg('AI Neural HD Cutout applied! Press Ctrl+Z to undo or Restore Original anytime.');
+    } catch {
+      showToastMsg('AI Neural model unavailable offline — falling back to Fast Studio Cutout…');
+      await handleQuickRemoveBackground(layerId);
     }
   };
 
@@ -1942,7 +1972,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                 } else if (action === 'zoom-selection') {
                   handleZoomToSelection(layerId);
                 } else if (action === 'remove-bg') {
-                  void handleQuickRemoveBackground(layerId);
+                  void handleQuickRemoveBackgroundAI(layerId);
                 }
               }}
               onLockedNotice={(name) =>
@@ -1989,6 +2019,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                 setObjectEditorLayerId(layerId);
               }}
               onQuickRemoveBackground={handleQuickRemoveBackground}
+              onQuickRemoveBackgroundAI={handleQuickRemoveBackgroundAI}
               onRestoreOriginalImage={handleRestoreOriginalImage}
               onOpenResizeFrame={() => setShowResizeModal(true)}
               onFitToCanvas={handleFitLayerToCanvas}
