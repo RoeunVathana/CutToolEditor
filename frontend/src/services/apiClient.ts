@@ -54,6 +54,47 @@ export async function deleteProjectInDb(projectId: string, permanent = false): P
   }
 }
 
+export interface StudioLibraryAsset {
+  id: string;
+  name: string;
+  category: 'icon' | 'badge' | 'image' | 'logo' | 'background';
+  tags: string;
+  mimeType: string;
+  dataUrl: string;
+  uploadedBy?: string;
+  createdAt?: string;
+}
+
+export async function searchStudioAssets(
+  q = '',
+  category = 'all'
+): Promise<{ assets: StudioLibraryAsset[]; source: string }> {
+  const params = new URLSearchParams();
+  if (q.trim()) params.set('q', q.trim());
+  if (category && category !== 'all') params.set('category', category);
+  const res = await fetch(`${API_BASE_URL}/api/assets?${params.toString()}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return (await res.json()) as { assets: StudioLibraryAsset[]; source: string };
+}
+
+export async function uploadAdminAsset(payload: {
+  name: string;
+  category: StudioLibraryAsset['category'];
+  tags: string;
+  mimeType: string;
+  dataUrl: string;
+}): Promise<StudioLibraryAsset> {
+  const data = await apiPost<{ asset: StudioLibraryAsset }>('/api/assets', payload);
+  return data.asset;
+}
+
+export async function deleteAdminAsset(assetId: string): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/api/assets/${encodeURIComponent(assetId)}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) throw new Error(`Delete failed (${res.status})`);
+}
+
 export async function restoreProjectInDb(projectId: string): Promise<void> {
   try {
     await fetch(`${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/restore`, {

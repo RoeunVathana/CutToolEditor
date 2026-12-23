@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { Pool } from 'pg';
+import { STARTER_STUDIO_ASSETS } from '../data/starterAssets';
 
 const connectionString = process.env.DATABASE_URL?.trim();
 
@@ -74,6 +75,17 @@ CREATE TABLE IF NOT EXISTS project_versions (
   pages_json JSONB NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS media_assets (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'icon',
+  tags TEXT NOT NULL DEFAULT '',
+  mime_type TEXT NOT NULL DEFAULT 'image/svg+xml',
+  data_url TEXT NOT NULL,
+  uploaded_by TEXT NOT NULL DEFAULT 'admin',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `;
 
 export async function initDatabase(): Promise<boolean> {
@@ -84,9 +96,25 @@ export async function initDatabase(): Promise<boolean> {
   try {
     await pool.query('SELECT 1');
     await pool.query(INIT_SCHEMA_SQL);
+
+    // Seed starter studio icons/badges if media_assets is empty
+    const countRes = await pool.query('SELECT COUNT(*)::int AS count FROM media_assets');
+    if ((countRes.rows[0]?.count || 0) === 0) {
+      for (const item of STARTER_STUDIO_ASSETS) {
+        await pool.query(
+          `INSERT INTO media_assets (id, name, category, tags, mime_type, data_url, uploaded_by)
+           VALUES ($1,$2,$3,$4,$5,$6,'admin')
+           ON CONFLICT (id) DO NOTHING`,
+          [item.id, item.name, item.category, item.tags, item.mimeType, item.dataUrl]
+        );
+      }
+    }
+
     dbReady = true;
     dbErrorMessage = null;
-    console.log('PostgreSQL connected and schema verified (tables: projects, export_snapshots, project_versions)');
+    console.log(
+      'PostgreSQL connected and schema verified (tables: projects, export_snapshots, project_versions, media_assets)'
+    );
     return true;
   } catch (err) {
     dbReady = false;

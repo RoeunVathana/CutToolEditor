@@ -1,12 +1,24 @@
-import React, { useState } from 'react';
-import { Film, Image as ImageIcon, Music, Plus, Search, Trash2, Upload } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  Film,
+  Image as ImageIcon,
+  Loader2,
+  Music,
+  Plus,
+  Search,
+  Sparkles,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import type { MediaAsset } from '../../types/studio';
+import { searchStudioAssets, type StudioLibraryAsset } from '../../services/apiClient';
 
 interface MediaLibraryPanelProps {
   assets: MediaAsset[];
   onUploadAsset: (asset: MediaAsset) => void;
   onDeleteAsset: (assetId: string) => void;
   onAddToProject: (asset: MediaAsset) => void;
+  onAddStudioAsset?: (asset: StudioLibraryAsset) => void;
 }
 
 const ALLOWED_IMAGE = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
@@ -19,10 +31,45 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
   onUploadAsset,
   onDeleteAsset,
   onAddToProject,
+  onAddStudioAsset,
 }) => {
+  const [sourceTab, setSourceTab] = useState<'studio' | 'uploads'>('studio');
+
+  // Studio (Admin-uploaded PostgreSQL) Icons & Images search state
+  const [studioQuery, setStudioQuery] = useState('');
+  const [studioCategory, setStudioCategory] = useState<string>('all');
+  const [studioAssets, setStudioAssets] = useState<StudioLibraryAsset[]>([]);
+  const [studioLoading, setStudioLoading] = useState(true);
+  const [studioError, setStudioError] = useState('');
+
+  // Local My Uploads state
   const [filter, setFilter] = useState<'all' | 'image' | 'video' | 'audio'>('all');
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (sourceTab !== 'studio') return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      setStudioLoading(true);
+      setStudioError('');
+      void searchStudioAssets(studioQuery, studioCategory)
+        .then((res) => {
+          if (!cancelled) setStudioAssets(res.assets || []);
+        })
+        .catch(() => {
+          if (!cancelled) setStudioError('Could not load Studio Library from server.');
+        })
+        .finally(() => {
+          if (!cancelled) setStudioLoading(false);
+        });
+    }, 180);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [sourceTab, studioQuery, studioCategory]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setError('');
@@ -57,7 +104,7 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
     e.target.value = '';
   };
 
-  const filtered = assets.filter((a) => {
+  const filteredLocal = assets.filter((a) => {
     if (filter !== 'all' && a.kind !== filter) return false;
     if (query && !a.name.toLowerCase().includes(query.toLowerCase())) return false;
     return true;
@@ -65,153 +112,322 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-      <div style={{ padding: '10px 10px 8px', borderBottom: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <label className="btn btn-primary" style={{ width: '100%', cursor: 'pointer', fontSize: 12 }}>
-          <Upload size={13} /> Upload Image / Video / Audio
-          <input
-            type="file"
-            accept="image/png,image/jpeg,image/webp,image/svg+xml,video/mp4,video/webm,audio/mpeg,audio/wav"
-            hidden
-            onChange={handleFileChange}
-          />
-        </label>
+      {/* Sub-tabs: Studio Library (Admin) vs My Uploads */}
+      <div style={{ padding: '8px 10px', borderBottom: '1px solid var(--border)' }}>
+        <div className="pill-tabs" style={{ width: '100%' }}>
+          <button
+            className={`pill-tab${sourceTab === 'studio' ? ' active' : ''}`}
+            style={{ flex: 1, fontSize: 11, padding: '5px 4px' }}
+            onClick={() => setSourceTab('studio')}
+          >
+            <Sparkles size={11} /> Icons &amp; Library
+          </button>
+          <button
+            className={`pill-tab${sourceTab === 'uploads' ? ' active' : ''}`}
+            style={{ flex: 1, fontSize: 11, padding: '5px 4px' }}
+            onClick={() => setSourceTab('uploads')}
+          >
+            <Upload size={11} /> My Uploads
+          </button>
+        </div>
+      </div>
 
-        {error && (
+      {sourceTab === 'studio' ? (
+        <>
           <div
             style={{
-              fontSize: 11,
-              color: 'var(--danger)',
-              background: 'rgba(243, 140, 140, 0.12)',
-              border: '1px solid rgba(243, 140, 140, 0.3)',
-              borderRadius: 6,
-              padding: '6px 8px',
+              padding: '8px 10px',
+              borderBottom: '1px solid var(--border)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
             }}
           >
-            {error}
+            <div style={{ position: 'relative' }}>
+              <Search
+                size={13}
+                style={{
+                  position: 'absolute',
+                  left: 9,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  color: 'var(--text-muted)',
+                }}
+              />
+              <input
+                className="input"
+                value={studioQuery}
+                onChange={(e) => setStudioQuery(e.target.value)}
+                placeholder="Search icons, badges, images..."
+                style={{ paddingLeft: 28, fontSize: 12, paddingTop: 6, paddingBottom: 6 }}
+              />
+            </div>
+
+            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+              {(['all', 'icon', 'badge', 'image', 'logo'] as const).map((cat) => (
+                <button
+                  key={cat}
+                  className={studioCategory === cat ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                  style={{ flex: 1, fontSize: 10.5, padding: '3px 4px', textTransform: 'capitalize' }}
+                  onClick={() => setStudioCategory(cat)}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
           </div>
-        )}
 
-        <div style={{ position: 'relative' }}>
-          <Search
-            size={13}
-            style={{
-              position: 'absolute',
-              left: 8,
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: 'var(--text-muted)',
-            }}
-          />
-          <input
-            className="input"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search media..."
-            style={{ paddingLeft: 26, fontSize: 12, paddingTop: 5, paddingBottom: 5 }}
-          />
-        </div>
-
-        <div style={{ display: 'flex', gap: 4 }}>
-          {(['all', 'image', 'video', 'audio'] as const).map((t) => (
-            <button
-              key={t}
-              className={filter === t ? 'btn btn-primary' : 'btn btn-secondary'}
-              style={{ flex: 1, fontSize: 10.5, padding: '3px 4px', textTransform: 'capitalize' }}
-              onClick={() => setFilter(t)}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div style={{ flex: 1, overflowY: 'auto', padding: 8, display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {filtered.length === 0 ? (
-          <div style={{ padding: 16, textAlign: 'center', fontSize: 12, color: 'var(--text-muted)' }}>
-            No uploaded assets yet. Upload PNG, JPG, MP4, MP3, or WAV files to add them to your canvas or timeline.
-          </div>
-        ) : (
-          filtered.map((asset) => (
-            <div
-              key={asset.id}
-              style={{
-                padding: 8,
-                borderRadius: 8,
-                background: 'var(--bg-surface)',
-                border: '1px solid var(--border)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6,
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                {asset.kind === 'image' ? (
-                  <img
-                    src={asset.url}
-                    alt={asset.name}
-                    style={{ width: 38, height: 38, objectFit: 'cover', borderRadius: 5, flexShrink: 0 }}
-                  />
-                ) : (
-                  <div
+          <div style={{ flex: 1, overflowY: 'auto', padding: 10 }}>
+            {studioLoading ? (
+              <div
+                style={{
+                  padding: '32px 12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 10,
+                  color: 'var(--text-secondary)',
+                  fontSize: 12,
+                }}
+              >
+                <Loader2 size={22} color="var(--accent)" style={{ animation: 'spin 1s linear infinite' }} />
+                <span>Loading Admin icons &amp; images…</span>
+              </div>
+            ) : studioError ? (
+              <div style={{ padding: 14, textAlign: 'center', fontSize: 12, color: 'var(--danger)' }}>
+                {studioError}
+              </div>
+            ) : studioAssets.length === 0 ? (
+              <div style={{ padding: 18, textAlign: 'center', fontSize: 12, color: 'var(--text-muted)' }}>
+                No matching icons or images. Ask Admin to upload more in <strong>Admin Dashboard</strong>!
+              </div>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
+                {studioAssets.map((item) => (
+                  <button
+                    key={item.id}
+                    className="studio-card"
+                    title={`Click to add "${item.name}" to canvas`}
+                    onClick={() => {
+                      if (onAddStudioAsset) {
+                        onAddStudioAsset(item);
+                      } else {
+                        onAddToProject({
+                          id: item.id,
+                          kind: 'image',
+                          name: item.name,
+                          mimeType: item.mimeType,
+                          sizeBytes: item.dataUrl.length,
+                          url: item.dataUrl,
+                          uploadedAt: item.createdAt || new Date().toISOString(),
+                        });
+                      }
+                    }}
                     style={{
-                      width: 38,
-                      height: 38,
-                      borderRadius: 5,
-                      background: 'var(--bg-elevated)',
+                      padding: 8,
                       display: 'flex',
+                      flexDirection: 'column',
                       alignItems: 'center',
-                      justifyContent: 'center',
-                      flexShrink: 0,
+                      gap: 6,
+                      background: 'var(--bg-surface)',
                     }}
                   >
-                    {asset.kind === 'video' ? (
-                      <Film size={16} color="#60A5FA" />
-                    ) : asset.kind === 'audio' ? (
-                      <Music size={16} color="var(--accent)" />
+                    <div
+                      style={{
+                        width: '100%',
+                        height: 62,
+                        borderRadius: 6,
+                        background: '#0B0F16',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: 6,
+                      }}
+                    >
+                      <img
+                        src={item.dataUrl}
+                        alt={item.name}
+                        style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
+                      />
+                    </div>
+                    <div
+                      style={{
+                        width: '100%',
+                        fontSize: 11,
+                        fontWeight: 600,
+                        textAlign: 'center',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {item.name}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
+      ) : (
+        <>
+          <div
+            style={{
+              padding: '10px 10px 8px',
+              borderBottom: '1px solid var(--border)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <label className="btn btn-primary" style={{ width: '100%', cursor: 'pointer', fontSize: 12 }}>
+              <Upload size={13} /> Upload Image / Video / Audio
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/svg+xml,video/mp4,video/webm,audio/mpeg,audio/wav"
+                hidden
+                onChange={handleFileChange}
+              />
+            </label>
+
+            {error && (
+              <div
+                style={{
+                  fontSize: 11,
+                  color: 'var(--danger)',
+                  background: 'rgba(243, 140, 140, 0.12)',
+                  border: '1px solid rgba(243, 140, 140, 0.3)',
+                  borderRadius: 6,
+                  padding: '6px 8px',
+                }}
+              >
+                {error}
+              </div>
+            )}
+
+            <div style={{ position: 'relative' }}>
+              <Search
+                size={13}
+                style={{
+                  position: 'absolute',
+                  left: 8,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  color: 'var(--text-muted)',
+                }}
+              />
+              <input
+                className="input"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search my uploads..."
+                style={{ paddingLeft: 26, fontSize: 12, paddingTop: 5, paddingBottom: 5 }}
+              />
+            </div>
+
+            <div style={{ display: 'flex', gap: 4 }}>
+              {(['all', 'image', 'video', 'audio'] as const).map((t) => (
+                <button
+                  key={t}
+                  className={filter === t ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                  style={{ flex: 1, fontSize: 10.5, padding: '3px 4px', textTransform: 'capitalize' }}
+                  onClick={() => setFilter(t)}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ flex: 1, overflowY: 'auto', padding: 8, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {filteredLocal.length === 0 ? (
+              <div style={{ padding: 16, textAlign: 'center', fontSize: 12, color: 'var(--text-muted)' }}>
+                No personal uploads yet. Upload PNG, JPG, MP4, MP3, or WAV files here.
+              </div>
+            ) : (
+              filteredLocal.map((asset) => (
+                <div
+                  key={asset.id}
+                  style={{
+                    padding: 8,
+                    borderRadius: 8,
+                    background: 'var(--bg-surface)',
+                    border: '1px solid var(--border)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    {asset.kind === 'image' ? (
+                      <img
+                        src={asset.url}
+                        alt={asset.name}
+                        style={{ width: 38, height: 38, objectFit: 'cover', borderRadius: 5, flexShrink: 0 }}
+                      />
                     ) : (
-                      <ImageIcon size={16} />
+                      <div
+                        style={{
+                          width: 38,
+                          height: 38,
+                          borderRadius: 5,
+                          background: 'var(--bg-elevated)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0,
+                        }}
+                      >
+                        {asset.kind === 'video' ? (
+                          <Film size={16} color="#60A5FA" />
+                        ) : asset.kind === 'audio' ? (
+                          <Music size={16} color="var(--accent)" />
+                        ) : (
+                          <ImageIcon size={16} />
+                        )}
+                      </div>
                     )}
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div
+                        style={{
+                          fontSize: 12,
+                          fontWeight: 600,
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {asset.name}
+                      </div>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                        {asset.kind.toUpperCase()} • {(asset.sizeBytes / 1024).toFixed(0)} KB
+                      </div>
+                    </div>
                   </div>
-                )}
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div
-                    style={{
-                      fontSize: 12,
-                      fontWeight: 600,
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                    }}
-                  >
-                    {asset.name}
-                  </div>
-                  <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                    {asset.kind.toUpperCase()} • {(asset.sizeBytes / 1024).toFixed(0)} KB
+
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      className="btn btn-primary btn-sm"
+                      style={{ flex: 1, fontSize: 11, padding: '4px 6px' }}
+                      onClick={() => onAddToProject(asset)}
+                    >
+                      <Plus size={12} /> {asset.kind === 'image' ? 'Add to canvas' : 'Add to timeline'}
+                    </button>
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      style={{ padding: '4px 6px', color: 'var(--danger)' }}
+                      title="Delete asset"
+                      onClick={() => onDeleteAsset(asset.id)}
+                    >
+                      <Trash2 size={12} />
+                    </button>
                   </div>
                 </div>
-              </div>
-
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button
-                  className="btn btn-primary"
-                  style={{ flex: 1, fontSize: 11, padding: '4px 6px' }}
-                  onClick={() => onAddToProject(asset)}
-                >
-                  <Plus size={12} /> {asset.kind === 'image' ? 'Add to canvas' : 'Add to timeline'}
-                </button>
-                <button
-                  className="btn btn-ghost"
-                  style={{ padding: '4px 6px', color: 'var(--danger)' }}
-                  title="Delete asset"
-                  onClick={() => onDeleteAsset(asset.id)}
-                >
-                  <Trash2 size={12} />
-                </button>
-              </div>
-            </div>
-          ))
-        )}
-      </div>
+              ))
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 };

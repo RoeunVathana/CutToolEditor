@@ -42,3 +42,16 @@ CREATE TABLE IF NOT EXISTS project_versions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_versions_project_id ON project_versions (project_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS media_assets (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'icon',
+  tags TEXT NOT NULL DEFAULT '',
+  mime_type TEXT NOT NULL DEFAULT 'image/svg+xml',
+  data_url TEXT NOT NULL,
+  uploaded_by TEXT NOT NULL DEFAULT 'admin',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_media_assets_category ON media_assets (category);

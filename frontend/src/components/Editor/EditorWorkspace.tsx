@@ -1341,7 +1341,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                   style={{ flex: 1, fontSize: 11.5, padding: '5px 6px' }}
                   onClick={() => setLeftPanelTab('media')}
                 >
-                  Media ({project.mediaAssets?.length || 0})
+                  Icons &amp; Media
                 </button>
               </div>
               {leftPanelTab === 'layers' ? (
@@ -1404,6 +1404,30 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                       ...project,
                       mediaAssets: (project.mediaAssets || []).filter((a) => a.id !== assetId),
                     });
+                  }}
+                  onAddStudioAsset={(item) => {
+                    const isIcon = item.category === 'icon';
+                    const isBadge = item.category === 'badge' || item.category === 'logo';
+                    const w = isIcon ? 140 : isBadge ? 240 : 320;
+                    const h = isIcon ? 140 : isBadge ? 90 : 240;
+                    addLayerToPage({
+                      id: `l-studio-${Date.now()}`,
+                      name: item.name,
+                      type: 'image',
+                      x: Math.round((project.width - w) / 2),
+                      y: Math.round((project.height - h) / 2),
+                      width: w,
+                      height: h,
+                      rotation: 0,
+                      opacity: 1,
+                      visible: true,
+                      locked: false,
+                      src: item.dataUrl,
+                      fit: 'contain',
+                      cornerRadius: 0,
+                      filters: { ...DEFAULT_FILTERS },
+                    });
+                    showToastMsg(`Added "${item.name}" from Studio Library.`);
                   }}
                   onAddToProject={(asset) => {
                     if (asset.kind === 'image') {

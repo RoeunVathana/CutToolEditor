@@ -19,6 +19,7 @@ export async function getAdminOverview(_req: Request, res: Response, next: NextF
       completedProjects: 0,
       totalExports: 0,
       totalVersions: 0,
+      totalAssets: 0,
     },
     projects: [] as Array<Record<string, unknown>>,
     exports: [] as Array<Record<string, unknown>>,
@@ -29,7 +30,7 @@ export async function getAdminOverview(_req: Request, res: Response, next: NextF
   }
 
   try {
-    const [projRes, expRes, verRes] = await Promise.all([
+    const [projRes, expRes, verRes, assetRes] = await Promise.all([
       pool.query(
         `SELECT id, name, mode, status, folder, width, height, unit, category, format_label AS "formatLabel",
                 deleted_at AS "deletedAt", created_at AS "createdAt", updated_at AS "updatedAt"
@@ -45,6 +46,7 @@ export async function getAdminOverview(_req: Request, res: Response, next: NextF
          LIMIT 50`
       ),
       pool.query('SELECT COUNT(*)::int AS count FROM project_versions'),
+      pool.query('SELECT COUNT(*)::int AS count FROM media_assets'),
     ]);
 
     const rows = projRes.rows;
@@ -60,6 +62,7 @@ export async function getAdminOverview(_req: Request, res: Response, next: NextF
         completedProjects: completed,
         totalExports: expRes.rowCount || 0,
         totalVersions: verRes.rows[0]?.count || 0,
+        totalAssets: assetRes.rows[0]?.count || 0,
       },
       projects: rows,
       exports: expRes.rows,

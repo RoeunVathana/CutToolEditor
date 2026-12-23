@@ -8,14 +8,23 @@ import {
   ExternalLink,
   FolderOpen,
   History,
+  Image as ImageIcon,
+  Loader2,
   RefreshCw,
   RotateCcw,
   Shield,
   Sparkles,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import type { ProjectStatus, StudioProject } from '../../types/studio';
-import { API_BASE_URL } from '../../services/apiClient';
+import {
+  API_BASE_URL,
+  deleteAdminAsset,
+  searchStudioAssets,
+  uploadAdminAsset,
+  type StudioLibraryAsset,
+} from '../../services/apiClient';
 import { STATUS_META } from '../../services/lifecycleService';
 import { formatRelativeTime } from '../../utils/canvasHelpers';
 
@@ -34,6 +43,7 @@ interface AdminOverviewData {
     completedProjects: number;
     totalExports: number;
     totalVersions: number;
+    totalAssets?: number;
   };
   projects: Array<{
     id: string;
@@ -73,8 +83,89 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [data, setData] = useState<AdminOverviewData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<'projects' | 'exports' | 'database'>('projects');
+  const [tab, setTab] = useState<'projects' | 'assets' | 'exports' | 'database'>('projects');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+
+  // Admin Icons & Images Library state
+  const [adminAssets, setAdminAssets] = useState<StudioLibraryAsset[]>([]);
+  const [assetsLoading, setAssetsLoading] = useState(false);
+  const [assetName, setAssetName] = useState('');
+  const [assetCategory, setAssetCategory] = useState<StudioLibraryAsset['category']>('icon');
+  const [assetTags, setAssetTags] = useState('');
+  const [assetPreviewUrl, setAssetPreviewUrl] = useState('');
+  const [assetMime, setAssetMime] = useState('image/png');
+  const [uploadingAsset, setUploadingAsset] = useState(false);
+  const [assetMsg, setAssetMsg] = useState('');
+
+  const loadAdminAssets = useCallback(async () => {
+    setAssetsLoading(true);
+    try {
+      const res = await searchStudioAssets('', 'all');
+      setAdminAssets(res.assets || []);
+    } catch {
+      // ignore
+    } finally {
+      setAssetsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void searchStudioAssets('', 'all')
+      .then((res) => {
+        if (active) setAdminAssets(res.assets || []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleAssetFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setAssetMsg('Please pick a PNG, JPG, WEBP, or SVG image file.');
+      return;
+    }
+    setAssetMime(file.type);
+    if (!assetName) {
+      setAssetName(file.name.replace(/\.[^.]+$/, ''));
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setAssetPreviewUrl(String(reader.result || ''));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleUploadAdminAsset = async () => {
+    if (!assetName.trim() || !assetPreviewUrl) {
+      setAssetMsg('Choose an image file and enter a name first.');
+      return;
+    }
+    setUploadingAsset(true);
+    setAssetMsg('');
+    try {
+      const created = await uploadAdminAsset({
+        name: assetName.trim(),
+        category: assetCategory,
+        tags: assetTags.trim(),
+        mimeType: assetMime,
+        dataUrl: assetPreviewUrl,
+      });
+      setAdminAssets((prev) => [created, ...prev]);
+      setAssetName('');
+      setAssetTags('');
+      setAssetPreviewUrl('');
+      setAssetMsg(`Uploaded "${created.name}" to PostgreSQL — users can now search & insert it!`);
+      void loadOverview(false);
+    } catch (err) {
+      setAssetMsg(err instanceof Error ? err.message : 'Upload failed.');
+    } finally {
+      setUploadingAsset(false);
+    }
+  };
 
   const loadOverview = useCallback(async (showSpinner = true) => {
     if (showSpinner) setLoading(true);
@@ -258,6 +349,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               { label: 'Total Projects', value: counts.totalProjects, sub: `${counts.activeProjects} active`, color: '#9AF2C1', icon: <FolderOpen size={17} /> },
               { label: 'Completed / Approved', value: counts.completedProjects, sub: 'Ready for delivery', color: '#8DE9B8', icon: <CheckCircle2 size={17} /> },
               { label: 'Immutable Exports', value: counts.totalExports, sub: 'export_snapshots table', color: '#BCA6FF', icon: <Download size={17} /> },
+              { label: 'Icons & Images', value: adminAssets.length, sub: 'media_assets (Admin)', color: '#F4C56B', icon: <ImageIcon size={17} /> },
               { label: 'Saved Versions', value: counts.totalVersions, sub: 'project_versions table', color: '#60A5FA', icon: <History size={17} /> },
               { label: 'In Trash', value: counts.trashedProjects, sub: 'Soft-deleted & recoverable', color: '#F38C8C', icon: <Trash2 size={17} /> },
             ].map((kpi) => (
@@ -288,6 +380,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 onClick={() => setTab('projects')}
               >
                 Projects ({projectRows.length})
+              </button>
+              <button
+                className={`pill-tab${tab === 'assets' ? ' active' : ''}`}
+                onClick={() => {
+                  setTab('assets');
+                  void loadAdminAssets();
+                }}
+              >
+                <ImageIcon size={13} /> Icons &amp; Images ({adminAssets.length})
               </button>
               <button
                 className={`pill-tab${tab === 'exports' ? ' active' : ''}`}
@@ -413,6 +514,164 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </tbody>
                 </table>
               </div>
+            </div>
+          )}
+
+          {/* Admin Icons & Images Library Uploader & Manager */}
+          {tab === 'assets' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+              <div className="panel-section">
+                <div className="panel-title">
+                  <span style={{ color: 'var(--accent)' }}>Upload Icon or Image for Users</span>
+                  <span className="badge">Saved to PostgreSQL media_assets</span>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '150px 1fr 160px 1fr auto', gap: 10, alignItems: 'end' }}>
+                  <label className="btn btn-secondary" style={{ cursor: 'pointer', height: 36 }}>
+                    <Upload size={14} /> Choose File
+                    <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden onChange={handleAssetFilePick} />
+                  </label>
+                  <div>
+                    <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Icon / Image Name</label>
+                    <input
+                      className="input"
+                      value={assetName}
+                      onChange={(e) => setAssetName(e.target.value)}
+                      placeholder="e.g. Discount Star or Coffee Cup"
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Category</label>
+                    <select
+                      className="input"
+                      value={assetCategory}
+                      onChange={(e) =>
+                        setAssetCategory(e.target.value as StudioLibraryAsset['category'])
+                      }
+                    >
+                      <option value="icon">Icon</option>
+                      <option value="badge">Badge</option>
+                      <option value="image">Image</option>
+                      <option value="logo">Logo</option>
+                      <option value="background">Background</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Search Tags (comma separated)</label>
+                    <input
+                      className="input"
+                      value={assetTags}
+                      onChange={(e) => setAssetTags(e.target.value)}
+                      placeholder="e.g. sale, promo, drink, hot"
+                    />
+                  </div>
+                  <button
+                    className="btn btn-primary"
+                    style={{ height: 36 }}
+                    disabled={uploadingAsset || !assetPreviewUrl || !assetName.trim()}
+                    onClick={() => void handleUploadAdminAsset()}
+                  >
+                    {uploadingAsset ? (
+                      <>
+                        <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> Uploading...
+                      </>
+                    ) : (
+                      <>
+                        <Upload size={14} /> Publish to Library
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {assetPreviewUrl && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 4 }}>
+                    <img
+                      src={assetPreviewUrl}
+                      alt="Preview"
+                      style={{
+                        width: 56,
+                        height: 56,
+                        objectFit: 'contain',
+                        borderRadius: 8,
+                        background: '#090C11',
+                        border: '1px solid var(--border-strong)',
+                        padding: 4,
+                      }}
+                    />
+                    <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                      Ready to publish <strong>{assetName || 'Untitled'}</strong> ({assetCategory})
+                    </span>
+                  </div>
+                )}
+
+                {assetMsg && (
+                  <div style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 600 }}>{assetMsg}</div>
+                )}
+              </div>
+
+              {assetsLoading ? (
+                <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-secondary)', display: 'flex', justifyContent: 'center', gap: 8 }}>
+                  <Loader2 size={18} color="var(--accent)" style={{ animation: 'spin 1s linear infinite' }} />
+                  Loading studio icons &amp; images from PostgreSQL…
+                </div>
+              ) : (
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(185px, 1fr))',
+                    gap: 12,
+                  }}
+                >
+                  {adminAssets.map((item) => (
+                    <div
+                      key={item.id}
+                      className="studio-card"
+                      style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}
+                    >
+                      <div
+                        style={{
+                          height: 92,
+                          borderRadius: 8,
+                          background: '#090C11',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          padding: 10,
+                        }}
+                      >
+                        <img
+                          src={item.dataUrl}
+                          alt={item.name}
+                          style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
+                        />
+                      </div>
+                      <div style={{ fontWeight: 600, fontSize: 12.5 }}>{item.name}</div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                        <span className="badge" style={{ textTransform: 'capitalize' }}>
+                          {item.category}
+                        </span>
+                        <button
+                          className="btn btn-ghost btn-sm"
+                          style={{ padding: 4, color: 'var(--danger)' }}
+                          title="Delete asset"
+                          onClick={async () => {
+                            if (!window.confirm(`Delete "${item.name}" from Studio Library?`)) return;
+                            await deleteAdminAsset(item.id);
+                            setAdminAssets((prev) => prev.filter((a) => a.id !== item.id));
+                          }}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                      {item.tags && (
+                        <div style={{ fontSize: 10.5, color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          Tags: {item.tags}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
