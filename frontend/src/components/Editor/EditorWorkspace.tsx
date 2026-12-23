@@ -199,12 +199,17 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   const handleDeleteLayer = (layerId: string) => {
     const target = activePage.layers.find((l) => l.id === layerId);
     if (!target) return;
-    if (!window.confirm(`Delete "${target.name}"? This action can’t be undone.`)) return;
+    if (target.locked) {
+      showToastMsg(`"${target.name}" is locked. Press Ctrl+L to unlock before deleting.`);
+      return;
+    }
     const nextPages = project.pages.map((p) =>
       p.id === activePage.id ? { ...p, layers: p.layers.filter((l) => l.id !== layerId) } : p
     );
     commitPages(nextPages, true);
     if (selectedLayerId === layerId) setSelectedLayerId(null);
+    setSelectedLayerIds((prev) => prev.filter((id) => id !== layerId));
+    showToastMsg(`Deleted "${target.name}" — Press Ctrl+Z to undo.`);
   };
 
   const handleUpdateLayer = (id: string, patch: Partial<CanvasLayer>, commitHistory = true) => {
@@ -216,106 +221,26 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
     commitPages(nextPages, commitHistory);
   };
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setShowCommandPalette((v) => !v);
-        return;
-      }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        handleManualSave();
-        return;
-      }
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      const mod = e.ctrlKey || e.metaKey;
-      const lower = e.key.toLowerCase();
-
-      if (e.key === 'Escape') {
-        setShowCommandPalette(false);
-        setShowShortcutsModal(false);
-        setSelectedLayerId(null);
-        setActiveTool('select');
-      } else if (mod && lower === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) handleRedo();
-        else handleUndo();
-      } else if (mod && lower === 'y') {
-        e.preventDefault();
-        handleRedo();
-      } else if (mod && lower === 'c' && selectedLayer) {
-        e.preventDefault();
-        setClipboardLayer(structuredClone(selectedLayer));
-        showToastMsg(`Copied "${selectedLayer.name}".`);
-      } else if (mod && lower === 'x' && selectedLayer) {
-        e.preventDefault();
-        setClipboardLayer(structuredClone(selectedLayer));
-        const nextPages = project.pages.map((p) =>
-          p.id === activePage.id
-            ? { ...p, layers: p.layers.filter((l) => l.id !== selectedLayer.id) }
-            : p
-        );
-        commitPages(nextPages, true);
-        setSelectedLayerId(null);
-        showToastMsg(`Cut "${selectedLayer.name}".`);
-      } else if (mod && lower === 'v' && clipboardLayer) {
-        e.preventDefault();
-        const pasted: CanvasLayer = {
-          ...structuredClone(clipboardLayer),
-          id: `l-paste-${Date.now()}`,
-          name: `${clipboardLayer.name} Copy`,
-          x: clipboardLayer.x + 24,
-          y: clipboardLayer.y + 24,
-          locked: false,
-        };
-        const nextPages = project.pages.map((p) =>
-          p.id === activePage.id ? { ...p, layers: [...p.layers, pasted] } : p
-        );
-        commitPages(nextPages, true);
-        setSelectedLayerId(pasted.id);
-        showToastMsg(`Pasted "${pasted.name}".`);
-      } else if (mod && lower === 'd' && selectedLayer) {
-        e.preventDefault();
-        const dup: CanvasLayer = {
-          ...structuredClone(selectedLayer),
-          id: `l-dup-${Date.now()}`,
-          name: `${selectedLayer.name} Copy`,
-          x: selectedLayer.x + 24,
-          y: selectedLayer.y + 24,
-          locked: false,
-        };
-        const nextPages = project.pages.map((p) =>
-          p.id === activePage.id ? { ...p, layers: [...p.layers, dup] } : p
-        );
-        commitPages(nextPages, true);
-        setSelectedLayerId(dup.id);
-        showToastMsg(`Duplicated "${selectedLayer.name}".`);
-      } else if (
-        selectedLayer &&
-        !selectedLayer.locked &&
-        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)
-      ) {
-        e.preventDefault();
-        const step = e.shiftKey ? 10 : 1;
-        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
-        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
-        handleUpdateLayer(
-          selectedLayer.id,
-          { x: selectedLayer.x + dx, y: selectedLayer.y + dy },
-          true
-        );
-      } else if (lower === 'v') setActiveTool('select');
-      else if (lower === 't') setActiveTool('text');
-      else if (lower === 'r') setActiveTool('shape');
-      else if (lower === 'i') setActiveTool('image');
-      else if (e.key === 'Delete' && selectedLayerId) {
-        handleDeleteLayer(selectedLayerId);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  });
+  const handleReorderLayer = (layerId: string, mode: 'up' | 'down' | 'front' | 'back') => {
+    const layers = [...activePage.layers];
+    const idx = layers.findIndex((l) => l.id === layerId);
+    if (idx === -1) return;
+    if (mode === 'up' && idx < layers.length - 1) {
+      [layers[idx], layers[idx + 1]] = [layers[idx + 1], layers[idx]];
+    } else if (mode === 'down' && idx > 0) {
+      [layers[idx], layers[idx - 1]] = [layers[idx - 1], layers[idx]];
+    } else if (mode === 'front') {
+      const [item] = layers.splice(idx, 1);
+      layers.push(item);
+    } else if (mode === 'back') {
+      const [item] = layers.splice(idx, 1);
+      layers.unshift(item);
+    } else {
+      return;
+    }
+    const nextPages = project.pages.map((p) => (p.id === activePage.id ? { ...p, layers } : p));
+    commitPages(nextPages, true);
+  };
 
   const addLayerToPage = (layer: CanvasLayer) => {
     const nextPages = project.pages.map((p) =>
@@ -350,7 +275,10 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         fontWeight: 700,
         textAlign: 'left',
         lineHeight: 1.25,
-        color: activePage.background === '#0f172a' || activePage.background === '#111827' ? '#ffffff' : '#0f172a',
+        color:
+          activePage.background === '#0f172a' || activePage.background === '#111827'
+            ? '#ffffff'
+            : '#0f172a',
       });
       showToastMsg('Added Text layer — drag to move or double-click to edit.');
     } else if (kind === 'shape' || kind === 'pen') {
@@ -394,6 +322,223 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
       showToastMsg('Added Image layer — replace it in Properties or Media Library.');
     }
   };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      const lower = e.key.toLowerCase();
+
+      if (mod && lower === 'k') {
+        e.preventDefault();
+        setShowCommandPalette((v) => !v);
+        return;
+      }
+      if (mod && lower === 's') {
+        e.preventDefault();
+        handleManualSave();
+        return;
+      }
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
+
+      // Adobe-style View & Zoom shortcuts
+      if (mod && (e.key === '=' || e.key === '+')) {
+        e.preventDefault();
+        setZoom((z) => Math.min(2, Number((z + 0.1).toFixed(2))));
+        return;
+      }
+      if (mod && e.key === '-') {
+        e.preventDefault();
+        setZoom((z) => Math.max(0.2, Number((z - 0.1).toFixed(2))));
+        return;
+      }
+      if (mod && e.key === '0') {
+        e.preventDefault();
+        setZoom(0.68);
+        showToastMsg('Zoom: Fit to screen');
+        return;
+      }
+      if (mod && e.key === '1') {
+        e.preventDefault();
+        setZoom(1);
+        showToastMsg('Zoom: 100%');
+        return;
+      }
+      if (mod && (e.key === "'" || e.key === ';')) {
+        e.preventDefault();
+        setShowGrid((g) => !g);
+        return;
+      }
+      if (mod && lower === 'e') {
+        e.preventDefault();
+        setExportShareMode('export');
+        return;
+      }
+
+      // Selection & History
+      if (e.key === 'Escape') {
+        setShowCommandPalette(false);
+        setShowShortcutsModal(false);
+        setShowMoreMenu(false);
+        setSelectedLayerId(null);
+        setSelectedLayerIds([]);
+        setActiveTool('select');
+      } else if (mod && lower === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+      } else if (mod && lower === 'y') {
+        e.preventDefault();
+        handleRedo();
+      } else if (mod && lower === 'a') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          setSelectedLayerId(null);
+          setSelectedLayerIds([]);
+        } else {
+          const visibleIds = activePage.layers.filter((l) => l.visible).map((l) => l.id);
+          setSelectedLayerIds(visibleIds);
+          setSelectedLayerId(visibleIds[visibleIds.length - 1] || null);
+          showToastMsg(`Selected ${visibleIds.length} layer(s).`);
+        }
+      } else if (mod && lower === 'l' && selectedLayer) {
+        e.preventDefault();
+        handleUpdateLayer(selectedLayer.id, { locked: !selectedLayer.locked }, true);
+        showToastMsg(selectedLayer.locked ? `Unlocked "${selectedLayer.name}".` : `Locked "${selectedLayer.name}".`);
+      } else if (mod && e.key === ']' && selectedLayer) {
+        e.preventDefault();
+        handleReorderLayer(selectedLayer.id, e.shiftKey ? 'front' : 'up');
+      } else if (mod && e.key === '[' && selectedLayer) {
+        e.preventDefault();
+        handleReorderLayer(selectedLayer.id, e.shiftKey ? 'back' : 'down');
+      } else if (mod && lower === 'c' && selectedLayer) {
+        e.preventDefault();
+        setClipboardLayer(structuredClone(selectedLayer));
+        showToastMsg(`Copied "${selectedLayer.name}".`);
+      } else if (mod && lower === 'x' && selectedLayer) {
+        e.preventDefault();
+        setClipboardLayer(structuredClone(selectedLayer));
+        const nextPages = project.pages.map((p) =>
+          p.id === activePage.id
+            ? { ...p, layers: p.layers.filter((l) => l.id !== selectedLayer.id) }
+            : p
+        );
+        commitPages(nextPages, true);
+        setSelectedLayerId(null);
+        showToastMsg(`Cut "${selectedLayer.name}" — Press Ctrl+Z to undo.`);
+      } else if (mod && lower === 'v' && clipboardLayer) {
+        e.preventDefault();
+        const inPlace = e.shiftKey;
+        const pasted: CanvasLayer = {
+          ...structuredClone(clipboardLayer),
+          id: `l-paste-${Date.now()}`,
+          name: `${clipboardLayer.name} Copy`,
+          x: inPlace ? clipboardLayer.x : clipboardLayer.x + 24,
+          y: inPlace ? clipboardLayer.y : clipboardLayer.y + 24,
+          locked: false,
+        };
+        const nextPages = project.pages.map((p) =>
+          p.id === activePage.id ? { ...p, layers: [...p.layers, pasted] } : p
+        );
+        commitPages(nextPages, true);
+        setSelectedLayerId(pasted.id);
+        setSelectedLayerIds([pasted.id]);
+        showToastMsg(inPlace ? `Pasted "${pasted.name}" in place.` : `Pasted "${pasted.name}".`);
+      } else if (mod && (lower === 'j' || lower === 'd') && selectedLayer) {
+        // Ctrl/Cmd+J (Photoshop) or Ctrl/Cmd+D (Figma/Illustrator)
+        e.preventDefault();
+        const dup: CanvasLayer = {
+          ...structuredClone(selectedLayer),
+          id: `l-dup-${Date.now()}`,
+          name: `${selectedLayer.name} Copy`,
+          x: selectedLayer.x + 24,
+          y: selectedLayer.y + 24,
+          locked: false,
+        };
+        const nextPages = project.pages.map((p) =>
+          p.id === activePage.id ? { ...p, layers: [...p.layers, dup] } : p
+        );
+        commitPages(nextPages, true);
+        setSelectedLayerId(dup.id);
+        setSelectedLayerIds([dup.id]);
+        showToastMsg(`Duplicated "${selectedLayer.name}" (Ctrl+J).`);
+      } else if (
+        selectedLayer &&
+        !selectedLayer.locked &&
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)
+      ) {
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 1;
+        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+        handleUpdateLayer(
+          selectedLayer.id,
+          { x: selectedLayer.x + dx, y: selectedLayer.y + dy },
+          true
+        );
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && (selectedLayerIds.length > 0 || selectedLayerId)) {
+        e.preventDefault();
+        const idsToDelete =
+          selectedLayerIds.length > 1
+            ? selectedLayerIds
+            : selectedLayerId
+              ? [selectedLayerId]
+              : [];
+        if (idsToDelete.length === 1) {
+          handleDeleteLayer(idsToDelete[0]);
+        } else if (idsToDelete.length > 1) {
+          const unlockedIds = activePage.layers
+            .filter((l) => idsToDelete.includes(l.id) && !l.locked)
+            .map((l) => l.id);
+          if (unlockedIds.length === 0) {
+            showToastMsg('Selected layers are locked. Unlock them first.');
+            return;
+          }
+          const nextPages = project.pages.map((p) =>
+            p.id === activePage.id
+              ? { ...p, layers: p.layers.filter((l) => !unlockedIds.includes(l.id)) }
+              : p
+          );
+          commitPages(nextPages, true);
+          setSelectedLayerId(null);
+          setSelectedLayerIds([]);
+          showToastMsg(`Deleted ${unlockedIds.length} layers — Press Ctrl+Z to undo.`);
+        }
+      } else if (!mod && lower === 'v') {
+        setActiveTool('select');
+      } else if (!mod && lower === 't') {
+        createElementAt('text', project.width / 2 - 120, project.height / 2 - 40);
+      } else if (!mod && (lower === 'r' || lower === 'u')) {
+        createElementAt('shape', project.width / 2 - 90, project.height / 2 - 60);
+      } else if (!mod && lower === 'p') {
+        createElementAt('pen', project.width / 2 - 95, project.height / 2 - 30);
+      } else if (!mod && lower === 'i') {
+        setLeftPanelTab('media');
+        createElementAt('image', project.width / 2 - 140, project.height / 2 - 110);
+      } else if (!mod && lower === 'e') {
+        const imgLayer =
+          selectedLayer?.type === 'image'
+            ? selectedLayer
+            : activePage.layers.find((l) => l.type === 'image');
+        if (imgLayer) {
+          setSelectedLayerId(imgLayer.id);
+          setObjectEditorTarget('person');
+          setObjectEditorLayerId(imgLayer.id);
+        }
+      } else if (!mod && lower === 'f') {
+        setPreviewMode((v) => !v);
+      } else if (!mod && e.key === '?') {
+        setShowShortcutsModal((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   const handleCanvasToolClick = (x: number, y: number) => {
     if (activeTool === 'text' || activeTool === 'shape' || activeTool === 'pen' || activeTool === 'image') {
@@ -1216,6 +1361,20 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               onQuickAdd={(kind) =>
                 createElementAt(kind, project.width / 2 - 120, project.height / 2 - 60)
               }
+              onAltDuplicateDrop={(sourceId, nextX, nextY) => {
+                const src = activePage.layers.find((l) => l.id === sourceId);
+                if (!src) return;
+                const clone: CanvasLayer = {
+                  ...structuredClone(src),
+                  id: `l-alt-${Date.now()}`,
+                  name: `${src.name} Copy`,
+                  x: nextX,
+                  y: nextY,
+                  locked: false,
+                };
+                addLayerToPage(clone);
+                showToastMsg(`Alt+Dragged copy of "${src.name}".`);
+              }}
             />
           </div>
 
@@ -1744,32 +1903,40 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Keyboard Shortcuts Dialog */}
+      {/* Adobe-Style Keyboard Shortcuts Dialog */}
       {showShortcutsModal && (
         <div className="modal-backdrop" onClick={() => setShowShortcutsModal(false)}>
-          <div className="modal-card" style={{ width: 460, maxWidth: '94vw' }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border)', fontWeight: 700 }}>
-              Keyboard Shortcuts
+          <div className="modal-card" style={{ width: 540, maxWidth: '94vw' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontWeight: 700, fontSize: 15 }}>Adobe-Style Keyboard Shortcuts</span>
+              <span className="badge">Press ? anytime</span>
             </div>
-            <div style={{ padding: 16, display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px 16px', fontSize: 12 }}>
+            <div style={{ padding: 18, display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px 18px', fontSize: 12.5, overflowY: 'auto', maxHeight: 420 }}>
               {[
-                ['Undo', 'Ctrl/Cmd + Z'],
-                ['Redo', 'Ctrl/Cmd + Shift + Z / Ctrl + Y'],
-                ['Save draft', 'Ctrl/Cmd + S'],
-                ['Command Palette', 'Ctrl/Cmd + K'],
-                ['Copy / Cut / Paste', 'Ctrl/Cmd + C / X / V'],
-                ['Duplicate layer', 'Ctrl/Cmd + D'],
-                ['Delete selected layer', 'Delete'],
-                ['Select / Text / Shape / Image', 'V / T / R / I'],
-                ['Cancel / Deselect', 'Escape'],
+                ['Undo / Redo', 'Ctrl+Z / Ctrl+Shift+Z or Ctrl+Y'],
+                ['Delete Layer (Instant, Undoable)', 'Delete / Backspace'],
+                ['Duplicate Layer (Photoshop / Figma)', 'Ctrl+J / Ctrl+D'],
+                ['Duplicate While Dragging', 'Alt + Drag'],
+                ['Copy / Cut / Paste / Paste in Place', 'Ctrl+C / X / V / Ctrl+Shift+V'],
+                ['Select All / Deselect All', 'Ctrl+A / Ctrl+Shift+A or Esc'],
+                ['Bring Forward / Send Backward', 'Ctrl+] / Ctrl+['],
+                ['Bring to Front / Send to Back', 'Ctrl+Shift+] / Ctrl+Shift+['],
+                ['Lock / Unlock Selected Layer', 'Ctrl+L'],
+                ['Nudge 1px / 10px', 'Arrow Keys / Shift + Arrows'],
+                ['Zoom In / Zoom Out', 'Ctrl++ / Ctrl+-'],
+                ['Fit to Screen / 100% Zoom', 'Ctrl+0 / Ctrl+1'],
+                ['Toggle Grid & Safe Area', "Ctrl+' or Ctrl+;"],
+                ['Toggle Preview Mode', 'F'],
+                ['Tools: Select / Text / Shape / Pen / Image / AI Edit', 'V / T / U or R / P / I / E'],
+                ['Save Draft / Export / Command Palette', 'Ctrl+S / Ctrl+E / Ctrl+K'],
               ].map(([action, keys]) => (
                 <React.Fragment key={action}>
                   <span style={{ color: 'var(--text-secondary)' }}>{action}</span>
-                  <span className="badge">{keys}</span>
+                  <span className="badge" style={{ fontFamily: 'var(--mono)' }}>{keys}</span>
                 </React.Fragment>
               ))}
             </div>
-            <div style={{ padding: '12px 18px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end' }}>
+            <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end' }}>
               <button className="btn btn-primary" onClick={() => setShowShortcutsModal(false)}>
                 Close
               </button>

@@ -24,6 +24,7 @@ interface StudioCanvasProps {
   ) => void;
   onLockedNotice?: (layerName: string) => void;
   onQuickAdd?: (kind: 'text' | 'image' | 'shape') => void;
+  onAltDuplicateDrop?: (layerId: string, nextX: number, nextY: number) => void;
 }
 
 interface SnapGuide {
@@ -49,12 +50,15 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   onLayerContextAction,
   onLockedNotice,
   onQuickAdd,
+  onAltDuplicateDrop,
 }) => {
   const boardRef = useRef<HTMLDivElement | null>(null);
   const updateLayerRef = useRef(onUpdateLayer);
+  const altDupRef = useRef(onAltDuplicateDrop);
   useEffect(() => {
     updateLayerRef.current = onUpdateLayer;
-  }, [onUpdateLayer]);
+    altDupRef.current = onAltDuplicateDrop;
+  }, [onUpdateLayer, onAltDuplicateDrop]);
 
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [guides, setGuides] = useState<SnapGuide[]>([]);
@@ -83,6 +87,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     const startY = e.clientY;
     const origX = layer.x;
     const origY = layer.y;
+    const isAltDuplicate = e.altKey;
     let latestPos = { x: origX, y: origY };
     let didMove = false;
 
@@ -126,7 +131,11 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       window.removeEventListener('mousemove', handleMove);
       window.removeEventListener('mouseup', handleUp);
       if (didMove) {
-        updateLayerRef.current(layer.id, latestPos, true);
+        if (isAltDuplicate && altDupRef.current) {
+          altDupRef.current(layer.id, latestPos.x, latestPos.y);
+        } else {
+          updateLayerRef.current(layer.id, latestPos, true);
+        }
       }
     };
 
