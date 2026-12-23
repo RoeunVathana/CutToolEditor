@@ -2,14 +2,17 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowLeftRight,
   BookmarkPlus,
   CheckCircle2,
   ChevronDown,
+  Columns2,
   Command,
   Download,
   Eye,
   Film,
   Grid,
+  GripHorizontal,
   Hand,
   History,
   Image as ImageIcon,
@@ -21,8 +24,12 @@ import {
   MousePointer2,
   Music,
   Palette,
+  PanelLeft,
+  PanelRight,
   PenTool,
+  PictureInPicture2,
   Redo2,
+  RotateCcw,
   Ruler,
   ScanSearch,
   Search,
@@ -61,6 +68,14 @@ import {
   stepZoom,
   ZOOM_PRESETS,
 } from '../../utils/zoomHelpers';
+import {
+  clampPanelWidth,
+  DEFAULT_WORKSPACE_LAYOUT,
+  distributeLayers,
+  moveLayersByDelta,
+  reorderById,
+  type WorkspaceLayoutConfig,
+} from '../../utils/layoutHelpers';
 import { STATUS_META, validateStatusTransition } from '../../services/lifecycleService';
 import { getRolePermissions } from '../../services/roleService';
 import { createImmutableExportSnapshot } from '../../services/exportService';
@@ -145,7 +160,74 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   const [clipboardLayer, setClipboardLayer] = useState<CanvasLayer | null>(null);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [showLayoutMenu, setShowLayoutMenu] = useState(false);
   const [showResizeModal, setShowResizeModal] = useState(false);
+
+  const [workspaceLayout, setWorkspaceLayout] = useState<WorkspaceLayoutConfig>(() => {
+    try {
+      const raw = localStorage.getItem('cuttool_workspace_layout_v1');
+      if (raw) return { ...DEFAULT_WORKSPACE_LAYOUT, ...JSON.parse(raw) };
+    } catch {
+      // ignore
+    }
+    return DEFAULT_WORKSPACE_LAYOUT;
+  });
+
+  const updateLayout = (patch: Partial<WorkspaceLayoutConfig>) => {
+    setWorkspaceLayout((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        localStorage.setItem('cuttool_workspace_layout_v1', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const startPanelResize = (
+    e: React.MouseEvent,
+    panel: 'left' | 'right',
+    invertDelta: boolean
+  ) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = panel === 'left' ? workspaceLayout.leftWidth : workspaceLayout.rightWidth;
+    const onMove = (ev: MouseEvent) => {
+      const rawDx = ev.clientX - startX;
+      const dx = invertDelta ? -rawDx : rawDx;
+      const nextW = clampPanelWidth(
+        startWidth + dx,
+        panel === 'left' ? 190 : 250,
+        panel === 'left' ? 420 : 460
+      );
+      updateLayout(panel === 'left' ? { leftWidth: nextW } : { rightWidth: nextW });
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const startFloatingDrag = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const orig = workspaceLayout.floatingPos;
+    const onMove = (ev: MouseEvent) => {
+      const nextX = Math.max(12, Math.min(window.innerWidth - 320, orig.x + (ev.clientX - startX)));
+      const nextY = Math.max(64, Math.min(window.innerHeight - 160, orig.y + (ev.clientY - startY)));
+      updateLayout({ floatingPos: { x: Math.round(nextX), y: Math.round(nextY) } });
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
 
   const crashDraftKey = `cuttool_crash_draft_${project.id}`;
   const [foundCrashDraft, setFoundCrashDraft] = useState<DesignPage[] | null>(() => {
@@ -673,19 +755,27 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         setSelectedLayerIds([dup.id]);
         showToastMsg(`Duplicated "${selectedLayer.name}" (Ctrl+J).`);
       } else if (
-        selectedLayer &&
-        !selectedLayer.locked &&
+        (selectedLayerIds.length > 0 || selectedLayer) &&
         ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)
       ) {
         e.preventDefault();
         const step = e.shiftKey ? 10 : 1;
         const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
         const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
-        handleUpdateLayer(
-          selectedLayer.id,
-          { x: selectedLayer.x + dx, y: selectedLayer.y + dy },
-          true
-        );
+        const targetIds =
+          selectedLayerIds.length > 1
+            ? selectedLayerIds
+            : selectedLayer
+              ? [selectedLayer.id]
+              : [];
+        if (targetIds.length > 0) {
+          const nextPages = project.pages.map((p) =>
+            p.id === activePage.id
+              ? { ...p, layers: moveLayersByDelta(p.layers, targetIds, dx, dy) }
+              : p
+          );
+          commitPages(nextPages, true);
+        }
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && (selectedLayerIds.length > 0 || selectedLayerId)) {
         e.preventDefault();
         const idsToDelete =
@@ -1205,8 +1295,22 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           </button>
 
           <button
+            className={showLayoutMenu ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+            onClick={() => {
+              setShowLayoutMenu((v) => !v);
+              setShowMoreMenu(false);
+            }}
+            title="Move, swap, undock, or resize studio panels"
+          >
+            <Columns2 size={14} /> Layout
+          </button>
+
+          <button
             className="btn btn-secondary btn-sm"
-            onClick={() => setShowMoreMenu((v) => !v)}
+            onClick={() => {
+              setShowMoreMenu((v) => !v);
+              setShowLayoutMenu(false);
+            }}
             aria-expanded={showMoreMenu}
           >
             More <ChevronDown size={13} />
@@ -1220,6 +1324,96 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           >
             <Download size={14} /> Export
           </button>
+
+          {showLayoutMenu && (
+            <div
+              className="dropdown-menu"
+              style={{
+                position: 'absolute',
+                top: 42,
+                right: 148,
+                width: 248,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 4,
+              }}
+            >
+              <div style={{ padding: '4px 8px', fontSize: 10.5, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                Move &amp; Customize Layout
+              </div>
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ justifyContent: 'space-between' }}
+                onClick={() => updateLayout({ swapped: !workspaceLayout.swapped })}
+              >
+                <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                  <ArrowLeftRight size={13} color="var(--accent)" /> Swap Left ↔ Right Panels
+                </span>
+                <span className="badge">{workspaceLayout.swapped ? 'On' : 'Off'}</span>
+              </button>
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ justifyContent: 'space-between' }}
+                onClick={() =>
+                  updateLayout({
+                    floatingInspector: !workspaceLayout.floatingInspector,
+                    showRightPanel: true,
+                  })
+                }
+              >
+                <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                  <PictureInPicture2 size={13} color="var(--accent-secondary)" /> Float Properties Panel
+                </span>
+                <span className="badge">{workspaceLayout.floatingInspector ? 'Float' : 'Dock'}</span>
+              </button>
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ justifyContent: 'space-between' }}
+                onClick={() => updateLayout({ showLeftPanel: !workspaceLayout.showLeftPanel })}
+              >
+                <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                  <PanelLeft size={13} /> Layers &amp; Media Panel
+                </span>
+                <span className="badge">{workspaceLayout.showLeftPanel ? 'Show' : 'Hide'}</span>
+              </button>
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ justifyContent: 'space-between' }}
+                onClick={() => updateLayout({ showRightPanel: !workspaceLayout.showRightPanel })}
+              >
+                <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                  <PanelRight size={13} /> Properties Panel
+                </span>
+                <span className="badge">{workspaceLayout.showRightPanel ? 'Show' : 'Hide'}</span>
+              </button>
+              <div style={{ height: 1, background: 'var(--border)', margin: '2px 0' }} />
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => {
+                  updateLayout({ showLeftPanel: false, showRightPanel: false });
+                  setShowLayoutMenu(false);
+                  showToastMsg('Focus Canvas layout — maximum editing room.');
+                }}
+              >
+                Focus Canvas (Hide Sidebars)
+              </button>
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ justifyContent: 'flex-start', color: 'var(--accent)' }}
+                onClick={() => {
+                  updateLayout(DEFAULT_WORKSPACE_LAYOUT);
+                  setShowLayoutMenu(false);
+                  showToastMsg('Workspace layout reset to default.');
+                }}
+              >
+                <RotateCcw size={13} /> Reset Default Layout
+              </button>
+              <div style={{ padding: '4px 8px 2px', fontSize: 10.5, color: 'var(--text-muted)' }}>
+                Tip: Drag panel borders to resize, drag layers to reorder, or drag a box on the canvas to move multiple items together.
+              </div>
+            </div>
+          )}
 
           {showMoreMenu && (
             <div
@@ -1674,156 +1868,241 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             </nav>
           )}
 
-          {/* Left Dock: Layers & Media Library */}
-          {!previewMode && (
-            <div style={{ display: 'flex', flexDirection: 'column', width: 248, borderRight: '1px solid var(--border)', background: 'var(--bg-panel)', flexShrink: 0, overflow: 'hidden' }}>
-              <div style={{ display: 'flex', padding: 6, gap: 4, borderBottom: '1px solid var(--border)' }}>
-                <button
-                  className={leftPanelTab === 'layers' ? 'btn btn-primary' : 'btn btn-ghost'}
-                  style={{ flex: 1, fontSize: 11.5, padding: '5px 6px' }}
-                  onClick={() => setLeftPanelTab('layers')}
-                >
-                  Layers
-                </button>
-                <button
-                  className={leftPanelTab === 'media' ? 'btn btn-primary' : 'btn btn-ghost'}
-                  style={{ flex: 1, fontSize: 11.5, padding: '5px 6px' }}
-                  onClick={() => setLeftPanelTab('media')}
-                >
-                  Icons &amp; Media
-                </button>
-              </div>
-              {leftPanelTab === 'layers' ? (
-                <LayersPanel
-                  pages={project.pages}
-                  activePageId={activePage.id}
-                  selectedLayerId={selectedLayerId}
-                  onSelectPage={(id) => {
-                    setActivePageId(id);
-                    setSelectedLayerId(null);
-                    setSelectedLayerIds([]);
+          {/* Docked Layers & Media Panel (Resizable & Swappable!) */}
+          {!previewMode && workspaceLayout.showLeftPanel && (
+            <div
+              style={{
+                display: 'flex',
+                order: workspaceLayout.swapped ? 3 : 1,
+                flexShrink: 0,
+                overflow: 'hidden',
+              }}
+            >
+              {workspaceLayout.swapped && (
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  title="Drag to resize Layers & Media panel"
+                  onMouseDown={(e) => startPanelResize(e, 'left', true)}
+                  style={{
+                    width: 5,
+                    cursor: 'col-resize',
+                    background: 'transparent',
+                    borderLeft: '1px solid var(--border)',
+                    transition: 'background 0.15s',
                   }}
-                  onAddPage={() => {
-                    const newPage: DesignPage = {
-                      id: `page-${Date.now()}`,
-                      name: `Page ${project.pages.length + 1}`,
-                      background: '#ffffff',
-                      layers: [],
-                    };
-                    commitPages([...project.pages, newPage], true);
-                    setActivePageId(newPage.id);
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.background = 'rgba(154, 242, 193, 0.35)';
                   }}
-                  onDeletePage={(pageId) => {
-                    if (project.pages.length <= 1) return;
-                    if (!window.confirm('Delete this page? This action can’t be undone.')) return;
-                    const remaining = project.pages.filter((p) => p.id !== pageId);
-                    commitPages(remaining, true);
-                    setActivePageId(remaining[0].id);
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.background = 'transparent';
                   }}
-                  onSelectLayer={(id) => {
-                    setSelectedLayerId(id);
-                    setSelectedLayerIds([id]);
-                  }}
-                  onToggleVisible={(id) => {
-                    const target = activePage.layers.find((l) => l.id === id);
-                    if (target) handleUpdateLayer(id, { visible: !target.visible }, true);
-                  }}
-                  onToggleLock={(id) => {
-                    const target = activePage.layers.find((l) => l.id === id);
-                    if (target) handleUpdateLayer(id, { locked: !target.locked }, true);
-                  }}
-                  onDuplicateLayer={handleDuplicateLayer}
-                  onDeleteLayer={handleDeleteLayer}
-                  onMoveLayer={handleMoveLayer}
                 />
-              ) : (
-                <MediaLibraryPanel
-                  assets={project.mediaAssets || []}
-                  onUploadAsset={(asset) => {
-                    onUpdateProject({
-                      ...project,
-                      mediaAssets: [asset, ...(project.mediaAssets || [])],
-                      updatedAt: new Date().toISOString(),
-                    });
-                    showToastMsg(`Uploaded "${asset.name}".`);
-                  }}
-                  onDeleteAsset={(assetId) => {
-                    if (!window.confirm('Remove this asset from Media Library?')) return;
-                    onUpdateProject({
-                      ...project,
-                      mediaAssets: (project.mediaAssets || []).filter((a) => a.id !== assetId),
-                    });
-                  }}
-                  onAddStudioAsset={(item) => {
-                    const isIcon = item.category === 'icon';
-                    const isBadge = item.category === 'badge' || item.category === 'logo';
-                    const w = isIcon ? 140 : isBadge ? 240 : 320;
-                    const h = isIcon ? 140 : isBadge ? 90 : 240;
-                    addLayerToPage({
-                      id: `l-studio-${Date.now()}`,
-                      name: item.name,
-                      type: 'image',
-                      x: Math.round((project.width - w) / 2),
-                      y: Math.round((project.height - h) / 2),
-                      width: w,
-                      height: h,
-                      rotation: 0,
-                      opacity: 1,
-                      visible: true,
-                      locked: false,
-                      src: item.dataUrl,
-                      fit: 'contain',
-                      cornerRadius: 0,
-                      filters: { ...DEFAULT_FILTERS },
-                    });
-                    showToastMsg(`Added "${item.name}" from Studio Library.`);
-                  }}
-                  onAddToProject={(asset) => {
-                    if (asset.kind === 'image') {
+              )}
+
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  width: workspaceLayout.leftWidth,
+                  background: 'var(--bg-panel)',
+                  flexShrink: 0,
+                  overflow: 'hidden',
+                }}
+              >
+                <div style={{ display: 'flex', padding: 6, gap: 4, borderBottom: '1px solid var(--border)' }}>
+                  <button
+                    className={leftPanelTab === 'layers' ? 'btn btn-primary' : 'btn btn-ghost'}
+                    style={{ flex: 1, fontSize: 11.5, padding: '5px 6px' }}
+                    onClick={() => setLeftPanelTab('layers')}
+                  >
+                    Layers
+                  </button>
+                  <button
+                    className={leftPanelTab === 'media' ? 'btn btn-primary' : 'btn btn-ghost'}
+                    style={{ flex: 1, fontSize: 11.5, padding: '5px 6px' }}
+                    onClick={() => setLeftPanelTab('media')}
+                  >
+                    Icons &amp; Media
+                  </button>
+                </div>
+                {leftPanelTab === 'layers' ? (
+                  <LayersPanel
+                    pages={project.pages}
+                    activePageId={activePage.id}
+                    selectedLayerId={selectedLayerId}
+                    selectedLayerIds={selectedLayerIds}
+                    onSelectPage={(id) => {
+                      setActivePageId(id);
+                      setSelectedLayerId(null);
+                      setSelectedLayerIds([]);
+                    }}
+                    onAddPage={() => {
+                      const newPage: DesignPage = {
+                        id: `page-${Date.now()}`,
+                        name: `Page ${project.pages.length + 1}`,
+                        background: '#ffffff',
+                        layers: [],
+                      };
+                      commitPages([...project.pages, newPage], true);
+                      setActivePageId(newPage.id);
+                    }}
+                    onDeletePage={(pageId) => {
+                      if (project.pages.length <= 1) return;
+                      if (!window.confirm('Delete this page? This action can’t be undone.')) return;
+                      const remaining = project.pages.filter((p) => p.id !== pageId);
+                      commitPages(remaining, true);
+                      setActivePageId(remaining[0].id);
+                    }}
+                    onReorderPages={(srcId, targetId) => {
+                      const reordered = reorderById(project.pages, srcId, targetId, (p) => p.id);
+                      commitPages(reordered, true);
+                      showToastMsg('Reordered pages.');
+                    }}
+                    onSelectLayer={(id, shiftKey) => {
+                      if (shiftKey) {
+                        setSelectedLayerIds((prev) =>
+                          prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+                        );
+                        setSelectedLayerId(id);
+                      } else {
+                        setSelectedLayerId(id);
+                        setSelectedLayerIds([id]);
+                      }
+                    }}
+                    onToggleVisible={(id) => {
+                      const target = activePage.layers.find((l) => l.id === id);
+                      if (target) handleUpdateLayer(id, { visible: !target.visible }, true);
+                    }}
+                    onToggleLock={(id) => {
+                      const target = activePage.layers.find((l) => l.id === id);
+                      if (target) handleUpdateLayer(id, { locked: !target.locked }, true);
+                    }}
+                    onDuplicateLayer={handleDuplicateLayer}
+                    onDeleteLayer={handleDeleteLayer}
+                    onMoveLayer={handleMoveLayer}
+                    onReorderLayerDrag={(srcId, targetId) => {
+                      const reversed = [...activePage.layers].reverse();
+                      const nextReversed = reorderById(reversed, srcId, targetId, (l) => l.id);
+                      const nextLayers = nextReversed.reverse();
+                      const nextPages = project.pages.map((p) =>
+                        p.id === activePage.id ? { ...p, layers: nextLayers } : p
+                      );
+                      commitPages(nextPages, true);
+                      showToastMsg('Reordered layer stack.');
+                    }}
+                  />
+                ) : (
+                  <MediaLibraryPanel
+                    assets={project.mediaAssets || []}
+                    onUploadAsset={(asset) => {
+                      onUpdateProject({
+                        ...project,
+                        mediaAssets: [asset, ...(project.mediaAssets || [])],
+                        updatedAt: new Date().toISOString(),
+                      });
+                      showToastMsg(`Uploaded "${asset.name}".`);
+                    }}
+                    onDeleteAsset={(assetId) => {
+                      if (!window.confirm('Remove this asset from Media Library?')) return;
+                      onUpdateProject({
+                        ...project,
+                        mediaAssets: (project.mediaAssets || []).filter((a) => a.id !== assetId),
+                      });
+                    }}
+                    onAddStudioAsset={(item) => {
+                      const isIcon = item.category === 'icon';
+                      const isBadge = item.category === 'badge' || item.category === 'logo';
+                      const w = isIcon ? 140 : isBadge ? 240 : 320;
+                      const h = isIcon ? 140 : isBadge ? 90 : 240;
                       addLayerToPage({
-                        id: `l-img-${Date.now()}`,
-                        name: asset.name,
+                        id: `l-studio-${Date.now()}`,
+                        name: item.name,
                         type: 'image',
-                        x: 80,
-                        y: 80,
-                        width: 340,
-                        height: 260,
+                        x: Math.round((project.width - w) / 2),
+                        y: Math.round((project.height - h) / 2),
+                        width: w,
+                        height: h,
                         rotation: 0,
                         opacity: 1,
                         visible: true,
                         locked: false,
-                        src: asset.url,
+                        src: item.dataUrl,
                         fit: 'contain',
-                        cornerRadius: 10,
+                        cornerRadius: 0,
                         filters: { ...DEFAULT_FILTERS },
                       });
-                      showToastMsg(`Added "${asset.name}" to canvas.`);
-                    } else {
-                      const track = asset.kind === 'video' ? 'video' : 'audio';
-                      const end = project.videoClips
-                        .filter((c) => c.track === track)
-                        .reduce((m, c) => Math.max(m, c.startSec + c.durationSec), 0);
-                      onUpdateProject({
-                        ...project,
-                        mode: 'video',
-                        videoClips: [
-                          ...project.videoClips,
-                          {
-                            id: `clip-media-${Date.now()}`,
-                            name: asset.name,
-                            track,
-                            startSec: Number(end.toFixed(1)),
-                            durationSec: 5,
-                            color: track === 'video' ? '#6366f1' : '#10b981',
-                            label: asset.name,
-                            mediaUrl: asset.url,
-                            volume: 100,
-                          },
-                        ],
-                        updatedAt: new Date().toISOString(),
-                      });
-                      showToastMsg(`Added "${asset.name}" to ${track} timeline.`);
-                    }
+                      showToastMsg(`Added "${item.name}" from Studio Library.`);
+                    }}
+                    onAddToProject={(asset) => {
+                      if (asset.kind === 'image') {
+                        addLayerToPage({
+                          id: `l-img-${Date.now()}`,
+                          name: asset.name,
+                          type: 'image',
+                          x: 80,
+                          y: 80,
+                          width: 340,
+                          height: 260,
+                          rotation: 0,
+                          opacity: 1,
+                          visible: true,
+                          locked: false,
+                          src: asset.url,
+                          fit: 'contain',
+                          cornerRadius: 10,
+                          filters: { ...DEFAULT_FILTERS },
+                        });
+                        showToastMsg(`Added "${asset.name}" to canvas.`);
+                      } else {
+                        const track = asset.kind === 'video' ? 'video' : 'audio';
+                        const end = project.videoClips
+                          .filter((c) => c.track === track)
+                          .reduce((m, c) => Math.max(m, c.startSec + c.durationSec), 0);
+                        onUpdateProject({
+                          ...project,
+                          mode: 'video',
+                          videoClips: [
+                            ...project.videoClips,
+                            {
+                              id: `clip-media-${Date.now()}`,
+                              name: asset.name,
+                              track,
+                              startSec: Number(end.toFixed(1)),
+                              durationSec: 5,
+                              color: track === 'video' ? '#6366f1' : '#10b981',
+                              label: asset.name,
+                              mediaUrl: asset.url,
+                              volume: 100,
+                            },
+                          ],
+                          updatedAt: new Date().toISOString(),
+                        });
+                        showToastMsg(`Added "${asset.name}" to ${track} timeline.`);
+                      }
+                    }}
+                  />
+                )}
+              </div>
+
+              {!workspaceLayout.swapped && (
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  title="Drag to resize Layers & Media panel"
+                  onMouseDown={(e) => startPanelResize(e, 'left', false)}
+                  style={{
+                    width: 5,
+                    cursor: 'col-resize',
+                    background: 'transparent',
+                    borderRight: '1px solid var(--border)',
+                    transition: 'background 0.15s',
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.background = 'rgba(154, 242, 193, 0.35)';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.background = 'transparent';
                   }}
                 />
               )}
@@ -1831,7 +2110,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           )}
 
           {/* Center Canvas + Multi-Select Floating Bar */}
-          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', position: 'relative', overflow: 'hidden' }}>
+          <div style={{ flex: 1, order: 2, display: 'flex', flexDirection: 'column', position: 'relative', overflow: 'hidden' }}>
             {selectedLayerIds.length > 1 && !previewMode && (
               <div
                 style={{
@@ -1894,6 +2173,36 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                   Align Center
                 </button>
                 <button
+                  className="btn btn-ghost"
+                  style={{ fontSize: 11, padding: '3px 7px' }}
+                  onClick={() => {
+                    const nextPages = project.pages.map((p) =>
+                      p.id === activePage.id
+                        ? { ...p, layers: distributeLayers(p.layers, selectedLayerIds, 'horizontal') }
+                        : p
+                    );
+                    commitPages(nextPages, true);
+                    showToastMsg('Distributed selected layers horizontally.');
+                  }}
+                >
+                  Distribute H
+                </button>
+                <button
+                  className="btn btn-ghost"
+                  style={{ fontSize: 11, padding: '3px 7px' }}
+                  onClick={() => {
+                    const nextPages = project.pages.map((p) =>
+                      p.id === activePage.id
+                        ? { ...p, layers: distributeLayers(p.layers, selectedLayerIds, 'vertical') }
+                        : p
+                    );
+                    commitPages(nextPages, true);
+                    showToastMsg('Distributed selected layers vertically.');
+                  }}
+                >
+                  Distribute V
+                </button>
+                <button
                   className="btn btn-danger"
                   style={{ fontSize: 11, padding: '3px 8px' }}
                   onClick={() => {
@@ -1950,7 +2259,20 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                   setSelectedLayerIds([id]);
                 }
               }}
+              onSelectMultipleLayers={(ids) => {
+                setSelectedLayerIds(ids);
+                setSelectedLayerId(ids[ids.length - 1] || null);
+                showToastMsg(`Selected ${ids.length} element(s) — drag any one to move the layout together.`);
+              }}
               onUpdateLayer={handleUpdateLayer}
+              onMoveMultipleLayers={(ids, dx, dy) => {
+                const nextPages = project.pages.map((p) =>
+                  p.id === activePage.id
+                    ? { ...p, layers: moveLayersByDelta(p.layers, ids, dx, dy) }
+                    : p
+                );
+                commitPages(nextPages, true);
+              }}
               onCanvasToolClick={handleCanvasToolClick}
               onLayerContextAction={(layerId, action) => {
                 const t = activePage.layers.find((l) => l.id === layerId);
@@ -2003,43 +2325,189 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             />
           </div>
 
-          {/* Right Properties Panel */}
-          {!previewMode && (
-            <PropertiesPanel
-              layer={selectedLayer}
-              pageBackground={activePage.background}
-              canvasWidth={project.width}
-              canvasHeight={project.height}
-              brandColors={project.brandKit.colors}
-              onUpdatePageBackground={(color) => {
-                const nextPages = project.pages.map((p) =>
-                  p.id === activePage.id ? { ...p, background: color } : p
-                );
-                commitPages(nextPages, true);
+          {/* Properties Panel — Docked (Resizable & Swappable) OR Freely Draggable Floating Window! */}
+          {!previewMode && workspaceLayout.showRightPanel && !workspaceLayout.floatingInspector && (
+            <div
+              style={{
+                display: 'flex',
+                order: workspaceLayout.swapped ? 1 : 3,
+                flexShrink: 0,
+                overflow: 'hidden',
               }}
-              onUpdateLayer={handleUpdateLayer}
-              onAlignLayer={handleAlignLayer}
-              onOpenObjectImageEditor={(layerId, target = 'person', cutoutEngine = 'studio') => {
-                setObjectEditorTarget(target);
-                setObjectEditorCutoutEngine(cutoutEngine);
-                setObjectEditorLayerId(layerId);
+            >
+              {!workspaceLayout.swapped && (
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  title="Drag to resize Properties panel"
+                  onMouseDown={(e) => startPanelResize(e, 'right', true)}
+                  style={{
+                    width: 5,
+                    cursor: 'col-resize',
+                    background: 'transparent',
+                    borderLeft: '1px solid var(--border)',
+                    transition: 'background 0.15s',
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.background = 'rgba(154, 242, 193, 0.35)';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.background = 'transparent';
+                  }}
+                />
+              )}
+
+              <div
+                style={{
+                  width: workspaceLayout.rightWidth,
+                  height: '100%',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  overflow: 'hidden',
+                }}
+              >
+                <PropertiesPanel
+                  layer={selectedLayer}
+                  pageBackground={activePage.background}
+                  canvasWidth={project.width}
+                  canvasHeight={project.height}
+                  brandColors={project.brandKit.colors}
+                  onUpdatePageBackground={(color) => {
+                    const nextPages = project.pages.map((p) =>
+                      p.id === activePage.id ? { ...p, background: color } : p
+                    );
+                    commitPages(nextPages, true);
+                  }}
+                  onUpdateLayer={handleUpdateLayer}
+                  onAlignLayer={handleAlignLayer}
+                  onOpenObjectImageEditor={(layerId, target = 'person', cutoutEngine = 'studio') => {
+                    setObjectEditorTarget(target);
+                    setObjectEditorCutoutEngine(cutoutEngine);
+                    setObjectEditorLayerId(layerId);
+                  }}
+                  onQuickRemoveBackground={handleQuickRemoveBackground}
+                  onQuickRemoveBackgroundAI={handleQuickRemoveBackgroundAI}
+                  onRestoreOriginalImage={handleRestoreOriginalImage}
+                  onOpenResizeFrame={() => setShowResizeModal(true)}
+                  onFitToCanvas={handleFitLayerToCanvas}
+                  onZoomToSelection={handleZoomToSelection}
+                  onQuickResizeFrame={(w, h) =>
+                    handleResizeFrame({
+                      width: w,
+                      height: h,
+                      unit: project.unit,
+                      mode: 'canvas-only',
+                      formatLabel: `${w} × ${h} ${project.unit}`,
+                    })
+                  }
+                />
+              </div>
+
+              {workspaceLayout.swapped && (
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  title="Drag to resize Properties panel"
+                  onMouseDown={(e) => startPanelResize(e, 'right', false)}
+                  style={{
+                    width: 5,
+                    cursor: 'col-resize',
+                    background: 'transparent',
+                    borderRight: '1px solid var(--border)',
+                    transition: 'background 0.15s',
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.background = 'rgba(154, 242, 193, 0.35)';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.background = 'transparent';
+                  }}
+                />
+              )}
+            </div>
+          )}
+
+          {/* Undocked Draggable Floating Properties Panel (Adobe Style!) */}
+          {!previewMode && workspaceLayout.showRightPanel && workspaceLayout.floatingInspector && (
+            <div
+              style={{
+                position: 'fixed',
+                left: workspaceLayout.floatingPos.x,
+                top: workspaceLayout.floatingPos.y,
+                width: workspaceLayout.rightWidth,
+                maxHeight: 'calc(100vh - 120px)',
+                borderRadius: 12,
+                border: '1px solid var(--border-strong)',
+                background: 'var(--bg-panel)',
+                boxShadow: '0 24px 60px rgba(0,0,0,0.72)',
+                zIndex: 65,
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden',
               }}
-              onQuickRemoveBackground={handleQuickRemoveBackground}
-              onQuickRemoveBackgroundAI={handleQuickRemoveBackgroundAI}
-              onRestoreOriginalImage={handleRestoreOriginalImage}
-              onOpenResizeFrame={() => setShowResizeModal(true)}
-              onFitToCanvas={handleFitLayerToCanvas}
-              onZoomToSelection={handleZoomToSelection}
-              onQuickResizeFrame={(w, h) =>
-                handleResizeFrame({
-                  width: w,
-                  height: h,
-                  unit: project.unit,
-                  mode: 'canvas-only',
-                  formatLabel: `${w} × ${h} ${project.unit}`,
-                })
-              }
-            />
+            >
+              <div
+                onMouseDown={startFloatingDrag}
+                style={{
+                  padding: '8px 12px',
+                  borderBottom: '1px solid var(--border)',
+                  background: 'var(--bg-surface)',
+                  cursor: 'grab',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  userSelect: 'none',
+                }}
+              >
+                <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, fontWeight: 700, color: 'var(--accent)' }}>
+                  <GripHorizontal size={14} /> Properties (Drag to move)
+                </span>
+                <button
+                  className="btn btn-ghost btn-sm"
+                  style={{ padding: '2px 6px', fontSize: 11 }}
+                  onClick={() => updateLayout({ floatingInspector: false })}
+                >
+                  Dock
+                </button>
+              </div>
+              <div style={{ flex: 1, overflowY: 'auto' }}>
+                <PropertiesPanel
+                  layer={selectedLayer}
+                  pageBackground={activePage.background}
+                  canvasWidth={project.width}
+                  canvasHeight={project.height}
+                  brandColors={project.brandKit.colors}
+                  onUpdatePageBackground={(color) => {
+                    const nextPages = project.pages.map((p) =>
+                      p.id === activePage.id ? { ...p, background: color } : p
+                    );
+                    commitPages(nextPages, true);
+                  }}
+                  onUpdateLayer={handleUpdateLayer}
+                  onAlignLayer={handleAlignLayer}
+                  onOpenObjectImageEditor={(layerId, target = 'person', cutoutEngine = 'studio') => {
+                    setObjectEditorTarget(target);
+                    setObjectEditorCutoutEngine(cutoutEngine);
+                    setObjectEditorLayerId(layerId);
+                  }}
+                  onQuickRemoveBackground={handleQuickRemoveBackground}
+                  onQuickRemoveBackgroundAI={handleQuickRemoveBackgroundAI}
+                  onRestoreOriginalImage={handleRestoreOriginalImage}
+                  onOpenResizeFrame={() => setShowResizeModal(true)}
+                  onFitToCanvas={handleFitLayerToCanvas}
+                  onZoomToSelection={handleZoomToSelection}
+                  onQuickResizeFrame={(w, h) =>
+                    handleResizeFrame({
+                      width: w,
+                      height: h,
+                      unit: project.unit,
+                      mode: 'canvas-only',
+                      formatLabel: `${w} × ${h} ${project.unit}`,
+                    })
+                  }
+                />
+              </div>
+            </div>
           )}
         </div>
       )}

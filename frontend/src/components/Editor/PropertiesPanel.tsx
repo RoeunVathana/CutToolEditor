@@ -226,8 +226,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
     return (
       <aside
         style={{
-          width: 304,
-          borderLeft: '1px solid var(--border)',
+          width: '100%',
+          height: '100%',
           background: 'var(--bg-panel)',
           padding: 14,
           overflowY: 'auto',
@@ -401,8 +401,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   return (
     <aside
       style={{
-        width: 308,
-        borderLeft: '1px solid var(--border)',
+        width: '100%',
+        height: '100%',
         background: 'var(--bg-panel)',
         padding: 12,
         overflowY: 'auto',

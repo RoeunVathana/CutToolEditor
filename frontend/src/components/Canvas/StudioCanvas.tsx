@@ -45,7 +45,9 @@ interface StudioCanvasProps {
   onZoomChange?: (nextZoom: number) => void;
   onViewportSizeChange?: (w: number, h: number) => void;
   onSelectLayer: (id: string | null, shiftKey?: boolean) => void;
+  onSelectMultipleLayers?: (ids: string[]) => void;
   onUpdateLayer: (id: string, patch: Partial<CanvasLayer>, commitHistory?: boolean) => void;
+  onMoveMultipleLayers?: (ids: string[], dx: number, dy: number) => void;
   onCanvasToolClick: (x: number, y: number) => void;
   onLayerContextAction?: (layerId: string, action: LayerContextAction) => void;
   onLockedNotice?: (layerName: string) => void;
@@ -83,7 +85,9 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   onZoomChange,
   onViewportSizeChange,
   onSelectLayer,
+  onSelectMultipleLayers,
   onUpdateLayer,
+  onMoveMultipleLayers,
   onCanvasToolClick,
   onLayerContextAction,
   onLockedNotice,
@@ -93,6 +97,8 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const boardRef = useRef<HTMLDivElement | null>(null);
   const updateLayerRef = useRef(onUpdateLayer);
+  const moveMultiRef = useRef(onMoveMultipleLayers);
+  const selectMultiRef = useRef(onSelectMultipleLayers);
   const altDupRef = useRef(onAltDuplicateDrop);
   const zoomRef = useRef(zoom);
   const onZoomChangeRef = useRef(onZoomChange);
@@ -102,10 +108,12 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
 
   useEffect(() => {
     updateLayerRef.current = onUpdateLayer;
+    moveMultiRef.current = onMoveMultipleLayers;
+    selectMultiRef.current = onSelectMultipleLayers;
     altDupRef.current = onAltDuplicateDrop;
     zoomRef.current = zoom;
     onZoomChangeRef.current = onZoomChange;
-  }, [onUpdateLayer, onAltDuplicateDrop, zoom, onZoomChange]);
+  }, [onUpdateLayer, onMoveMultipleLayers, onSelectMultipleLayers, onAltDuplicateDrop, zoom, onZoomChange]);
 
   // Measure viewport so Fit-to-Screen and Zoom-to-Selection calculate accurately
   useEffect(() => {
@@ -197,7 +205,71 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     height: number;
     rotation: number;
   } | null>(null);
+  const [multiDragDelta, setMultiDragDelta] = useState<{
+    ids: string[];
+    dx: number;
+    dy: number;
+  } | null>(null);
+  const [marquee, setMarquee] = useState<{
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+  } | null>(null);
+  const suppressBoardClickRef = useRef(false);
   const [rotatingAngle, setRotatingAngle] = useState<number | null>(null);
+
+  const startMarqueeSelect = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (previewMode || canPanNow || activeTool !== 'select' || e.button !== 0) return;
+    if (e.target !== boardRef.current || !boardRef.current) return;
+    e.preventDefault();
+    const rect = boardRef.current.getBoundingClientRect();
+    const startX = (e.clientX - rect.left) / zoom;
+    const startY = (e.clientY - rect.top) / zoom;
+    let currentBox = { x1: startX, y1: startY, x2: startX, y2: startY };
+    let moved = false;
+
+    const onMove = (ev: MouseEvent) => {
+      const curX = (ev.clientX - rect.left) / zoom;
+      const curY = (ev.clientY - rect.top) / zoom;
+      if (Math.abs(curX - startX) > 4 || Math.abs(curY - startY) > 4) moved = true;
+      currentBox = { x1: startX, y1: startY, x2: curX, y2: curY };
+      if (moved) setMarquee(currentBox);
+    };
+
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      setMarquee(null);
+      if (!moved) return;
+      suppressBoardClickRef.current = true;
+      const minX = Math.min(currentBox.x1, currentBox.x2);
+      const maxX = Math.max(currentBox.x1, currentBox.x2);
+      const minY = Math.min(currentBox.y1, currentBox.y2);
+      const maxY = Math.max(currentBox.y1, currentBox.y2);
+      const hits = layers
+        .filter(
+          (l) =>
+            l.visible &&
+            l.x + l.width >= minX &&
+            l.x <= maxX &&
+            l.y + l.height >= minY &&
+            l.y <= maxY
+        )
+        .map((l) => l.id);
+      if (hits.length > 0 && selectMultiRef.current) {
+        selectMultiRef.current(hits);
+      } else {
+        onSelectLayer(null);
+      }
+      setTimeout(() => {
+        suppressBoardClickRef.current = false;
+      }, 0);
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
 
   const startDrag = (e: React.MouseEvent, layer: CanvasLayer) => {
     if (previewMode || editingTextId === layer.id || canPanNow || activeTool === 'zoom') return;
@@ -209,20 +281,33 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     }
     e.preventDefault();
     e.stopPropagation();
-    onSelectLayer(layer.id, false);
+
+    const isGroupDrag =
+      !e.altKey && selectedLayerIds.length > 1 && selectedLayerIds.includes(layer.id);
+    if (!isGroupDrag) {
+      onSelectLayer(layer.id, false);
+    }
 
     const startX = e.clientX;
     const startY = e.clientY;
     const origX = layer.x;
     const origY = layer.y;
     const isAltDuplicate = e.altKey;
+    const groupIds = isGroupDrag ? [...selectedLayerIds] : [layer.id];
     let latestPos = { x: origX, y: origY };
+    let latestDelta = { dx: 0, dy: 0 };
     let didMove = false;
 
     const handleMove = (ev: MouseEvent) => {
       const dx = (ev.clientX - startX) / zoom;
       const dy = (ev.clientY - startY) / zoom;
       if (Math.abs(dx) > 1 || Math.abs(dy) > 1) didMove = true;
+
+      if (isGroupDrag) {
+        latestDelta = { dx: Math.round(dx), dy: Math.round(dy) };
+        setMultiDragDelta({ ids: groupIds, dx: latestDelta.dx, dy: latestDelta.dy });
+        return;
+      }
 
       let nextX = Math.round(origX + dx);
       let nextY = Math.round(origY + dy);
@@ -265,10 +350,13 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     const handleUp = () => {
       setGuides([]);
       setLiveTransform(null);
+      setMultiDragDelta(null);
       window.removeEventListener('mousemove', handleMove);
       window.removeEventListener('mouseup', handleUp);
       if (didMove) {
-        if (isAltDuplicate && altDupRef.current) {
+        if (isGroupDrag && moveMultiRef.current) {
+          moveMultiRef.current(groupIds, latestDelta.dx, latestDelta.dy);
+        } else if (isAltDuplicate && altDupRef.current) {
           altDupRef.current(layer.id, latestPos.x, latestPos.y);
         } else {
           updateLayerRef.current(layer.id, latestPos, true);
@@ -385,7 +473,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   };
 
   const handleBoardClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (previewMode) return;
+    if (previewMode || suppressBoardClickRef.current) return;
     setContextMenu(null);
 
     if (activeTool === 'hand') return;
@@ -473,6 +561,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       }}
       onClick={(e) => {
         setContextMenu(null);
+        if (suppressBoardClickRef.current) return;
         if (activeTool === 'zoom' && onZoomChange) {
           onZoomChange(stepZoom(zoom, e.altKey ? 'out' : 'in', 1.25));
           return;
@@ -670,6 +759,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
 
         <div
           ref={boardRef}
+          onMouseDown={startMarqueeSelect}
           onClick={handleBoardClick}
           style={{
             width,
@@ -787,8 +877,20 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
               .join(' ');
             const bgOverride = activeObjectEdits.find((oe) => oe.backgroundOverride)?.backgroundOverride;
             const filterCss = buildFilterCss(layer.filters, extraFilter);
-            const curX = liveTransform?.id === layer.id ? liveTransform.x : layer.x;
-            const curY = liveTransform?.id === layer.id ? liveTransform.y : layer.y;
+            const inMultiMove =
+              !layer.locked && multiDragDelta && multiDragDelta.ids.includes(layer.id);
+            const curX =
+              liveTransform?.id === layer.id
+                ? liveTransform.x
+                : inMultiMove
+                  ? layer.x + multiDragDelta.dx
+                  : layer.x;
+            const curY =
+              liveTransform?.id === layer.id
+                ? liveTransform.y
+                : inMultiMove
+                  ? layer.y + multiDragDelta.dy
+                  : layer.y;
             const curW = liveTransform?.id === layer.id ? liveTransform.width : layer.width;
             const curH = liveTransform?.id === layer.id ? liveTransform.height : layer.height;
             const curRot = liveTransform?.id === layer.id ? liveTransform.rotation : layer.rotation || 0;
@@ -1083,6 +1185,24 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
               </div>
             );
           })}
+
+          {/* Marquee Box Drag-Select Overlay */}
+          {marquee && !previewMode && (
+            <div
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                left: Math.min(marquee.x1, marquee.x2),
+                top: Math.min(marquee.y1, marquee.y2),
+                width: Math.abs(marquee.x2 - marquee.x1),
+                height: Math.abs(marquee.y2 - marquee.y1),
+                background: 'rgba(154, 242, 193, 0.14)',
+                border: '1.5px solid #9AF2C1',
+                pointerEvents: 'none',
+                zIndex: 60,
+              }}
+            />
+          )}
 
           {/* Alignment Snapping Guides */}
           {guides.map((g, idx) =>

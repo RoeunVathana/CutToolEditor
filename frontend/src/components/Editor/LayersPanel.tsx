@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
   Copy,
   Eye,
   EyeOff,
+  GripVertical,
   Image as ImageIcon,
   Lock,
   Plus,
@@ -19,31 +20,41 @@ interface LayersPanelProps {
   pages: DesignPage[];
   activePageId: string;
   selectedLayerId: string | null;
+  selectedLayerIds?: string[];
   onSelectPage: (pageId: string) => void;
   onAddPage: () => void;
   onDeletePage: (pageId: string) => void;
-  onSelectLayer: (layerId: string) => void;
+  onReorderPages?: (sourcePageId: string, targetPageId: string) => void;
+  onSelectLayer: (layerId: string, shiftKey?: boolean) => void;
   onToggleVisible: (layerId: string) => void;
   onToggleLock: (layerId: string) => void;
   onDuplicateLayer: (layerId: string) => void;
   onDeleteLayer: (layerId: string) => void;
   onMoveLayer: (layerId: string, direction: 'up' | 'down') => void;
+  onReorderLayerDrag?: (sourceLayerId: string, targetLayerId: string) => void;
 }
 
 export const LayersPanel: React.FC<LayersPanelProps> = ({
   pages,
   activePageId,
   selectedLayerId,
+  selectedLayerIds = [],
   onSelectPage,
   onAddPage,
   onDeletePage,
+  onReorderPages,
   onSelectLayer,
   onToggleVisible,
   onToggleLock,
   onDuplicateLayer,
   onDeleteLayer,
   onMoveLayer,
+  onReorderLayerDrag,
 }) => {
+  const [dragLayerId, setDragLayerId] = useState<string | null>(null);
+  const [dropLayerId, setDropLayerId] = useState<string | null>(null);
+  const [dragPageId, setDragPageId] = useState<string | null>(null);
+  const [dropPageId, setDropPageId] = useState<string | null>(null);
   const activePage = pages.find((p) => p.id === activePageId) || pages[0];
   const reversedLayers = [...(activePage?.layers || [])].reverse();
 
@@ -99,10 +110,32 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
           {pages.map((p, idx) => {
             const isActive = p.id === activePageId;
+            const isDropTarget = dropPageId === p.id && dragPageId && dragPageId !== p.id;
             return (
               <div
                 key={p.id}
+                draggable={Boolean(onReorderPages && pages.length > 1)}
+                onDragStart={() => setDragPageId(p.id)}
+                onDragOver={(e) => {
+                  if (!dragPageId || dragPageId === p.id) return;
+                  e.preventDefault();
+                  setDropPageId(p.id);
+                }}
+                onDragLeave={() => setDropPageId(null)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (dragPageId && dragPageId !== p.id) {
+                    onReorderPages?.(dragPageId, p.id);
+                  }
+                  setDragPageId(null);
+                  setDropPageId(null);
+                }}
+                onDragEnd={() => {
+                  setDragPageId(null);
+                  setDropPageId(null);
+                }}
                 onClick={() => onSelectPage(p.id)}
+                title={pages.length > 1 ? 'Click to view • Drag to reorder pages' : undefined}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -114,7 +147,13 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                   fontWeight: 600,
                   background: isActive ? 'var(--accent-soft)' : 'var(--bg-surface)',
                   color: isActive ? 'var(--accent)' : 'var(--text-secondary)',
-                  border: `1px solid ${isActive ? 'rgba(154,242,193,0.4)' : 'var(--border)'}`,
+                  border: `1px solid ${
+                    isDropTarget
+                      ? '#BCA6FF'
+                      : isActive
+                        ? 'rgba(154,242,193,0.4)'
+                        : 'var(--border)'
+                  }`,
                 }}
               >
                 <span>
@@ -143,7 +182,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
       <div style={{ padding: '12px 12px 6px' }}>
         <div className="panel-title">
           <span>Layers ({activePage?.layers.length || 0})</span>
-          <span style={{ fontSize: 10, fontWeight: 500, textTransform: 'none' }}>Top → Bottom</span>
+          <span style={{ fontSize: 10, fontWeight: 500, textTransform: 'none' }}>Drag to reorder</span>
         </div>
       </div>
 
@@ -175,14 +214,42 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
           </div>
         ) : (
           reversedLayers.map((layer) => {
-            const active = layer.id === selectedLayerId;
+            const active = layer.id === selectedLayerId || selectedLayerIds.includes(layer.id);
+            const isDropTarget = dropLayerId === layer.id && dragLayerId && dragLayerId !== layer.id;
             return (
               <div
                 key={layer.id}
-                onClick={() => onSelectLayer(layer.id)}
+                draggable
+                onDragStart={() => setDragLayerId(layer.id)}
+                onDragOver={(e) => {
+                  if (!dragLayerId || dragLayerId === layer.id) return;
+                  e.preventDefault();
+                  setDropLayerId(layer.id);
+                }}
+                onDragLeave={() => setDropLayerId(null)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (dragLayerId && dragLayerId !== layer.id) {
+                    onReorderLayerDrag?.(dragLayerId, layer.id);
+                  }
+                  setDragLayerId(null);
+                  setDropLayerId(null);
+                }}
+                onDragEnd={() => {
+                  setDragLayerId(null);
+                  setDropLayerId(null);
+                }}
+                onClick={(e) => onSelectLayer(layer.id, e.shiftKey)}
                 className={`layer-row${active ? ' selected' : ''}`}
-                style={{ opacity: layer.visible ? 1 : 0.45 }}
+                style={{
+                  opacity: dragLayerId === layer.id ? 0.5 : layer.visible ? 1 : 0.45,
+                  borderTop: isDropTarget ? '2px solid var(--accent)' : undefined,
+                }}
               >
+                <GripVertical
+                  size={12}
+                  style={{ color: 'var(--text-muted)', cursor: 'grab', flexShrink: 0 }}
+                />
                 {iconBadge(layer.type)}
 
                 <div style={{ flex: 1, minWidth: 0 }}>
