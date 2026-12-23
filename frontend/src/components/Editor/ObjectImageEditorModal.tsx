@@ -1,13 +1,23 @@
 import React, { useState } from 'react';
-import { Check, Layers, RefreshCw, ShieldCheck, Sparkles, Undo2, X } from 'lucide-react';
+import {
+  Check,
+  Eraser,
+  Layers,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Undo2,
+  X,
+} from 'lucide-react';
 import type { CanvasLayer, ObjectEditRecord } from '../../types/studio';
 import { apiPost } from '../../services/apiClient';
+import { removeImageBackground } from '../../utils/removeBackground';
 
 interface ObjectImageEditorModalProps {
   layer: CanvasLayer;
   initialTarget?: 'person' | 'product' | 'background' | 'logo';
   onClose: () => void;
-  onApplyEdit: (layerId: string, edit: ObjectEditRecord) => void;
+  onApplyEdit: (layerId: string, edit: ObjectEditRecord, cutoutDataUrl?: string) => void;
   onRestoreOriginal: (layerId: string) => void;
 }
 
@@ -18,6 +28,9 @@ interface VariationOption {
   note: string;
 }
 
+const CHECKERBOARD_BG =
+  'repeating-conic-gradient(#1f2735 0% 25%, #131924 0% 50%) 50% / 18px 18px';
+
 export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
   layer,
   initialTarget = 'person',
@@ -25,23 +38,60 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
   onApplyEdit,
   onRestoreOriginal,
 }) => {
+  const sourceImage = layer.originalSrc || layer.src || '';
+
   const [target, setTarget] = useState<'person' | 'product' | 'background' | 'logo'>(initialTarget);
   const [subTarget, setSubTarget] = useState<'face' | 'hair' | 'body' | 'background-replace'>('face');
   const [mode, setMode] = useState<string>('retouch');
   const [instruction, setInstruction] = useState(
     initialTarget === 'background'
-      ? 'Use a warm beige studio background. Keep the subject unchanged.'
+      ? 'Remove background cleanly and preserve subject edges.'
       : 'Soften the lighting and reduce small blemishes. Keep facial features and background unchanged.'
   );
   const [strength, setStrength] = useState(60);
-  const [feather, setFeather] = useState(12);
-  const [bgColor, setBgColor] = useState('#f5efe6');
-  const [showMask, setShowMask] = useState(true);
+  const [feather, setFeather] = useState(14);
+  const [showMask, setShowMask] = useState(initialTarget !== 'background');
   const [splitPct, setSplitPct] = useState(50);
   const [loading, setLoading] = useState(false);
   const [aiSummary, setAiSummary] = useState('');
   const [variations, setVariations] = useState<VariationOption[]>([]);
   const [selectedVarId, setSelectedVarId] = useState<string>('var-1');
+
+  // Real pixel-level Remove Background controls
+  const [bgMode, setBgMode] = useState<'transparent' | 'solid' | 'gradient'>('transparent');
+  const [bgColor, setBgColor] = useState('#f5efe6');
+  const [bgGradient, setBgGradient] = useState('linear-gradient(135deg, #0f172a 0%, #312e81 100%)');
+  const [tolerance, setTolerance] = useState(42);
+  const [softness, setSoftness] = useState(18);
+  const [removeInterior, setRemoveInterior] = useState(false);
+  const [useCustomKey, setUseCustomKey] = useState(false);
+  const [customKeyColor, setCustomKeyColor] = useState('#ffffff');
+  const [cutoutUrl, setCutoutUrl] = useState<string | null>(null);
+  const [bgStats, setBgStats] = useState<string>('');
+  const [removingBg, setRemovingBg] = useState(false);
+  const [bgError, setBgError] = useState('');
+
+  const handleRemoveBackground = async () => {
+    if (!sourceImage) return;
+    setRemovingBg(true);
+    setBgError('');
+    try {
+      const res = await removeImageBackground(sourceImage, {
+        tolerance,
+        softness,
+        removeInterior,
+        keyColorHex: useCustomKey ? customKeyColor : undefined,
+      });
+      setCutoutUrl(res.dataUrl);
+      setShowMask(false);
+      setSplitPct(0); // Show full transparent cutout immediately (drag slider to compare Before/After)
+      setBgStats(`Removed ${res.removedPercent}% background • Key color ${res.sampledHex}`);
+    } catch (err) {
+      setBgError(err instanceof Error ? err.message : 'Background removal failed. Try another image.');
+    } finally {
+      setRemovingBg(false);
+    }
+  };
 
   const handleGenerate = async () => {
     setLoading(true);
@@ -54,7 +104,6 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
       setVariations(data.variations || []);
       if (data.variations?.[0]?.id) setSelectedVarId(data.variations[0].id);
     } catch {
-      // Offline / backend not running fallback
       setAiSummary(
         `Previewed ${mode} on ${target} (${strength}% strength). Unselected areas remain protected.`
       );
@@ -85,22 +134,46 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
   };
 
   const activeVar = variations.find((v) => v.id === selectedVarId);
-  const previewFilter = activeVar?.filterCss || 'brightness(1.04)';
+  const previewFilter = activeVar?.filterCss || (target === 'background' ? 'none' : 'brightness(1.04)');
+
+  const stageBackdrop =
+    target === 'background'
+      ? bgMode === 'transparent'
+        ? CHECKERBOARD_BG
+        : bgMode === 'solid'
+          ? bgColor
+          : bgGradient
+      : '#131822';
 
   const handleApply = () => {
+    const resolvedBgOverride =
+      target === 'background'
+        ? bgMode === 'transparent'
+          ? 'transparent'
+          : bgMode === 'solid'
+            ? bgColor
+            : bgGradient
+        : undefined;
+
     const edit: ObjectEditRecord = {
       id: `oe-${Date.now()}`,
       target,
-      subTarget: target === 'person' ? subTarget : target === 'background' ? 'background-replace' : undefined,
-      mode,
+      subTarget:
+        target === 'person'
+          ? subTarget
+          : target === 'background'
+            ? 'background-replace'
+            : undefined,
+      mode: target === 'background' ? (cutoutUrl ? 'remove-bg' : 'replace-bg') : mode,
       instruction,
       strength,
-      appliedFilterCss: previewFilter,
-      backgroundOverride: target === 'background' ? bgColor : undefined,
-      aiNote: aiSummary || activeVar?.note,
+      appliedFilterCss: previewFilter === 'none' ? undefined : previewFilter,
+      backgroundOverride: resolvedBgOverride,
+      aiNote: bgStats || aiSummary || activeVar?.note,
       enabled: true,
     };
-    onApplyEdit(layer.id, edit);
+
+    onApplyEdit(layer.id, edit, cutoutUrl || undefined);
     onClose();
   };
 
@@ -108,12 +181,12 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
     <div className="modal-backdrop" onClick={onClose}>
       <div
         className="modal-card"
-        style={{ width: 920, maxWidth: '96vw' }}
+        style={{ width: 960, maxWidth: '96vw' }}
         onClick={(e) => e.stopPropagation()}
       >
         <div
           style={{
-            padding: '14px 20px',
+            padding: '15px 20px',
             borderBottom: '1px solid var(--border)',
             display: 'flex',
             alignItems: 'center',
@@ -121,26 +194,28 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <Sparkles size={18} color="var(--accent-hover)" />
+            <Sparkles size={18} color="var(--accent)" />
             <div>
               <div style={{ fontWeight: 700, fontSize: 15 }}>
-                Object &amp; Face Edit Studio — {layer.name}
+                {target === 'background'
+                  ? `Remove & Replace Background — ${layer.name}`
+                  : `Object & Face Edit Studio — ${layer.name}`}
               </div>
-              <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                Non-destructive mask editing • Source layer remains recoverable
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                Non-destructive cutout &amp; mask editing • Original image stays recoverable
               </div>
             </div>
           </div>
-          <button className="btn btn-ghost" style={{ padding: 6 }} onClick={onClose} aria-label="Close">
+          <button className="icon-btn" onClick={onClose} aria-label="Close">
             <X size={17} />
           </button>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', overflow: 'hidden', flex: 1 }}>
-          {/* Left: Before / After Preview & Mask Overlay */}
+          {/* Left: Live Before / After Comparison & Checkerboard Cutout Stage */}
           <div
             style={{
-              background: '#0b0d12',
+              background: '#090C11',
               padding: 20,
               display: 'flex',
               flexDirection: 'column',
@@ -149,48 +224,51 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span className="badge">Before / After Comparison ({splitPct}%)</span>
+              <span className="badge">
+                {cutoutUrl ? 'Cutout Ready • Drag slider for Before / After' : `Before / After (${splitPct}%)`}
+              </span>
               <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
                 <input
                   type="checkbox"
                   checked={showMask}
                   onChange={(e) => setShowMask(e.target.checked)}
                 />
-                Show selection mask
+                Show mask guide
               </label>
             </div>
 
             <div
               style={{
                 position: 'relative',
-                height: 330,
-                borderRadius: 10,
+                height: 340,
+                borderRadius: 12,
                 overflow: 'hidden',
-                background: target === 'background' ? bgColor : '#181b22',
+                background: stageBackdrop,
                 border: '1px solid var(--border-strong)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
             >
-              {/* Original (Left) */}
-              {layer.src && (
+              {/* Original (Left side of split) */}
+              {sourceImage && (
                 <img
-                  src={layer.src}
+                  src={sourceImage}
                   alt="Before"
                   style={{
                     maxWidth: '90%',
                     maxHeight: '90%',
                     objectFit: 'contain',
                     position: 'absolute',
+                    clipPath: `inset(0 ${100 - splitPct}% 0 0)`,
                   }}
                 />
               )}
 
-              {/* Edited (Clipped Right) */}
-              {layer.src && (
+              {/* Edited / Transparent Cutout (Right side of split) */}
+              {(cutoutUrl || sourceImage) && (
                 <img
-                  src={layer.src}
+                  src={cutoutUrl || sourceImage}
                   alt="After"
                   style={{
                     maxWidth: '90%',
@@ -211,31 +289,33 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
                     width: target === 'person' ? 140 : target === 'product' ? 220 : '85%',
                     height: target === 'person' ? 150 : target === 'product' ? 180 : '85%',
                     borderRadius: target === 'person' ? '50%' : 18,
-                    border: '2px dashed #ec4899',
-                    background: 'rgba(236, 72, 153, 0.14)',
-                    boxShadow: `0 0 ${feather}px rgba(236,72,153,0.35)`,
+                    border: '2px dashed #9AF2C1',
+                    background: 'rgba(154, 242, 193, 0.12)',
+                    boxShadow: `0 0 ${feather}px rgba(154,242,193,0.35)`,
                     pointerEvents: 'none',
                   }}
                 />
               )}
 
               {/* Split Line */}
-              <div
-                style={{
-                  position: 'absolute',
-                  left: `${splitPct}%`,
-                  top: 0,
-                  bottom: 0,
-                  width: 2,
-                  background: '#ffffff',
-                  boxShadow: '0 0 8px rgba(0,0,0,0.6)',
-                  pointerEvents: 'none',
-                }}
-              />
+              {splitPct > 0 && splitPct < 100 && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    left: `${splitPct}%`,
+                    top: 0,
+                    bottom: 0,
+                    width: 2,
+                    background: '#9AF2C1',
+                    boxShadow: '0 0 10px rgba(0,0,0,0.7)',
+                    pointerEvents: 'none',
+                  }}
+                />
+              )}
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Before</span>
+              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>After (Cutout)</span>
               <input
                 type="range"
                 min={0}
@@ -244,10 +324,26 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
                 onChange={(e) => setSplitPct(Number(e.target.value))}
                 style={{ flex: 1 }}
               />
-              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>After</span>
+              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Before (Original)</span>
             </div>
 
-            {variations.length > 0 && (
+            {bgStats && (
+              <div
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: 8,
+                  background: 'rgba(154, 242, 193, 0.12)',
+                  border: '1px solid rgba(154, 242, 193, 0.3)',
+                  color: 'var(--accent)',
+                  fontSize: 12,
+                  fontWeight: 600,
+                }}
+              >
+                {bgStats}
+              </div>
+            )}
+
+            {variations.length > 0 && target !== 'background' && (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
                 {variations.map((v) => (
                   <button
@@ -262,7 +358,7 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
                     }}
                   >
                     <div style={{ fontWeight: 600, fontSize: 12 }}>{v.label}</div>
-                    <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 2 }}>{v.note}</div>
+                    <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>{v.note}</div>
                   </button>
                 ))}
               </div>
@@ -272,16 +368,19 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
           {/* Right: Controls */}
           <div style={{ padding: 18, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div>
-              <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 6 }}>
-                1. Choose Target Region
+              <div className="panel-title" style={{ marginBottom: 8 }}>
+                1. Target Region
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
-                {(['person', 'product', 'background', 'logo'] as const).map((t) => (
+              <div className="pill-tabs" style={{ width: '100%' }}>
+                {(['background', 'person', 'product', 'logo'] as const).map((t) => (
                   <button
                     key={t}
-                    className={target === t ? 'btn btn-primary' : 'btn btn-secondary'}
-                    style={{ padding: '6px 4px', fontSize: 12, textTransform: 'capitalize' }}
-                    onClick={() => setTarget(t)}
+                    className={`pill-tab${target === t ? ' active' : ''}`}
+                    style={{ flex: 1, padding: '6px 4px', fontSize: 12, textTransform: 'capitalize' }}
+                    onClick={() => {
+                      setTarget(t);
+                      setShowMask(t !== 'background');
+                    }}
                   >
                     {t}
                   </button>
@@ -289,150 +388,236 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
               </div>
             </div>
 
-            {target === 'person' && (
-              <div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 6 }}>
-                  Person region &amp; edit mode
-                </div>
-                <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
-                  {(['face', 'hair', 'body'] as const).map((sub) => (
-                    <button
-                      key={sub}
-                      className={subTarget === sub ? 'btn btn-primary' : 'btn btn-secondary'}
-                      style={{ flex: 1, padding: '5px 8px', fontSize: 12, textTransform: 'capitalize' }}
-                      onClick={() => setSubTarget(sub)}
-                    >
-                      {sub}
-                    </button>
-                  ))}
-                </div>
-                <select
-                  className="input"
-                  value={mode}
-                  onChange={(e) => setMode(e.target.value)}
-                >
-                  <option value="retouch">Retouch (preserve identity)</option>
-                  <option value="expression">Expression &amp; makeup</option>
-                  <option value="restyle">Restyle appearance</option>
-                </select>
-              </div>
-            )}
+            {target === 'background' ? (
+              <>
+                <div className="panel-section">
+                  <div className="panel-title">2. Remove Background Engine</div>
 
-            {target === 'background' && (
-              <div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 6 }}>
-                  Background replacement color
+                  <button
+                    className="btn btn-primary"
+                    onClick={handleRemoveBackground}
+                    disabled={removingBg || !sourceImage}
+                    style={{ width: '100%', padding: '10px 14px' }}
+                  >
+                    <Eraser size={15} />
+                    {removingBg
+                      ? 'Removing background...'
+                      : cutoutUrl
+                        ? 'Re-run Remove Background'
+                        : 'Remove Background Now'}
+                  </button>
+
+                  {bgError && (
+                    <div style={{ fontSize: 11.5, color: 'var(--danger)' }}>{bgError}</div>
+                  )}
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                    <div>
+                      <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        Tolerance ({tolerance})
+                      </label>
+                      <input
+                        type="range"
+                        min={5}
+                        max={120}
+                        value={tolerance}
+                        onChange={(e) => setTolerance(Number(e.target.value))}
+                        style={{ width: '100%' }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        Edge Softness ({softness})
+                      </label>
+                      <input
+                        type="range"
+                        min={0}
+                        max={50}
+                        value={softness}
+                        onChange={(e) => setSoftness(Number(e.target.value))}
+                        style={{ width: '100%' }}
+                      />
+                    </div>
+                  </div>
+
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12 }}>
+                    <input
+                      type="checkbox"
+                      checked={removeInterior}
+                      onChange={(e) => setRemoveInterior(e.target.checked)}
+                    />
+                    Also remove matching interior gaps/holes
+                  </label>
+
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12 }}>
+                      <input
+                        type="checkbox"
+                        checked={useCustomKey}
+                        onChange={(e) => setUseCustomKey(e.target.checked)}
+                      />
+                      Custom key color (instead of auto corners)
+                    </label>
+                    {useCustomKey && (
+                      <input
+                        type="color"
+                        value={customKeyColor}
+                        onChange={(e) => setCustomKeyColor(e.target.value)}
+                      />
+                    )}
+                  </div>
                 </div>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <input
-                    type="color"
-                    value={bgColor}
-                    onChange={(e) => setBgColor(e.target.value)}
-                  />
-                  <input
+
+                <div className="panel-section">
+                  <div className="panel-title">3. New Background Fill</div>
+                  <div className="pill-tabs" style={{ width: '100%' }}>
+                    {(['transparent', 'solid', 'gradient'] as const).map((m) => (
+                      <button
+                        key={m}
+                        className={`pill-tab${bgMode === m ? ' active' : ''}`}
+                        style={{ flex: 1, fontSize: 11.5, textTransform: 'capitalize' }}
+                        onClick={() => setBgMode(m)}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+
+                  {bgMode === 'solid' && (
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                      <input type="color" value={bgColor} onChange={(e) => setBgColor(e.target.value)} />
+                      <input className="input" value={bgColor} onChange={(e) => setBgColor(e.target.value)} />
+                    </div>
+                  )}
+
+                  {bgMode === 'gradient' && (
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                      {[
+                        ['Midnight', 'linear-gradient(135deg, #0f172a 0%, #312e81 100%)'],
+                        ['Mint Glow', 'linear-gradient(135deg, #9AF2C1 0%, #BCA6FF 100%)'],
+                        ['Warm Cream', 'linear-gradient(135deg, #FEF3C7 0%, #FDE68A 100%)'],
+                        ['Sunset', 'linear-gradient(135deg, #F59E0B 0%, #EC4899 100%)'],
+                      ].map(([label, grad]) => (
+                        <button
+                          key={label}
+                          onClick={() => setBgGradient(grad)}
+                          style={{
+                            padding: '8px 6px',
+                            borderRadius: 7,
+                            background: grad,
+                            color: label === 'Midnight' || label === 'Sunset' ? '#FFFFFF' : '#090C11',
+                            fontWeight: 700,
+                            fontSize: 11.5,
+                            border: bgGradient === grad ? '2px solid #FFFFFF' : '1px solid transparent',
+                          }}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                {target === 'person' && (
+                  <div className="panel-section">
+                    <div className="panel-title">Person Region &amp; Mode</div>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      {(['face', 'hair', 'body'] as const).map((sub) => (
+                        <button
+                          key={sub}
+                          className={subTarget === sub ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                          style={{ flex: 1, textTransform: 'capitalize' }}
+                          onClick={() => setSubTarget(sub)}
+                        >
+                          {sub}
+                        </button>
+                      ))}
+                    </div>
+                    <select className="input" value={mode} onChange={(e) => setMode(e.target.value)}>
+                      <option value="retouch">Retouch (preserve identity)</option>
+                      <option value="expression">Expression &amp; makeup</option>
+                      <option value="restyle">Restyle appearance</option>
+                    </select>
+                  </div>
+                )}
+
+                <div className="panel-section">
+                  <div className="panel-title">Edit Instruction</div>
+                  <textarea
                     className="input"
-                    value={bgColor}
-                    onChange={(e) => setBgColor(e.target.value)}
+                    rows={3}
+                    value={instruction}
+                    onChange={(e) => setInstruction(e.target.value)}
                   />
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                    <div>
+                      <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        Strength ({strength}%)
+                      </label>
+                      <input
+                        type="range"
+                        min={10}
+                        max={100}
+                        value={strength}
+                        onChange={(e) => setStrength(Number(e.target.value))}
+                        style={{ width: '100%' }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        Feather ({feather}px)
+                      </label>
+                      <input
+                        type="range"
+                        min={0}
+                        max={40}
+                        value={feather}
+                        onChange={(e) => setFeather(Number(e.target.value))}
+                        style={{ width: '100%' }}
+                      />
+                    </div>
+                  </div>
+                  <button className="btn btn-primary" onClick={handleGenerate} disabled={loading}>
+                    <RefreshCw size={14} />
+                    {loading ? 'Generating previews...' : 'Generate previews'}
+                  </button>
+                  {aiSummary && (
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{aiSummary}</div>
+                  )}
                 </div>
-              </div>
+              </>
             )}
-
-            <div>
-              <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 6 }}>
-                2. Edit Instruction
-              </div>
-              <textarea
-                className="input"
-                rows={3}
-                value={instruction}
-                onChange={(e) => setInstruction(e.target.value)}
-                placeholder="Describe what to change while keeping other regions intact..."
-              />
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <div>
-                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  Edit strength ({strength}%)
-                </label>
-                <input
-                  type="range"
-                  min={10}
-                  max={100}
-                  value={strength}
-                  onChange={(e) => setStrength(Number(e.target.value))}
-                  style={{ width: '100%' }}
-                />
-              </div>
-              <div>
-                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  Feather edge ({feather}px)
-                </label>
-                <input
-                  type="range"
-                  min={0}
-                  max={40}
-                  value={feather}
-                  onChange={(e) => setFeather(Number(e.target.value))}
-                  style={{ width: '100%' }}
-                />
-              </div>
-            </div>
 
             <div
               style={{
                 padding: '8px 10px',
                 borderRadius: 8,
-                background: 'rgba(16, 185, 129, 0.12)',
-                border: '1px solid rgba(16, 185, 129, 0.3)',
-                fontSize: 11,
-                color: '#6ee7b7',
+                background: 'rgba(141, 233, 184, 0.1)',
+                border: '1px solid rgba(141, 233, 184, 0.28)',
+                fontSize: 11.5,
+                color: 'var(--success)',
                 display: 'flex',
                 alignItems: 'center',
                 gap: 8,
               }}
             >
               <ShieldCheck size={15} />
-              Unselected areas stay protected. Original image remains intact.
+              Original image stays preserved and recoverable anytime.
             </div>
 
-            <button className="btn btn-primary" onClick={handleGenerate} disabled={loading}>
-              <RefreshCw size={14} />
-              {loading ? 'Generating previews...' : 'Generate previews'}
-            </button>
-
-            {aiSummary && (
-              <div
-                style={{
-                  padding: 10,
-                  borderRadius: 8,
-                  background: 'var(--bg-surface)',
-                  border: '1px solid var(--border)',
-                  fontSize: 12,
-                  color: 'var(--text-secondary)',
+            {(layer.originalSrc || (layer.objectEdits?.length ?? 0) > 0) && (
+              <button
+                className="btn btn-secondary"
+                style={{ width: '100%', fontSize: 12 }}
+                onClick={() => {
+                  onRestoreOriginal(layer.id);
+                  onClose();
                 }}
               >
-                {aiSummary}
-              </div>
-            )}
-
-            {(layer.objectEdits?.length ?? 0) > 0 && (
-              <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10 }}>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 6 }}>
-                  Applied edit layers ({layer.objectEdits?.length})
-                </div>
-                <button
-                  className="btn btn-secondary"
-                  style={{ width: '100%', fontSize: 12 }}
-                  onClick={() => {
-                    onRestoreOriginal(layer.id);
-                    onClose();
-                  }}
-                >
-                  <Undo2 size={13} /> Restore original image
-                </button>
-              </div>
+                <Undo2 size={13} /> Restore original image
+              </button>
             )}
           </div>
         </div>
@@ -451,7 +636,7 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
           </button>
           <button className="btn btn-primary" onClick={handleApply}>
             <Layers size={14} />
-            <Check size={14} /> Apply as new layer
+            <Check size={14} /> Apply to canvas
           </button>
         </div>
       </div>

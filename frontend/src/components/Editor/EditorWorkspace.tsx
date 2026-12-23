@@ -41,6 +41,7 @@ import type {
 } from '../../types/studio';
 import { DEFAULT_FILTERS, SAMPLE_SNEAKER_SVG } from '../../data/presets';
 import { runPreflight } from '../../utils/canvasHelpers';
+import { removeImageBackground } from '../../utils/removeBackground';
 import { STATUS_META, validateStatusTransition } from '../../services/lifecycleService';
 import { createImmutableExportSnapshot } from '../../services/exportService';
 import { DEFAULT_SCHOOL_PROMO_EDITOR_STATE } from '../../types/editor';
@@ -744,16 +745,65 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
       handleUpdateLayer(layerId, { y: project.height - l.height - 24 }, true);
   };
 
-  const handleApplyObjectEdit = (layerId: string, edit: ObjectEditRecord) => {
+  const handleApplyObjectEdit = (
+    layerId: string,
+    edit: ObjectEditRecord,
+    cutoutDataUrl?: string
+  ) => {
     const target = activePage.layers.find((l) => l.id === layerId);
     if (!target) return;
     const nextEdits = [...(target.objectEdits || []), edit];
-    handleUpdateLayer(layerId, { objectEdits: nextEdits }, true);
-    showToastMsg(`Applied ${edit.target} edit as a non-destructive layer.`);
+    const patch: Partial<CanvasLayer> = { objectEdits: nextEdits };
+    if (cutoutDataUrl) {
+      patch.originalSrc = target.originalSrc || target.src;
+      patch.src = cutoutDataUrl;
+    }
+    handleUpdateLayer(layerId, patch, true);
+    showToastMsg(
+      cutoutDataUrl
+        ? `Removed background on "${target.name}" — Press Ctrl+Z to undo.`
+        : `Applied ${edit.target} edit as a non-destructive layer.`
+    );
+  };
+
+  const handleQuickRemoveBackground = async (layerId: string) => {
+    const target = activePage.layers.find((l) => l.id === layerId);
+    const source = target?.originalSrc || target?.src;
+    if (!target || !source) return;
+    showToastMsg('Removing background...');
+    try {
+      const res = await removeImageBackground(source, {
+        tolerance: 42,
+        softness: 18,
+        removeInterior: false,
+      });
+      handleUpdateLayer(
+        layerId,
+        {
+          originalSrc: source,
+          src: res.dataUrl,
+        },
+        true
+      );
+      showToastMsg(`Removed ${res.removedPercent}% background — Press Ctrl+Z to undo.`);
+    } catch {
+      showToastMsg('Could not remove background from this image.');
+    }
   };
 
   const handleRestoreOriginalImage = (layerId: string) => {
-    handleUpdateLayer(layerId, { objectEdits: [], filters: { ...DEFAULT_FILTERS } }, true);
+    const target = activePage.layers.find((l) => l.id === layerId);
+    if (!target) return;
+    handleUpdateLayer(
+      layerId,
+      {
+        src: target.originalSrc || target.src,
+        originalSrc: undefined,
+        objectEdits: [],
+        filters: { ...DEFAULT_FILTERS },
+      },
+      true
+    );
     showToastMsg('Restored original image.');
   };
 
@@ -1537,6 +1587,8 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                 setObjectEditorTarget(target);
                 setObjectEditorLayerId(layerId);
               }}
+              onQuickRemoveBackground={handleQuickRemoveBackground}
+              onRestoreOriginalImage={handleRestoreOriginalImage}
             />
           )}
         </div>

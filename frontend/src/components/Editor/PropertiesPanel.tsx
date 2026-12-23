@@ -23,6 +23,8 @@ interface PropertiesPanelProps {
   onUpdateLayer: (id: string, patch: Partial<CanvasLayer>, commit?: boolean) => void;
   onAlignLayer: (id: string, alignment: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => void;
   onOpenObjectImageEditor: (layerId: string, initialTarget?: 'person' | 'product' | 'background' | 'logo') => void;
+  onQuickRemoveBackground?: (layerId: string) => void;
+  onRestoreOriginalImage?: (layerId: string) => void;
 }
 
 const QUICK_COLORS = ['#FFFFFF', '#0F172A', '#9AF2C1', '#BCA6FF', '#F4C56B', '#F38C8C', '#60A5FA'];
@@ -194,6 +196,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   onUpdateLayer,
   onAlignLayer,
   onOpenObjectImageEditor,
+  onQuickRemoveBackground,
+  onRestoreOriginalImage,
 }) => {
   const [fontPickerOpen, setFontPickerOpen] = useState(false);
 
@@ -732,22 +736,40 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             }}
           >
             <div className="panel-title">
-              <span style={{ color: 'var(--accent)' }}>AI Image Studio</span>
+              <span style={{ color: 'var(--accent)' }}>AI Image &amp; Cutout Studio</span>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            {onQuickRemoveBackground && (
               <button
                 className="btn btn-primary btn-sm"
-                onClick={() => onOpenObjectImageEditor(layer.id, 'person')}
+                style={{ width: '100%' }}
+                onClick={() => onQuickRemoveBackground(layer.id)}
               >
-                <Wand2 size={14} /> Edit Face / Object
+                <Sparkles size={14} /> 1-Click Remove Background
               </button>
+            )}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
               <button
                 className="btn btn-ai btn-sm"
                 onClick={() => onOpenObjectImageEditor(layer.id, 'background')}
               >
-                <Sparkles size={14} /> Background
+                <Sparkles size={13} /> Refine Cutout
+              </button>
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => onOpenObjectImageEditor(layer.id, 'person')}
+              >
+                <Wand2 size={13} /> Edit Face
               </button>
             </div>
+            {layer.originalSrc && onRestoreOriginalImage && (
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ width: '100%', color: 'var(--warning)' }}
+                onClick={() => onRestoreOriginalImage(layer.id)}
+              >
+                Restore Original Image
+              </button>
+            )}
             <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', width: '100%' }}>
               <Upload size={13} /> Replace Image File
               <input type="file" accept="image/*" hidden onChange={handleImageReplace} />

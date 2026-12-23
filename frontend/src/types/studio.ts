@@ -98,6 +98,7 @@ export interface CanvasLayer {
   textStrokeColor?: string;
   // Image props
   src?: string;
+  originalSrc?: string;
   fit?: 'cover' | 'contain';
   cornerRadius?: number;
   filters?: ImageFilters;
