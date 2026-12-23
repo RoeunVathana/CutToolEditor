@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Check,
   Eraser,
@@ -70,6 +70,40 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
   const [bgStats, setBgStats] = useState<string>('');
   const [removingBg, setRemovingBg] = useState(false);
   const [bgError, setBgError] = useState('');
+
+  // Auto-preview live cutout whenever target === 'background' or sliders change
+  useEffect(() => {
+    if (target !== 'background' || !sourceImage) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      setRemovingBg(true);
+      setBgError('');
+      void removeImageBackground(sourceImage, {
+        tolerance,
+        softness,
+        removeInterior,
+        keyColorHex: useCustomKey ? customKeyColor : undefined,
+      })
+        .then((res) => {
+          if (cancelled) return;
+          setCutoutUrl(res.dataUrl);
+          setShowMask(false);
+          setBgStats(`Removed ${res.removedPercent}% background • Detected ${res.sampledHex}`);
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          setBgError(err instanceof Error ? err.message : 'Background removal failed.');
+        })
+        .finally(() => {
+          if (!cancelled) setRemovingBg(false);
+        });
+    }, 120);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [target, sourceImage, tolerance, softness, removeInterior, useCustomKey, customKeyColor]);
 
   const handleRemoveBackground = async () => {
     if (!sourceImage) return;
