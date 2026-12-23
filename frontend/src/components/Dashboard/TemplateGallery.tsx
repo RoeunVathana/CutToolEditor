@@ -1,0 +1,296 @@
+import React, { useMemo, useState } from 'react';
+import { ArrowLeft, Eye, Search, Star } from 'lucide-react';
+import type { TemplateItem } from '../../types/studio';
+import { TEMPLATE_GALLERY } from '../../data/presets';
+
+interface TemplateGalleryProps {
+  favoriteTemplateIds: string[];
+  onBack: () => void;
+  onUseTemplate: (template: TemplateItem) => void;
+  onToggleFavorite: (templateId: string) => void;
+}
+
+export const TemplateGallery: React.FC<TemplateGalleryProps> = ({
+  favoriteTemplateIds,
+  onBack,
+  onUseTemplate,
+  onToggleFavorite,
+}) => {
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState<string>('All');
+  const [style, setStyle] = useState<string>('All');
+  const [sortBy, setSortBy] = useState<'popular' | 'name' | 'favorites'>('popular');
+  const [previewTpl, setPreviewTpl] = useState<TemplateItem | null>(null);
+
+  const categories = ['All', 'Product Card', 'Social Post', 'Flyer', 'Ad Banner', 'Video Ad'];
+  const styles = ['All', 'Minimal', 'Editorial', 'Studio', 'Bold'];
+
+  const filtered = useMemo(() => {
+    return TEMPLATE_GALLERY.filter((t) => {
+      if (category !== 'All' && t.category !== category) return false;
+      if (style !== 'All' && t.style !== style) return false;
+      if (sortBy === 'favorites' && !favoriteTemplateIds.includes(t.id)) return false;
+      if (
+        query &&
+        !t.name.toLowerCase().includes(query.toLowerCase()) &&
+        !t.description.toLowerCase().includes(query.toLowerCase())
+      ) {
+        return false;
+      }
+      return true;
+    }).sort((a, b) => {
+      if (sortBy === 'name') return a.name.localeCompare(b.name);
+      return b.popularity - a.popularity;
+    });
+  }, [category, style, sortBy, query, favoriteTemplateIds]);
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+      <header
+        style={{
+          height: 58,
+          borderBottom: '1px solid var(--border)',
+          background: 'var(--bg-panel)',
+          padding: '0 24px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 16,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <button className="btn btn-ghost" onClick={onBack}>
+            <ArrowLeft size={16} /> Back to projects
+          </button>
+          <div style={{ fontWeight: 700, fontSize: 15 }}>Template Gallery</div>
+        </div>
+
+        <div style={{ position: 'relative', width: 320 }}>
+          <Search
+            size={15}
+            style={{
+              position: 'absolute',
+              left: 10,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              color: 'var(--text-muted)',
+            }}
+          />
+          <input
+            className="input"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search templates..."
+            style={{ paddingLeft: 32, background: 'var(--bg-surface)' }}
+          />
+        </div>
+      </header>
+
+      <div
+        style={{
+          padding: '14px 24px',
+          borderBottom: '1px solid var(--border)',
+          background: 'var(--bg-panel)',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: 12,
+        }}
+      >
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {categories.map((cat) => (
+            <button
+              key={cat}
+              className={category === cat ? 'btn btn-primary' : 'btn btn-secondary'}
+              style={{ padding: '5px 10px', fontSize: 12 }}
+              onClick={() => setCategory(cat)}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
+          <select
+            className="input"
+            value={style}
+            onChange={(e) => setStyle(e.target.value)}
+            style={{ width: 130 }}
+            aria-label="Filter by style"
+          >
+            {styles.map((s) => (
+              <option key={s} value={s}>
+                Style: {s}
+              </option>
+            ))}
+          </select>
+          <select
+            className="input"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as 'popular' | 'name' | 'favorites')}
+            style={{ width: 150 }}
+            aria-label="Sort templates"
+          >
+            <option value="popular">Sort: Popular</option>
+            <option value="name">Sort: Name</option>
+            <option value="favorites">Favorites only</option>
+          </select>
+        </div>
+      </div>
+
+      <main style={{ flex: 1, overflowY: 'auto', padding: 24 }}>
+        <div
+          style={{
+            maxWidth: 1240,
+            margin: '0 auto',
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
+            gap: 18,
+          }}
+        >
+          {filtered.map((tpl) => {
+            const isFav = favoriteTemplateIds.includes(tpl.id);
+            const firstImg = tpl.pages[0]?.layers.find((l) => l.type === 'image' && l.src);
+            return (
+              <div
+                key={tpl.id}
+                className="studio-card"
+                style={{
+                  overflow: 'hidden',
+                  display: 'flex',
+                  flexDirection: 'column',
+                }}
+              >
+                <div
+                  style={{
+                    height: 170,
+                    background: tpl.pages[0]?.background || '#f8fafc',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    position: 'relative',
+                    padding: 16,
+                  }}
+                >
+                  {firstImg?.src && (
+                    <img
+                      src={firstImg.src}
+                      alt={tpl.name}
+                      style={{ maxHeight: '100%', maxWidth: '100%', objectFit: 'contain' }}
+                    />
+                  )}
+                  <button
+                    onClick={() => onToggleFavorite(tpl.id)}
+                    style={{
+                      position: 'absolute',
+                      top: 8,
+                      right: 8,
+                      width: 28,
+                      height: 28,
+                      borderRadius: '50%',
+                      background: 'rgba(17, 19, 24, 0.72)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: isFav ? '#fbbf24' : '#e5e7eb',
+                    }}
+                  >
+                    <Star size={14} fill={isFav ? '#fbbf24' : 'none'} />
+                  </button>
+                </div>
+
+                <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8, flex: 1 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ fontWeight: 600 }}>{tpl.name}</span>
+                    <span className="badge">{tpl.style}</span>
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)', flex: 1 }}>
+                    {tpl.description}
+                  </div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    {tpl.category} • {tpl.formatLabel}
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+                    <button
+                      className="btn btn-secondary"
+                      style={{ flex: 1 }}
+                      onClick={() => setPreviewTpl(tpl)}
+                    >
+                      <Eye size={14} /> Preview
+                    </button>
+                    <button
+                      className="btn btn-primary"
+                      style={{ flex: 1 }}
+                      onClick={() => onUseTemplate(tpl)}
+                    >
+                      Use template
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </main>
+
+      {previewTpl && (
+        <div className="modal-backdrop" onClick={() => setPreviewTpl(null)}>
+          <div
+            className="modal-card"
+            style={{ width: 520, maxWidth: '95vw' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ fontWeight: 700 }}>{previewTpl.name}</div>
+              <span className="badge">{previewTpl.formatLabel}</span>
+            </div>
+            <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div
+                style={{
+                  height: 220,
+                  borderRadius: 10,
+                  background: previewTpl.pages[0]?.background || '#f8fafc',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: 16,
+                }}
+              >
+                {previewTpl.pages[0]?.layers.find((l) => l.type === 'image')?.src && (
+                  <img
+                    src={previewTpl.pages[0].layers.find((l) => l.type === 'image')?.src}
+                    alt={previewTpl.name}
+                    style={{ maxHeight: '100%', maxWidth: '100%', objectFit: 'contain' }}
+                  />
+                )}
+              </div>
+              <p style={{ margin: 0, color: 'var(--text-secondary)' }}>{previewTpl.description}</p>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                Editable fields:{' '}
+                {previewTpl.pages[0]?.layers
+                  .filter((l) => l.isTemplateField)
+                  .map((l) => l.name)
+                  .join(', ') || 'All layers'}
+              </div>
+            </div>
+            <div style={{ padding: '12px 18px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button className="btn btn-secondary" onClick={() => setPreviewTpl(null)}>
+                Close
+              </button>
+              <button
+                className="btn btn-primary"
+                onClick={() => {
+                  const chosen = previewTpl;
+                  setPreviewTpl(null);
+                  onUseTemplate(chosen);
+                }}
+              >
+                Use template
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,286 @@
+import { useEffect, useState } from 'react';
+import type { StudioProject, TemplateItem } from './types/studio';
+import {
+  TEMPLATE_GALLERY,
+  createBlankProject,
+  createProjectFromTemplate,
+} from './data/presets';
+import { HomeDashboard } from './components/Dashboard/HomeDashboard';
+import { TemplateGallery } from './components/Dashboard/TemplateGallery';
+import { CreateNewModal } from './components/Modals/CreateNewModal';
+import { OnboardingWizard } from './components/Modals/OnboardingWizard';
+import { EditorWorkspace } from './components/Editor/EditorWorkspace';
+
+const STORAGE_PROJECTS_KEY = 'cuttool_studio_projects_v1';
+const STORAGE_FAVS_KEY = 'cuttool_studio_favs_v1';
+const STORAGE_ONBOARDED_KEY = 'cuttool_onboarded_v1';
+
+function loadInitialProjects(): StudioProject[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_PROJECTS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch {
+    // Ignore corrupt storage
+  }
+  return [
+    createProjectFromTemplate(TEMPLATE_GALLERY[0], 'AeroPulse Product Card'),
+    createProjectFromTemplate(TEMPLATE_GALLERY[2], 'Spring Portrait Lookbook'),
+  ];
+}
+
+export function App() {
+  const [projects, setProjects] = useState<StudioProject[]>(loadInitialProjects);
+  const [favoriteTemplateIds, setFavoriteTemplateIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_FAVS_KEY);
+      return raw ? JSON.parse(raw) : ['tpl-sneaker-card'];
+    } catch {
+      return [];
+    }
+  });
+  const [view, setView] = useState<'dashboard' | 'gallery' | 'editor'>('dashboard');
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [createModalTab, setCreateModalTab] = useState<'template' | 'blank' | 'import' | 'campaign' | null>(null);
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
+    try {
+      return !localStorage.getItem(STORAGE_ONBOARDED_KEY);
+    } catch {
+      return false;
+    }
+  });
+  const [showTourOnOpen, setShowTourOnOpen] = useState(false);
+
+  const completeOnboarding = () => {
+    setShowOnboarding(false);
+    try {
+      localStorage.setItem(STORAGE_ONBOARDED_KEY, '1');
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_PROJECTS_KEY, JSON.stringify(projects));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [projects]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_FAVS_KEY, JSON.stringify(favoriteTemplateIds));
+    } catch {
+      // Ignore
+    }
+  }, [favoriteTemplateIds]);
+
+  const activeProject = projects.find((p) => p.id === activeProjectId) || null;
+
+  const openProject = (proj: StudioProject) => {
+    setProjects((prev) => {
+      const exists = prev.some((p) => p.id === proj.id);
+      return exists ? prev : [proj, ...prev];
+    });
+    setActiveProjectId(proj.id);
+    setView('editor');
+    setCreateModalTab(null);
+  };
+
+  const handleUseTemplate = (template: TemplateItem, customName?: string) => {
+    const newProj = createProjectFromTemplate(template, customName);
+    openProject(newProj);
+  };
+
+  const handleCreateBlank = (opts: Parameters<typeof createBlankProject>[0]) => {
+    const newProj = createBlankProject(opts);
+    openProject(newProj);
+  };
+
+  const handleDuplicateProject = (projectId: string) => {
+    const source = projects.find((p) => p.id === projectId);
+    if (!source) return;
+    const now = new Date().toISOString();
+    const copy: StudioProject = {
+      ...JSON.parse(JSON.stringify(source)),
+      id: `proj-${Date.now()}`,
+      name: `${source.name} (Copy)`,
+      createdAt: now,
+      updatedAt: now,
+    };
+    setProjects((prev) => [copy, ...prev]);
+  };
+
+  const handleDeleteProject = (projectId: string) => {
+    const target = projects.find((p) => p.id === projectId);
+    if (!target) return;
+    if (!window.confirm(`Move "${target.name}" to Trash? You can restore it later.`)) return;
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.id === projectId
+          ? { ...p, status: 'deleted', deletedAt: new Date().toISOString() }
+          : p
+      )
+    );
+    if (activeProjectId === projectId) {
+      setActiveProjectId(null);
+      setView('dashboard');
+    }
+  };
+
+  const handleRestoreProject = (projectId: string) => {
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.id === projectId
+          ? { ...p, status: 'draft', deletedAt: undefined, updatedAt: new Date().toISOString() }
+          : p
+      )
+    );
+  };
+
+  const handlePermanentDeleteProject = (projectId: string) => {
+    const target = projects.find((p) => p.id === projectId);
+    if (!target) return;
+    if (!window.confirm(`Permanently delete "${target.name}"? This action can’t be undone.`)) return;
+    setProjects((prev) => prev.filter((p) => p.id !== projectId));
+  };
+
+  const handleMoveProjectToFolder = (projectId: string, folder: string) => {
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.id === projectId ? { ...p, folder: folder || undefined, updatedAt: new Date().toISOString() } : p
+      )
+    );
+  };
+
+  const handleRenameProject = (projectId: string, newName: string) => {
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.id === projectId ? { ...p, name: newName, updatedAt: new Date().toISOString() } : p
+      )
+    );
+  };
+
+  const handleToggleFav = (templateId: string) => {
+    setFavoriteTemplateIds((prev) =>
+      prev.includes(templateId) ? prev.filter((id) => id !== templateId) : [...prev, templateId]
+    );
+  };
+
+  const handleQuickTask = (task: 'photo' | 'face' | 'background' | 'product' | 'design' | 'video') => {
+    if (task === 'video') {
+      handleUseTemplate(TEMPLATE_GALLERY[4]);
+    } else if (task === 'face' || task === 'background') {
+      handleUseTemplate(TEMPLATE_GALLERY[2]);
+    } else if (task === 'product') {
+      handleUseTemplate(TEMPLATE_GALLERY[0]);
+    } else {
+      setCreateModalTab('template');
+    }
+  };
+
+  if (view === 'editor' && activeProject) {
+    return (
+      <EditorWorkspace
+        project={activeProject}
+        initialShowTour={showTourOnOpen}
+        onTourClosed={() => setShowTourOnOpen(false)}
+        onUpdateProject={(updated) =>
+          setProjects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
+        }
+        onBackToDashboard={() => setView('dashboard')}
+        onSaveAsTemplate={(proj) => {
+          const now = new Date().toISOString();
+          const savedCopy: StudioProject = {
+            ...JSON.parse(JSON.stringify(proj)),
+            id: `tpl-saved-${Date.now()}`,
+            name: `${proj.name} (Template)`,
+            isTemplate: true,
+            updatedAt: now,
+          };
+          setProjects((prev) => [savedCopy, ...prev]);
+        }}
+        onCreateBulkProjects={(newProjects) => setProjects((prev) => [...newProjects, ...prev])}
+      />
+    );
+  }
+
+  return (
+    <>
+      {view === 'gallery' ? (
+        <TemplateGallery
+          favoriteTemplateIds={favoriteTemplateIds}
+          onBack={() => setView('dashboard')}
+          onUseTemplate={(tpl) => handleUseTemplate(tpl)}
+          onToggleFavorite={handleToggleFav}
+        />
+      ) : (
+        <HomeDashboard
+          projects={projects}
+          favoriteTemplateIds={favoriteTemplateIds}
+          onOpenCreateNew={(tab = 'template') => setCreateModalTab(tab)}
+          onOpenGallery={() => setView('gallery')}
+          onOpenProject={(id) => {
+            setActiveProjectId(id);
+            setView('editor');
+          }}
+          onDuplicateProject={handleDuplicateProject}
+          onDeleteProject={handleDeleteProject}
+          onRestoreProject={handleRestoreProject}
+          onPermanentDeleteProject={handlePermanentDeleteProject}
+          onMoveProjectToFolder={handleMoveProjectToFolder}
+          onRenameProject={handleRenameProject}
+          onUseTemplate={(tpl) => handleUseTemplate(tpl)}
+          onToggleFavoriteTemplate={handleToggleFav}
+          onQuickTask={handleQuickTask}
+        />
+      )}
+
+      {createModalTab && (
+        <CreateNewModal
+          initialTab={createModalTab}
+          onClose={() => setCreateModalTab(null)}
+          onCreateBlank={handleCreateBlank}
+          onUseTemplate={handleUseTemplate}
+          onImportJson={(jsonText) => {
+            const parsed = JSON.parse(jsonText) as StudioProject;
+            if (!parsed.pages || !parsed.width) throw new Error('Invalid');
+            openProject({
+              ...parsed,
+              id: `proj-import-${Date.now()}`,
+              updatedAt: new Date().toISOString(),
+            });
+          }}
+        />
+      )}
+
+      {showOnboarding && (
+        <OnboardingWizard
+          onSkip={completeOnboarding}
+          onStartBlank={(name, mode) => {
+            completeOnboarding();
+            setShowTourOnOpen(true);
+            handleCreateBlank({
+              name,
+              width: mode === 'video' ? 540 : 800,
+              height: mode === 'video' ? 960 : 800,
+              unit: 'px',
+              mode,
+              formatLabel: mode === 'video' ? '540 × 960 px' : '800 × 800 px',
+            });
+          }}
+          onUseTemplate={(tpl, customName) => {
+            completeOnboarding();
+            setShowTourOnOpen(true);
+            handleUseTemplate(tpl, customName);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+export default App;

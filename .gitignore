@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+.env.local
+backend/.env
+frontend/.env
+backend/uploads/*
+!.env.example
+!backend/.env.example
+!frontend/.env.example

@@ -1,0 +1,227 @@
+import type { EditorState, ExportSnapshot } from './editor';
+
+export type Unit = 'px' | 'in' | 'mm';
+
+export type ProjectMode = 'design' | 'video';
+
+export type ProjectStatus =
+  | 'draft'
+  | 'editing'
+  | 'in_review'
+  | 'changes_requested'
+  | 'approved'
+  | 'exporting'
+  | 'completed'
+  | 'archived'
+  | 'deleted';
+
+export type ToolId =
+  | 'select'
+  | 'text'
+  | 'image'
+  | 'shape'
+  | 'pen'
+  | 'object-edit'
+  | 'adjust'
+  | 'comment';
+
+export type LayerType = 'text' | 'image' | 'shape';
+
+export type ShapeKind = 'rect' | 'circle' | 'pill' | 'badge';
+
+export type TemplateFieldKey =
+  | 'none'
+  | 'productName'
+  | 'price'
+  | 'description'
+  | 'photo'
+  | 'logo'
+  | 'cta';
+
+export interface ImageFilters {
+  preset: 'none' | 'warm' | 'cool' | 'vivid' | 'studio' | 'bw';
+  intensity: number; // 0-100
+  exposure: number; // -50 to 50
+  contrast: number; // -50 to 50
+  temperature: number; // -50 to 50
+  saturation: number; // -50 to 50
+  sharpness: number; // 0 to 100
+  preserveProductColors: boolean;
+}
+
+export interface ObjectEditRecord {
+  id: string;
+  target: 'person' | 'product' | 'background' | 'logo';
+  subTarget?: 'face' | 'hair' | 'body' | 'background-replace';
+  mode: string;
+  instruction: string;
+  strength: number;
+  appliedFilterCss?: string;
+  backgroundOverride?: string;
+  aiNote?: string;
+  enabled: boolean;
+}
+
+export interface CanvasLayer {
+  id: string;
+  name: string;
+  type: LayerType;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  opacity: number; // 0-1
+  visible: boolean;
+  locked: boolean;
+  groupId?: string;
+  // Template metadata
+  isTemplateField?: boolean;
+  fieldKey?: TemplateFieldKey;
+  requiredField?: boolean;
+  maxChars?: number;
+  // Text props
+  text?: string;
+  fontFamily?: string;
+  fontSize?: number;
+  fontWeight?: number;
+  textAlign?: 'left' | 'center' | 'right';
+  lineHeight?: number;
+  color?: string;
+  textShadow?: boolean;
+  // Image props
+  src?: string;
+  fit?: 'cover' | 'contain';
+  cornerRadius?: number;
+  filters?: ImageFilters;
+  objectEdits?: ObjectEditRecord[];
+  // Shape props
+  shapeKind?: ShapeKind;
+  fill?: string;
+  stroke?: string;
+  strokeWidth?: number;
+  // Pen path (optional SVG path data inside bounding box)
+  pathData?: string;
+}
+
+export interface DesignPage {
+  id: string;
+  name: string;
+  background: string;
+  layers: CanvasLayer[];
+}
+
+export interface VideoClip {
+  id: string;
+  name: string;
+  track: 'video' | 'overlay' | 'text' | 'caption' | 'audio';
+  startSec: number;
+  durationSec: number;
+  color: string;
+  label: string;
+  speed?: number;
+  volume?: number;
+  fadeInSec?: number;
+  fadeOutSec?: number;
+  muted?: boolean;
+  solo?: boolean;
+  thumbnailSrc?: string;
+  mediaUrl?: string;
+}
+
+export interface MediaAsset {
+  id: string;
+  kind: 'image' | 'video' | 'audio';
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  url: string;
+  uploadedAt: string;
+}
+
+export interface BrandKit {
+  name: string;
+  colors: string[];
+  primaryFont: string;
+  secondaryFont: string;
+  logoText: string;
+}
+
+export interface HistoryCheckpoint {
+  id: string;
+  label: string;
+  timestamp: string;
+  pages: DesignPage[];
+}
+
+export interface CommentPin {
+  id: string;
+  x: number;
+  y: number;
+  author: string;
+  text: string;
+  resolved: boolean;
+  createdAt: string;
+}
+
+export interface StudioProject {
+  id: string;
+  name: string;
+  mode: ProjectMode;
+  status?: ProjectStatus;
+  deletedAt?: string;
+  folder?: string;
+  width: number;
+  height: number;
+  unit: Unit;
+  category: string;
+  formatLabel: string;
+  isTemplate?: boolean;
+  templateId?: string;
+  pages: DesignPage[];
+  videoClips: VideoClip[];
+  mediaAssets?: MediaAsset[];
+  editorState?: EditorState;
+  exportHistory?: ExportSnapshot[];
+  brandKit: BrandKit;
+  checkpoints: HistoryCheckpoint[];
+  comments: CommentPin[];
+  updatedAt: string;
+  createdAt: string;
+}
+
+export interface FormatPreset {
+  id: string;
+  name: string;
+  category: string;
+  width: number;
+  height: number;
+  unit: Unit;
+  mode: ProjectMode;
+  description: string;
+}
+
+export interface TemplateItem {
+  id: string;
+  name: string;
+  category: 'Product Card' | 'Catalog' | 'Social Post' | 'Flyer' | 'Ad Banner' | 'Video Ad';
+  style: 'Minimal' | 'Bold' | 'Editorial' | 'Studio';
+  popularity: number;
+  formatLabel: string;
+  width: number;
+  height: number;
+  mode: ProjectMode;
+  accentColor: string;
+  description: string;
+  pages: DesignPage[];
+  videoClips?: VideoClip[];
+}
+
+export interface PreflightIssue {
+  id: string;
+  severity: 'error' | 'warning';
+  message: string;
+  pageId: string;
+  layerId?: string;
+  fixHint: string;
+}

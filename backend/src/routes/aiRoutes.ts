@@ -1,0 +1,19 @@
+import { Router } from 'express';
+import {
+  handleCaptions,
+  handleEditSuggest,
+  handleGenerate,
+} from '../controllers/aiController';
+import {
+  validateCaptionsBody,
+  validateEditSuggestBody,
+  validateGenerateBody,
+} from '../middleware/validateRequest';
+
+const router = Router();
+
+router.post('/generate', validateGenerateBody, handleGenerate);
+router.post('/edit-suggest', validateEditSuggestBody, handleEditSuggest);
+router.post('/captions', validateCaptionsBody, handleCaptions);
+
+export default router;

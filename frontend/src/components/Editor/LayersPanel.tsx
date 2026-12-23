@@ -1,0 +1,279 @@
+import React from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Copy,
+  Eye,
+  EyeOff,
+  Image as ImageIcon,
+  Lock,
+  Plus,
+  Square,
+  Trash2,
+  Type,
+  Unlock,
+} from 'lucide-react';
+import type { CanvasLayer, DesignPage } from '../../types/studio';
+
+interface LayersPanelProps {
+  pages: DesignPage[];
+  activePageId: string;
+  selectedLayerId: string | null;
+  onSelectPage: (pageId: string) => void;
+  onAddPage: () => void;
+  onDeletePage: (pageId: string) => void;
+  onSelectLayer: (layerId: string) => void;
+  onToggleVisible: (layerId: string) => void;
+  onToggleLock: (layerId: string) => void;
+  onDuplicateLayer: (layerId: string) => void;
+  onDeleteLayer: (layerId: string) => void;
+  onMoveLayer: (layerId: string, direction: 'up' | 'down') => void;
+}
+
+export const LayersPanel: React.FC<LayersPanelProps> = ({
+  pages,
+  activePageId,
+  selectedLayerId,
+  onSelectPage,
+  onAddPage,
+  onDeletePage,
+  onSelectLayer,
+  onToggleVisible,
+  onToggleLock,
+  onDuplicateLayer,
+  onDeleteLayer,
+  onMoveLayer,
+}) => {
+  const activePage = pages.find((p) => p.id === activePageId) || pages[0];
+  const reversedLayers = [...(activePage?.layers || [])].reverse();
+
+  const iconBadge = (type: CanvasLayer['type']) => {
+    const bg =
+      type === 'text'
+        ? 'rgba(96, 165, 250, 0.16)'
+        : type === 'image'
+          ? 'rgba(154, 242, 193, 0.16)'
+          : 'rgba(188, 166, 255, 0.16)';
+    const icon =
+      type === 'text' ? (
+        <Type size={13} color="#60A5FA" />
+      ) : type === 'image' ? (
+        <ImageIcon size={13} color="#9AF2C1" />
+      ) : (
+        <Square size={13} color="#BCA6FF" />
+      );
+
+    return (
+      <span
+        style={{
+          width: 24,
+          height: 24,
+          borderRadius: 6,
+          background: bg,
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          flexShrink: 0,
+        }}
+      >
+        {icon}
+      </span>
+    );
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
+      {/* Pages Strip */}
+      <div style={{ padding: '12px 12px 10px', borderBottom: '1px solid var(--border)' }}>
+        <div className="panel-title" style={{ marginBottom: 8 }}>
+          <span>Pages ({pages.length})</span>
+          <button
+            className="btn btn-ghost btn-sm"
+            style={{ padding: '2px 6px', fontSize: 11, color: 'var(--accent)' }}
+            onClick={onAddPage}
+          >
+            <Plus size={12} /> New
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {pages.map((p, idx) => {
+            const isActive = p.id === activePageId;
+            return (
+              <div
+                key={p.id}
+                onClick={() => onSelectPage(p.id)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '5px 9px',
+                  borderRadius: 8,
+                  cursor: 'pointer',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  background: isActive ? 'var(--accent-soft)' : 'var(--bg-surface)',
+                  color: isActive ? 'var(--accent)' : 'var(--text-secondary)',
+                  border: `1px solid ${isActive ? 'rgba(154,242,193,0.4)' : 'var(--border)'}`,
+                }}
+              >
+                <span>
+                  {idx + 1}. {p.name}
+                </span>
+                {pages.length > 1 && (
+                  <button
+                    className="btn btn-ghost"
+                    style={{ padding: 2 }}
+                    title="Delete page"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDeletePage(p.id);
+                    }}
+                  >
+                    <Trash2 size={11} />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Layers Header */}
+      <div style={{ padding: '12px 12px 6px' }}>
+        <div className="panel-title">
+          <span>Layers ({activePage?.layers.length || 0})</span>
+          <span style={{ fontSize: 10, fontWeight: 500, textTransform: 'none' }}>Top → Bottom</span>
+        </div>
+      </div>
+
+      {/* Layer Stack */}
+      <div
+        style={{
+          flex: 1,
+          overflowY: 'auto',
+          padding: '4px 8px 14px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 3,
+        }}
+      >
+        {reversedLayers.length === 0 ? (
+          <div
+            style={{
+              margin: '8px 4px',
+              padding: '20px 14px',
+              borderRadius: 10,
+              border: '1px dashed var(--border-strong)',
+              fontSize: 12,
+              color: 'var(--text-muted)',
+              textAlign: 'center',
+              lineHeight: 1.5,
+            }}
+          >
+            No layers yet. Click <strong>Text</strong>, <strong>Image</strong>, or <strong>Shape</strong> on the left toolbar.
+          </div>
+        ) : (
+          reversedLayers.map((layer) => {
+            const active = layer.id === selectedLayerId;
+            return (
+              <div
+                key={layer.id}
+                onClick={() => onSelectLayer(layer.id)}
+                className={`layer-row${active ? ' selected' : ''}`}
+                style={{ opacity: layer.visible ? 1 : 0.45 }}
+              >
+                {iconBadge(layer.type)}
+
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div
+                    style={{
+                      fontSize: 12.5,
+                      fontWeight: active ? 700 : 500,
+                      color: active ? '#FFFFFF' : 'var(--text-primary)',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    {layer.name}
+                  </div>
+                  {(layer.isTemplateField || (layer.objectEdits && layer.objectEdits.length > 0)) && (
+                    <div style={{ fontSize: 10.5, color: 'var(--accent)', marginTop: 1 }}>
+                      {layer.isTemplateField ? `Field: ${layer.fieldKey || 'editable'}` : ''}
+                      {layer.objectEdits && layer.objectEdits.length > 0
+                        ? ` • ${layer.objectEdits.length} AI edit`
+                        : ''}
+                    </div>
+                  )}
+                </div>
+
+                <div
+                  className="layer-hover-actions"
+                  style={{ display: 'flex', alignItems: 'center', gap: 1 }}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <button
+                    className="btn btn-ghost"
+                    style={{ padding: 4 }}
+                    title="Bring forward"
+                    onClick={() => onMoveLayer(layer.id, 'up')}
+                  >
+                    <ArrowUp size={12} />
+                  </button>
+                  <button
+                    className="btn btn-ghost"
+                    style={{ padding: 4 }}
+                    title="Send backward"
+                    onClick={() => onMoveLayer(layer.id, 'down')}
+                  >
+                    <ArrowDown size={12} />
+                  </button>
+                  <button
+                    className="btn btn-ghost"
+                    style={{ padding: 4 }}
+                    title="Duplicate"
+                    onClick={() => onDuplicateLayer(layer.id)}
+                  >
+                    <Copy size={12} />
+                  </button>
+                  <button
+                    className="btn btn-ghost"
+                    style={{ padding: 4, color: 'var(--danger)' }}
+                    title="Delete"
+                    onClick={() => onDeleteLayer(layer.id)}
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+
+                {/* Always-visible quick eye & lock indicators */}
+                <div
+                  style={{ display: 'flex', alignItems: 'center', gap: 1 }}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <button
+                    className="btn btn-ghost"
+                    style={{ padding: 4 }}
+                    title={layer.visible ? 'Hide layer' : 'Show layer'}
+                    onClick={() => onToggleVisible(layer.id)}
+                  >
+                    {layer.visible ? <Eye size={13} /> : <EyeOff size={13} color="var(--text-muted)" />}
+                  </button>
+                  <button
+                    className="btn btn-ghost"
+                    style={{ padding: 4 }}
+                    title={layer.locked ? 'Unlock layer' : 'Lock layer'}
+                    onClick={() => onToggleLock(layer.id)}
+                  >
+                    {layer.locked ? <Lock size={13} color="var(--warning)" /> : <Unlock size={13} />}
+                  </button>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+};

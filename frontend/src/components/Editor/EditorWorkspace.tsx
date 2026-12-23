@@ -1,0 +1,1782 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  BookmarkPlus,
+  CheckCircle2,
+  ChevronDown,
+  Command,
+  Download,
+  Eye,
+  Film,
+  Grid,
+  History,
+  Image as ImageIcon,
+  Keyboard,
+  Layers,
+  Maximize2,
+  MessageSquare,
+  MousePointer2,
+  Palette,
+  PenTool,
+  Redo2,
+  Share2,
+  Sliders,
+  Sparkles,
+  Square,
+  Table,
+  Type,
+  Undo2,
+  Wand2,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import type {
+  CanvasLayer,
+  DesignPage,
+  ObjectEditRecord,
+  ProjectMode,
+  StudioProject,
+  ToolId,
+} from '../../types/studio';
+import { DEFAULT_FILTERS, SAMPLE_SNEAKER_SVG } from '../../data/presets';
+import { runPreflight } from '../../utils/canvasHelpers';
+import { STATUS_META, validateStatusTransition } from '../../services/lifecycleService';
+import { createImmutableExportSnapshot } from '../../services/exportService';
+import { DEFAULT_SCHOOL_PROMO_EDITOR_STATE } from '../../types/editor';
+import type { ProjectStatus } from '../../types/studio';
+import { StudioCanvas } from '../Canvas/StudioCanvas';
+import { LayersPanel } from './LayersPanel';
+import { MediaLibraryPanel } from './MediaLibraryPanel';
+import { PropertiesPanel } from './PropertiesPanel';
+import { ObjectImageEditorModal } from './ObjectImageEditorModal';
+import { VideoTimeline } from '../Timeline/VideoTimeline';
+import { ExportShareModal } from '../Modals/ExportShareModal';
+import { CommandPalette, type CommandItem } from '../Modals/CommandPalette';
+import { AIToolsModal } from '../Modals/AIToolsModal';
+import { GuidedTourOverlay } from './GuidedTourOverlay';
+
+interface EditorWorkspaceProps {
+  project: StudioProject;
+  initialShowTour?: boolean;
+  onTourClosed?: () => void;
+  onUpdateProject: (updated: StudioProject) => void;
+  onBackToDashboard: () => void;
+  onSaveAsTemplate: (project: StudioProject) => void;
+  onCreateBulkProjects: (newProjects: StudioProject[]) => void;
+}
+
+export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
+  project,
+  initialShowTour = false,
+  onTourClosed,
+  onUpdateProject,
+  onBackToDashboard,
+  onSaveAsTemplate,
+  onCreateBulkProjects,
+}) => {
+  const [activePageId, setActivePageId] = useState(project.pages[0]?.id || 'page-1');
+  const [selectedLayerId, setSelectedLayerId] = useState<string | null>(
+    project.pages[0]?.layers[0]?.id || null
+  );
+  const [selectedLayerIds, setSelectedLayerIds] = useState<string[]>([]);
+  const [leftPanelTab, setLeftPanelTab] = useState<'layers' | 'media'>('layers');
+  const [activeTool, setActiveTool] = useState<ToolId>('select');
+  const [zoom, setZoom] = useState(0.68);
+  const [showGrid, setShowGrid] = useState(false);
+  const [previewMode, setPreviewMode] = useState(false);
+  const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved');
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Undo / Redo stacks for pages
+  const [historyPast, setHistoryPast] = useState<DesignPage[][]>([]);
+  const [historyFuture, setHistoryFuture] = useState<DesignPage[][]>([]);
+
+  // Modals
+  const [objectEditorLayerId, setObjectEditorLayerId] = useState<string | null>(null);
+  const [objectEditorTarget, setObjectEditorTarget] = useState<'person' | 'product' | 'background' | 'logo'>('person');
+  const [exportShareMode, setExportShareMode] = useState<'export' | 'share' | null>(null);
+  const [showPreflight, setShowPreflight] = useState(false);
+  const [showBrandKit, setShowBrandKit] = useState(false);
+  const [showCsvModal, setShowCsvModal] = useState(false);
+  const [showHistoryModal, setShowHistoryModal] = useState(false);
+  const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const [showAITools, setShowAITools] = useState(false);
+  const [showTour, setShowTour] = useState(initialShowTour);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [showExitGuard, setShowExitGuard] = useState(false);
+  const [clipboardLayer, setClipboardLayer] = useState<CanvasLayer | null>(null);
+  const [showShortcutsModal, setShowShortcutsModal] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+
+  const crashDraftKey = `cuttool_crash_draft_${project.id}`;
+  const [foundCrashDraft, setFoundCrashDraft] = useState<DesignPage[] | null>(() => {
+    try {
+      const raw = localStorage.getItem(crashDraftKey);
+      return raw ? (JSON.parse(raw) as DesignPage[]) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const clearCrashDraft = () => {
+    try {
+      localStorage.removeItem(crashDraftKey);
+    } catch {
+      // ignore
+    }
+    setFoundCrashDraft(null);
+  };
+
+  const handleManualSave = () => {
+    setSaveState('saving');
+    clearCrashDraft();
+    setHasUnsavedChanges(false);
+    setTimeout(() => {
+      setSaveState('saved');
+      showToastMsg('All changes saved.');
+    }, 250);
+  };
+
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!hasUnsavedChanges) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [hasUnsavedChanges]);
+  const [csvInput, setCsvInput] = useState(
+    'productName,price,description\nCloudStride Pro,$159.00,Breathable studio trainer with carbon plate.\nSolaris Trail,$139.00,All-weather grip outsole for daily miles.'
+  );
+
+  const activePage = project.pages.find((p) => p.id === activePageId) || project.pages[0];
+  const selectedLayer = activePage?.layers.find((l) => l.id === selectedLayerId) || null;
+  const preflightIssues = useMemo(() => runPreflight(project), [project]);
+
+  const showToastMsg = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 2800);
+  };
+
+  const commitPages = (nextPages: DesignPage[], recordUndo = true) => {
+    if (recordUndo) {
+      setHistoryPast((prev) => [...prev.slice(-24), JSON.parse(JSON.stringify(project.pages))]);
+      setHistoryFuture([]);
+    }
+    setSaveState('saving');
+    setHasUnsavedChanges(true);
+    try {
+      localStorage.setItem(crashDraftKey, JSON.stringify(nextPages));
+    } catch {
+      // ignore quota errors
+    }
+    onUpdateProject({
+      ...project,
+      pages: nextPages,
+      updatedAt: new Date().toISOString(),
+    });
+    setTimeout(() => setSaveState('saved'), 350);
+  };
+
+  const handleUndo = () => {
+    if (historyPast.length === 0) return;
+    const prevPages = historyPast[historyPast.length - 1];
+    setHistoryFuture((f) => [JSON.parse(JSON.stringify(project.pages)), ...f]);
+    setHistoryPast((p) => p.slice(0, -1));
+    onUpdateProject({ ...project, pages: prevPages, updatedAt: new Date().toISOString() });
+  };
+
+  const handleRedo = () => {
+    if (historyFuture.length === 0) return;
+    const nextPages = historyFuture[0];
+    setHistoryPast((p) => [...p, JSON.parse(JSON.stringify(project.pages))]);
+    setHistoryFuture((f) => f.slice(1));
+    onUpdateProject({ ...project, pages: nextPages, updatedAt: new Date().toISOString() });
+  };
+
+  const handleDeleteLayer = (layerId: string) => {
+    const target = activePage.layers.find((l) => l.id === layerId);
+    if (!target) return;
+    if (!window.confirm(`Delete "${target.name}"? This action can’t be undone.`)) return;
+    const nextPages = project.pages.map((p) =>
+      p.id === activePage.id ? { ...p, layers: p.layers.filter((l) => l.id !== layerId) } : p
+    );
+    commitPages(nextPages, true);
+    if (selectedLayerId === layerId) setSelectedLayerId(null);
+  };
+
+  const handleUpdateLayer = (id: string, patch: Partial<CanvasLayer>, commitHistory = true) => {
+    const nextPages = project.pages.map((p) =>
+      p.id === activePage.id
+        ? { ...p, layers: p.layers.map((l) => (l.id === id ? { ...l, ...patch } : l)) }
+        : p
+    );
+    commitPages(nextPages, commitHistory);
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowCommandPalette((v) => !v);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        handleManualSave();
+        return;
+      }
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const mod = e.ctrlKey || e.metaKey;
+      const lower = e.key.toLowerCase();
+
+      if (e.key === 'Escape') {
+        setShowCommandPalette(false);
+        setShowShortcutsModal(false);
+        setSelectedLayerId(null);
+        setActiveTool('select');
+      } else if (mod && lower === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+      } else if (mod && lower === 'y') {
+        e.preventDefault();
+        handleRedo();
+      } else if (mod && lower === 'c' && selectedLayer) {
+        e.preventDefault();
+        setClipboardLayer(structuredClone(selectedLayer));
+        showToastMsg(`Copied "${selectedLayer.name}".`);
+      } else if (mod && lower === 'x' && selectedLayer) {
+        e.preventDefault();
+        setClipboardLayer(structuredClone(selectedLayer));
+        const nextPages = project.pages.map((p) =>
+          p.id === activePage.id
+            ? { ...p, layers: p.layers.filter((l) => l.id !== selectedLayer.id) }
+            : p
+        );
+        commitPages(nextPages, true);
+        setSelectedLayerId(null);
+        showToastMsg(`Cut "${selectedLayer.name}".`);
+      } else if (mod && lower === 'v' && clipboardLayer) {
+        e.preventDefault();
+        const pasted: CanvasLayer = {
+          ...structuredClone(clipboardLayer),
+          id: `l-paste-${Date.now()}`,
+          name: `${clipboardLayer.name} Copy`,
+          x: clipboardLayer.x + 24,
+          y: clipboardLayer.y + 24,
+          locked: false,
+        };
+        const nextPages = project.pages.map((p) =>
+          p.id === activePage.id ? { ...p, layers: [...p.layers, pasted] } : p
+        );
+        commitPages(nextPages, true);
+        setSelectedLayerId(pasted.id);
+        showToastMsg(`Pasted "${pasted.name}".`);
+      } else if (mod && lower === 'd' && selectedLayer) {
+        e.preventDefault();
+        const dup: CanvasLayer = {
+          ...structuredClone(selectedLayer),
+          id: `l-dup-${Date.now()}`,
+          name: `${selectedLayer.name} Copy`,
+          x: selectedLayer.x + 24,
+          y: selectedLayer.y + 24,
+          locked: false,
+        };
+        const nextPages = project.pages.map((p) =>
+          p.id === activePage.id ? { ...p, layers: [...p.layers, dup] } : p
+        );
+        commitPages(nextPages, true);
+        setSelectedLayerId(dup.id);
+        showToastMsg(`Duplicated "${selectedLayer.name}".`);
+      } else if (
+        selectedLayer &&
+        !selectedLayer.locked &&
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)
+      ) {
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 1;
+        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+        handleUpdateLayer(
+          selectedLayer.id,
+          { x: selectedLayer.x + dx, y: selectedLayer.y + dy },
+          true
+        );
+      } else if (lower === 'v') setActiveTool('select');
+      else if (lower === 't') setActiveTool('text');
+      else if (lower === 'r') setActiveTool('shape');
+      else if (lower === 'i') setActiveTool('image');
+      else if (e.key === 'Delete' && selectedLayerId) {
+        handleDeleteLayer(selectedLayerId);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  const addLayerToPage = (layer: CanvasLayer) => {
+    const nextPages = project.pages.map((p) =>
+      p.id === activePage.id ? { ...p, layers: [...p.layers, layer] } : p
+    );
+    commitPages(nextPages, true);
+    setSelectedLayerId(layer.id);
+    setActiveTool('select');
+  };
+
+  const createElementAt = (kind: 'text' | 'image' | 'shape' | 'pen', x: number, y: number) => {
+    const offset = (activePage.layers.length % 5) * 18;
+    const cx = Math.max(24, Math.min(project.width - 200, Math.round(x + offset)));
+    const cy = Math.max(24, Math.min(project.height - 100, Math.round(y + offset)));
+
+    if (kind === 'text') {
+      addLayerToPage({
+        id: `l-${Date.now()}`,
+        name: 'Text Layer',
+        type: 'text',
+        x: cx,
+        y: cy,
+        width: 300,
+        height: 58,
+        rotation: 0,
+        opacity: 1,
+        visible: true,
+        locked: false,
+        text: 'Double-click to edit text',
+        fontFamily: 'Plus Jakarta Sans, Inter, sans-serif',
+        fontSize: 30,
+        fontWeight: 700,
+        textAlign: 'left',
+        lineHeight: 1.25,
+        color: activePage.background === '#0f172a' || activePage.background === '#111827' ? '#ffffff' : '#0f172a',
+      });
+      showToastMsg('Added Text layer — drag to move or double-click to edit.');
+    } else if (kind === 'shape' || kind === 'pen') {
+      addLayerToPage({
+        id: `l-${Date.now()}`,
+        name: kind === 'pen' ? 'Vector Badge' : 'Rectangle',
+        type: 'shape',
+        shapeKind: kind === 'pen' ? 'pill' : 'rect',
+        x: cx,
+        y: cy,
+        width: 190,
+        height: kind === 'pen' ? 60 : 130,
+        rotation: 0,
+        opacity: 1,
+        visible: true,
+        locked: false,
+        fill: kind === 'pen' ? '#BCA6FF' : '#9AF2C1',
+        stroke: 'transparent',
+        strokeWidth: 0,
+        cornerRadius: kind === 'pen' ? 30 : 16,
+      });
+      showToastMsg(`Added ${kind === 'pen' ? 'Vector Badge' : 'Shape'} — drag to position or resize.`);
+    } else if (kind === 'image') {
+      addLayerToPage({
+        id: `l-${Date.now()}`,
+        name: 'Product Image',
+        type: 'image',
+        x: cx,
+        y: cy,
+        width: 280,
+        height: 220,
+        rotation: 0,
+        opacity: 1,
+        visible: true,
+        locked: false,
+        src: SAMPLE_SNEAKER_SVG,
+        fit: 'contain',
+        cornerRadius: 14,
+        filters: { ...DEFAULT_FILTERS },
+      });
+      showToastMsg('Added Image layer — replace it in Properties or Media Library.');
+    }
+  };
+
+  const handleCanvasToolClick = (x: number, y: number) => {
+    if (activeTool === 'text' || activeTool === 'shape' || activeTool === 'pen' || activeTool === 'image') {
+      createElementAt(activeTool, x - 110, y - 40);
+    } else if (activeTool === 'comment') {
+      const note = window.prompt('Add a review comment at this spot:');
+      if (note && note.trim()) {
+        onUpdateProject({
+          ...project,
+          comments: [
+            ...project.comments,
+            {
+              id: `c-${Date.now()}`,
+              x,
+              y,
+              author: 'You',
+              text: note.trim(),
+              resolved: false,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+        });
+        showToastMsg('Comment pinned on canvas.');
+      }
+      setActiveTool('select');
+    }
+  };
+
+  const handleDuplicateLayer = (layerId: string) => {
+    const target = activePage.layers.find((l) => l.id === layerId);
+    if (!target) return;
+    const copy: CanvasLayer = {
+      ...JSON.parse(JSON.stringify(target)),
+      id: `l-${Date.now()}`,
+      name: `${target.name} Copy`,
+      x: target.x + 24,
+      y: target.y + 24,
+      locked: false,
+    };
+    addLayerToPage(copy);
+  };
+
+  const handleMoveLayer = (layerId: string, dir: 'up' | 'down') => {
+    const layers = [...activePage.layers];
+    const idx = layers.findIndex((l) => l.id === layerId);
+    if (idx === -1) return;
+    const swapIdx = dir === 'up' ? idx + 1 : idx - 1;
+    if (swapIdx < 0 || swapIdx >= layers.length) return;
+    [layers[idx], layers[swapIdx]] = [layers[swapIdx], layers[idx]];
+    const nextPages = project.pages.map((p) => (p.id === activePage.id ? { ...p, layers } : p));
+    commitPages(nextPages, true);
+  };
+
+  const handleAlignLayer = (
+    layerId: string,
+    alignment: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom'
+  ) => {
+    const l = activePage.layers.find((item) => item.id === layerId);
+    if (!l) return;
+    if (alignment === 'left') handleUpdateLayer(layerId, { x: 24 }, true);
+    if (alignment === 'center')
+      handleUpdateLayer(layerId, { x: Math.round((project.width - l.width) / 2) }, true);
+    if (alignment === 'right')
+      handleUpdateLayer(layerId, { x: project.width - l.width - 24 }, true);
+  };
+
+  const handleApplyObjectEdit = (layerId: string, edit: ObjectEditRecord) => {
+    const target = activePage.layers.find((l) => l.id === layerId);
+    if (!target) return;
+    const nextEdits = [...(target.objectEdits || []), edit];
+    handleUpdateLayer(layerId, { objectEdits: nextEdits }, true);
+    showToastMsg(`Applied ${edit.target} edit as a non-destructive layer.`);
+  };
+
+  const handleRestoreOriginalImage = (layerId: string) => {
+    handleUpdateLayer(layerId, { objectEdits: [], filters: { ...DEFAULT_FILTERS } }, true);
+    showToastMsg('Restored original image.');
+  };
+
+  const handleApplyBrandKit = () => {
+    const nextPages = project.pages.map((p) => ({
+      ...p,
+      layers: p.layers.map((l) => {
+        if (l.type === 'text' && l.fieldKey === 'productName') {
+          return { ...l, fontFamily: project.brandKit.primaryFont, color: project.brandKit.colors[0] };
+        }
+        if (l.type === 'shape' && l.shapeKind === 'pill') {
+          return { ...l, fill: project.brandKit.colors[1] };
+        }
+        return l;
+      }),
+    }));
+    commitPages(nextPages, true);
+    setShowBrandKit(false);
+    showToastMsg('Brand kit colors & fonts applied.');
+  };
+
+  const handleGenerateCsvDesigns = () => {
+    const lines = csvInput
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length < 2) return;
+    const headers = lines[0].split(',').map((h) => h.trim());
+    const generated: StudioProject[] = lines.slice(1).map((row, idx) => {
+      const cols = row.split(',').map((c) => c.trim());
+      const map: Record<string, string> = {};
+      headers.forEach((h, i) => {
+        map[h] = cols[i] || '';
+      });
+      const clonedPages: DesignPage[] = JSON.parse(JSON.stringify(project.pages));
+      clonedPages.forEach((p) => {
+        p.layers.forEach((l) => {
+          if (l.type === 'text' && l.fieldKey && map[l.fieldKey]) {
+            l.text = map[l.fieldKey];
+          }
+        });
+      });
+      const now = new Date().toISOString();
+      return {
+        ...project,
+        id: `proj-csv-${Date.now()}-${idx}`,
+        name: map.productName || `${project.name} #${idx + 1}`,
+        pages: clonedPages,
+        createdAt: now,
+        updatedAt: now,
+      };
+    });
+    onCreateBulkProjects(generated);
+    setShowCsvModal(false);
+    showToastMsg(`Generated ${generated.length} product designs in Recent Projects.`);
+  };
+
+  const objectEditorLayer = activePage?.layers.find((l) => l.id === objectEditorLayerId) || null;
+
+  const tools: { id: ToolId; label: string; short: string; shortcut: string; icon: React.ReactNode }[] = [
+    { id: 'select', label: 'Select / Move', short: 'Select', shortcut: 'V', icon: <MousePointer2 size={18} /> },
+    { id: 'text', label: 'Add Text', short: 'Text', shortcut: 'T', icon: <Type size={18} /> },
+    { id: 'image', label: 'Add Image', short: 'Image', shortcut: 'I', icon: <ImageIcon size={18} /> },
+    { id: 'shape', label: 'Add Shape', short: 'Shape', shortcut: 'R', icon: <Square size={18} /> },
+    { id: 'pen', label: 'Pen / Vector', short: 'Pen', shortcut: 'P', icon: <PenTool size={18} /> },
+    { id: 'object-edit', label: 'AI Face & Object Edit', short: 'AI Edit', shortcut: 'E', icon: <Wand2 size={18} /> },
+    { id: 'adjust', label: 'Color & Filters', short: 'Filters', shortcut: 'A', icon: <Sliders size={18} /> },
+    { id: 'comment', label: 'Pin Comment', short: 'Note', shortcut: 'C', icon: <MessageSquare size={18} /> },
+  ];
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+      {/* Top Bar — Clean, Breathable Studio Header */}
+      <header
+        style={{
+          height: 58,
+          borderBottom: '1px solid var(--border)',
+          background: 'rgba(16, 21, 30, 0.94)',
+          backdropFilter: 'blur(12px)',
+          padding: '0 16px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          flexShrink: 0,
+          position: 'relative',
+          zIndex: 30,
+        }}
+      >
+        {/* Left: Back + Editable Title + Status Pill */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+          <button
+            className="btn btn-ghost btn-sm"
+            onClick={() => {
+              if (hasUnsavedChanges) setShowExitGuard(true);
+              else onBackToDashboard();
+            }}
+            title="Back to projects"
+          >
+            <ArrowLeft size={15} /> Projects
+          </button>
+          <div style={{ width: 1, height: 22, background: 'var(--border)' }} />
+          <input
+            className="input"
+            value={project.name}
+            onChange={(e) => onUpdateProject({ ...project, name: e.target.value })}
+            aria-label="Document name"
+            style={{
+              width: 190,
+              fontWeight: 700,
+              fontSize: 13.5,
+              background: 'transparent',
+              borderColor: 'transparent',
+              padding: '5px 8px',
+            }}
+          />
+          <span
+            className="badge"
+            style={{
+              color: saveState === 'saving' ? 'var(--warning)' : 'var(--success)',
+              background:
+                saveState === 'saving'
+                  ? 'rgba(244, 197, 107, 0.12)'
+                  : 'rgba(141, 233, 184, 0.1)',
+            }}
+          >
+            <span
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: '50%',
+                background: saveState === 'saving' ? 'var(--warning)' : 'var(--success)',
+              }}
+            />
+            {saveState === 'saving' ? 'Saving…' : 'Saved'}
+          </span>
+        </div>
+
+        {/* Center: Undo/Redo + Mode Switcher */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+            <button
+              className="icon-btn"
+              disabled={historyPast.length === 0}
+              onClick={handleUndo}
+              title="Undo (Ctrl+Z)"
+              aria-label="Undo"
+            >
+              <Undo2 size={16} />
+            </button>
+            <button
+              className="icon-btn"
+              disabled={historyFuture.length === 0}
+              onClick={handleRedo}
+              title="Redo (Ctrl+Shift+Z)"
+              aria-label="Redo"
+            >
+              <Redo2 size={16} />
+            </button>
+          </div>
+
+          <div className="pill-tabs">
+            <button
+              className={`pill-tab${project.mode === 'design' ? ' active' : ''}`}
+              onClick={() => onUpdateProject({ ...project, mode: 'design' as ProjectMode })}
+            >
+              <Layers size={14} /> Design
+            </button>
+            <button
+              className={`pill-tab${project.mode === 'video' ? ' active' : ''}`}
+              onClick={() => onUpdateProject({ ...project, mode: 'video' as ProjectMode })}
+            >
+              <Film size={14} /> Video &amp; Audio
+            </button>
+          </div>
+        </div>
+
+        {/* Right: 4 Focused Primary Actions + Clean More Menu */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, position: 'relative' }}>
+          <button className="btn btn-ai btn-sm" onClick={() => setShowAITools(true)}>
+            <Sparkles size={14} color="var(--accent)" /> AI Tools
+          </button>
+
+          <button
+            className={previewMode ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+            onClick={() => setPreviewMode((v) => !v)}
+          >
+            <Eye size={14} /> {previewMode ? 'Exit Preview' : 'Preview'}
+          </button>
+
+          <button
+            className="btn btn-secondary btn-sm"
+            onClick={() => setShowMoreMenu((v) => !v)}
+            aria-expanded={showMoreMenu}
+          >
+            More <ChevronDown size={13} />
+          </button>
+
+          <button className="btn btn-primary btn-sm" onClick={() => setExportShareMode('export')}>
+            <Download size={14} /> Export
+          </button>
+
+          {showMoreMenu && (
+            <div
+              className="dropdown-menu"
+              style={{
+                position: 'absolute',
+                top: 42,
+                right: 82,
+                width: 236,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 3,
+              }}
+            >
+              <div style={{ padding: '6px 8px 4px', fontSize: 10.5, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                Project Status
+              </div>
+              <div style={{ padding: '0 6px 6px' }}>
+                <select
+                  className="input"
+                  aria-label="Project lifecycle status"
+                  value={project.status || 'draft'}
+                  onChange={(e) => {
+                    const nextStatus = e.target.value as ProjectStatus;
+                    const check = validateStatusTransition(project, nextStatus, preflightIssues);
+                    if (!check.ok) {
+                      showToastMsg(check.reason || 'Invalid status transition.');
+                      return;
+                    }
+                    onUpdateProject({ ...project, status: nextStatus, updatedAt: new Date().toISOString() });
+                    showToastMsg(`Status set to ${STATUS_META[nextStatus].label}.`);
+                  }}
+                  style={{ fontSize: 12, padding: '5px 8px', color: STATUS_META[project.status || 'draft'].color }}
+                >
+                  {(['draft', 'editing', 'in_review', 'changes_requested', 'approved', 'completed', 'archived'] as ProjectStatus[]).map(
+                    (st) => (
+                      <option key={st} value={st}>
+                        {STATUS_META[st].label}
+                      </option>
+                    )
+                  )}
+                </select>
+              </div>
+              <div style={{ height: 1, background: 'var(--border)', margin: '2px 0' }} />
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => {
+                  setShowMoreMenu(false);
+                  setShowPreflight(true);
+                }}
+              >
+                {preflightIssues.length > 0 ? (
+                  <AlertTriangle size={14} color="var(--warning)" />
+                ) : (
+                  <CheckCircle2 size={14} color="var(--success)" />
+                )}
+                Check Design ({preflightIssues.length})
+              </button>
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => {
+                  setShowMoreMenu(false);
+                  setShowBrandKit(true);
+                }}
+              >
+                <Palette size={14} /> Brand Kit
+              </button>
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => {
+                  setShowMoreMenu(false);
+                  setShowCsvModal(true);
+                }}
+              >
+                <Table size={14} /> Import Product CSV
+              </button>
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => {
+                  setShowMoreMenu(false);
+                  setShowHistoryModal(true);
+                }}
+              >
+                <History size={14} /> Version History
+              </button>
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => {
+                  setShowMoreMenu(false);
+                  onSaveAsTemplate(project);
+                  showToastMsg('Your template is ready to reuse.');
+                }}
+              >
+                <BookmarkPlus size={14} /> Save as Template
+              </button>
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => {
+                  setShowMoreMenu(false);
+                  setExportShareMode('share');
+                }}
+              >
+                <Share2 size={14} /> Share Link
+              </button>
+              <div style={{ height: 1, background: 'var(--border)', margin: '2px 0' }} />
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => {
+                  setShowMoreMenu(false);
+                  setShowCommandPalette(true);
+                }}
+              >
+                <Command size={14} /> Command Palette (Ctrl+K)
+              </button>
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => {
+                  setShowMoreMenu(false);
+                  setShowShortcutsModal(true);
+                }}
+              >
+                <Keyboard size={14} /> Keyboard Shortcuts
+              </button>
+            </div>
+          )}
+        </div>
+      </header>
+
+      {/* Process 16: Local Crash Draft Recovery Banner */}
+      {foundCrashDraft && (
+        <div
+          style={{
+            padding: '8px 16px',
+            background: 'rgba(244, 197, 107, 0.14)',
+            borderBottom: '1px solid rgba(244, 197, 107, 0.4)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            fontSize: 12,
+          }}
+        >
+          <span style={{ color: 'var(--warning)', fontWeight: 600 }}>
+            An unsaved local draft was found for this project.
+          </span>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              className="btn btn-primary"
+              style={{ padding: '4px 10px', fontSize: 11 }}
+              onClick={() => {
+                commitPages(foundCrashDraft, true);
+                clearCrashDraft();
+                showToastMsg('Restored local draft.');
+              }}
+            >
+              Restore draft
+            </button>
+            <button
+              className="btn btn-secondary"
+              style={{ padding: '4px 10px', fontSize: 11 }}
+              onClick={clearCrashDraft}
+            >
+              Discard draft
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Main Workspace */}
+      {project.mode === 'video' ? (
+        <VideoTimeline
+          clips={project.videoClips}
+          projectTitle={project.name}
+          initialEditorState={project.editorState}
+          exportHistory={project.exportHistory || []}
+          onChangeClips={(nextClips) =>
+            onUpdateProject({ ...project, videoClips: nextClips, updatedAt: new Date().toISOString() })
+          }
+          onChangeEditorState={(nextState) =>
+            onUpdateProject({ ...project, editorState: nextState, updatedAt: new Date().toISOString() })
+          }
+          onAddExportSnapshot={(snapshot) => {
+            const nextExports = [snapshot, ...(project.exportHistory || [])];
+            onUpdateProject({
+              ...project,
+              exportHistory: nextExports,
+              updatedAt: new Date().toISOString(),
+            });
+            showToastMsg(`Exported immutable Export v${snapshot.version}.`);
+          }}
+        />
+      ) : (
+        <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
+          {/* Left Labeled Tool Rail */}
+          {!previewMode && (
+            <nav
+              aria-label="Editor tools"
+              style={{
+                width: 70,
+                borderRight: '1px solid var(--border)',
+                background: 'var(--bg-panel)',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                padding: '10px 6px',
+                gap: 6,
+                flexShrink: 0,
+                overflowY: 'auto',
+              }}
+            >
+              {tools.map((t) => {
+                const active = activeTool === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    className={`rail-btn${active ? ' active' : ''}`}
+                    title={`${t.label} (${t.shortcut})`}
+                    onClick={() => {
+                      if (t.id === 'object-edit') {
+                        const imgLayer =
+                          selectedLayer?.type === 'image'
+                            ? selectedLayer
+                            : activePage.layers.find((l) => l.type === 'image');
+                        if (imgLayer) {
+                          setSelectedLayerId(imgLayer.id);
+                          setObjectEditorTarget('person');
+                          setObjectEditorLayerId(imgLayer.id);
+                        } else {
+                          showToastMsg('Add an image layer first to use AI Face / Object Edit.');
+                        }
+                        return;
+                      }
+                      if (t.id === 'adjust') {
+                        const imgLayer =
+                          selectedLayer?.type === 'image'
+                            ? selectedLayer
+                            : activePage.layers.find((l) => l.type === 'image');
+                        if (imgLayer) {
+                          setSelectedLayerId(imgLayer.id);
+                          setActiveTool('select');
+                          showToastMsg(`Selected "${imgLayer.name}" — adjust Color Filters in the right panel.`);
+                        } else {
+                          showToastMsg('Add an image layer first to apply Color Filters.');
+                        }
+                        return;
+                      }
+                      if (t.id === 'text' || t.id === 'shape' || t.id === 'pen') {
+                        createElementAt(t.id, project.width / 2 - 120, project.height / 2 - 60);
+                        return;
+                      }
+                      if (t.id === 'image') {
+                        setLeftPanelTab('media');
+                        createElementAt('image', project.width / 2 - 140, project.height / 2 - 110);
+                        return;
+                      }
+                      setActiveTool(t.id);
+                      if (t.id === 'comment') {
+                        showToastMsg('Click anywhere on the canvas to pin a comment.');
+                      }
+                    }}
+                  >
+                    {t.icon}
+                    <span>{t.short}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          )}
+
+          {/* Left Dock: Layers & Media Library */}
+          {!previewMode && (
+            <div style={{ display: 'flex', flexDirection: 'column', width: 248, borderRight: '1px solid var(--border)', background: 'var(--bg-panel)', flexShrink: 0, overflow: 'hidden' }}>
+              <div style={{ display: 'flex', padding: 6, gap: 4, borderBottom: '1px solid var(--border)' }}>
+                <button
+                  className={leftPanelTab === 'layers' ? 'btn btn-primary' : 'btn btn-ghost'}
+                  style={{ flex: 1, fontSize: 11.5, padding: '5px 6px' }}
+                  onClick={() => setLeftPanelTab('layers')}
+                >
+                  Layers
+                </button>
+                <button
+                  className={leftPanelTab === 'media' ? 'btn btn-primary' : 'btn btn-ghost'}
+                  style={{ flex: 1, fontSize: 11.5, padding: '5px 6px' }}
+                  onClick={() => setLeftPanelTab('media')}
+                >
+                  Media ({project.mediaAssets?.length || 0})
+                </button>
+              </div>
+              {leftPanelTab === 'layers' ? (
+                <LayersPanel
+                  pages={project.pages}
+                  activePageId={activePage.id}
+                  selectedLayerId={selectedLayerId}
+                  onSelectPage={(id) => {
+                    setActivePageId(id);
+                    setSelectedLayerId(null);
+                    setSelectedLayerIds([]);
+                  }}
+                  onAddPage={() => {
+                    const newPage: DesignPage = {
+                      id: `page-${Date.now()}`,
+                      name: `Page ${project.pages.length + 1}`,
+                      background: '#ffffff',
+                      layers: [],
+                    };
+                    commitPages([...project.pages, newPage], true);
+                    setActivePageId(newPage.id);
+                  }}
+                  onDeletePage={(pageId) => {
+                    if (project.pages.length <= 1) return;
+                    if (!window.confirm('Delete this page? This action can’t be undone.')) return;
+                    const remaining = project.pages.filter((p) => p.id !== pageId);
+                    commitPages(remaining, true);
+                    setActivePageId(remaining[0].id);
+                  }}
+                  onSelectLayer={(id) => {
+                    setSelectedLayerId(id);
+                    setSelectedLayerIds([id]);
+                  }}
+                  onToggleVisible={(id) => {
+                    const target = activePage.layers.find((l) => l.id === id);
+                    if (target) handleUpdateLayer(id, { visible: !target.visible }, true);
+                  }}
+                  onToggleLock={(id) => {
+                    const target = activePage.layers.find((l) => l.id === id);
+                    if (target) handleUpdateLayer(id, { locked: !target.locked }, true);
+                  }}
+                  onDuplicateLayer={handleDuplicateLayer}
+                  onDeleteLayer={handleDeleteLayer}
+                  onMoveLayer={handleMoveLayer}
+                />
+              ) : (
+                <MediaLibraryPanel
+                  assets={project.mediaAssets || []}
+                  onUploadAsset={(asset) => {
+                    onUpdateProject({
+                      ...project,
+                      mediaAssets: [asset, ...(project.mediaAssets || [])],
+                      updatedAt: new Date().toISOString(),
+                    });
+                    showToastMsg(`Uploaded "${asset.name}".`);
+                  }}
+                  onDeleteAsset={(assetId) => {
+                    if (!window.confirm('Remove this asset from Media Library?')) return;
+                    onUpdateProject({
+                      ...project,
+                      mediaAssets: (project.mediaAssets || []).filter((a) => a.id !== assetId),
+                    });
+                  }}
+                  onAddToProject={(asset) => {
+                    if (asset.kind === 'image') {
+                      addLayerToPage({
+                        id: `l-img-${Date.now()}`,
+                        name: asset.name,
+                        type: 'image',
+                        x: 80,
+                        y: 80,
+                        width: 340,
+                        height: 260,
+                        rotation: 0,
+                        opacity: 1,
+                        visible: true,
+                        locked: false,
+                        src: asset.url,
+                        fit: 'contain',
+                        cornerRadius: 10,
+                        filters: { ...DEFAULT_FILTERS },
+                      });
+                      showToastMsg(`Added "${asset.name}" to canvas.`);
+                    } else {
+                      const track = asset.kind === 'video' ? 'video' : 'audio';
+                      const end = project.videoClips
+                        .filter((c) => c.track === track)
+                        .reduce((m, c) => Math.max(m, c.startSec + c.durationSec), 0);
+                      onUpdateProject({
+                        ...project,
+                        mode: 'video',
+                        videoClips: [
+                          ...project.videoClips,
+                          {
+                            id: `clip-media-${Date.now()}`,
+                            name: asset.name,
+                            track,
+                            startSec: Number(end.toFixed(1)),
+                            durationSec: 5,
+                            color: track === 'video' ? '#6366f1' : '#10b981',
+                            label: asset.name,
+                            mediaUrl: asset.url,
+                            volume: 100,
+                          },
+                        ],
+                        updatedAt: new Date().toISOString(),
+                      });
+                      showToastMsg(`Added "${asset.name}" to ${track} timeline.`);
+                    }
+                  }}
+                />
+              )}
+            </div>
+          )}
+
+          {/* Center Canvas + Multi-Select Floating Bar */}
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', position: 'relative', overflow: 'hidden' }}>
+            {selectedLayerIds.length > 1 && !previewMode && (
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 12,
+                  left: '50%',
+                  transform: 'translateX(-50%)',
+                  zIndex: 30,
+                  background: 'var(--bg-elevated)',
+                  border: '1px solid var(--accent)',
+                  borderRadius: 999,
+                  padding: '5px 12px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  boxShadow: '0 10px 28px rgba(0,0,0,0.55)',
+                }}
+              >
+                <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--accent)' }}>
+                  {selectedLayerIds.length} selected
+                </span>
+                <button
+                  className="btn btn-ghost"
+                  style={{ fontSize: 11, padding: '3px 7px' }}
+                  onClick={() => {
+                    const nextPages = project.pages.map((p) =>
+                      p.id === activePage.id
+                        ? {
+                            ...p,
+                            layers: p.layers.map((l) =>
+                              selectedLayerIds.includes(l.id) ? { ...l, x: 24 } : l
+                            ),
+                          }
+                        : p
+                    );
+                    commitPages(nextPages, true);
+                  }}
+                >
+                  Align Left
+                </button>
+                <button
+                  className="btn btn-ghost"
+                  style={{ fontSize: 11, padding: '3px 7px' }}
+                  onClick={() => {
+                    const nextPages = project.pages.map((p) =>
+                      p.id === activePage.id
+                        ? {
+                            ...p,
+                            layers: p.layers.map((l) =>
+                              selectedLayerIds.includes(l.id)
+                                ? { ...l, x: Math.round((project.width - l.width) / 2) }
+                                : l
+                            ),
+                          }
+                        : p
+                    );
+                    commitPages(nextPages, true);
+                  }}
+                >
+                  Align Center
+                </button>
+                <button
+                  className="btn btn-danger"
+                  style={{ fontSize: 11, padding: '3px 8px' }}
+                  onClick={() => {
+                    if (!window.confirm(`Delete ${selectedLayerIds.length} selected layers?`)) return;
+                    const nextPages = project.pages.map((p) =>
+                      p.id === activePage.id
+                        ? {
+                            ...p,
+                            layers: p.layers.filter((l) => !selectedLayerIds.includes(l.id)),
+                          }
+                        : p
+                    );
+                    commitPages(nextPages, true);
+                    setSelectedLayerIds([]);
+                    setSelectedLayerId(null);
+                  }}
+                >
+                  Delete all
+                </button>
+              </div>
+            )}
+
+            <StudioCanvas
+              width={project.width}
+              height={project.height}
+              background={activePage.background}
+              layers={activePage.layers}
+              comments={project.comments}
+              selectedLayerId={selectedLayerId}
+              selectedLayerIds={selectedLayerIds}
+              zoom={zoom}
+              showGrid={showGrid}
+              previewMode={previewMode}
+              activeTool={activeTool}
+              onSelectLayer={(id, shiftKey) => {
+                if (!id) {
+                  setSelectedLayerId(null);
+                  setSelectedLayerIds([]);
+                  return;
+                }
+                if (shiftKey) {
+                  setSelectedLayerIds((prev) => {
+                    const base = prev.length > 0 ? prev : selectedLayerId ? [selectedLayerId] : [];
+                    return base.includes(id) ? base.filter((x) => x !== id) : [...base, id];
+                  });
+                  setSelectedLayerId(id);
+                } else {
+                  setSelectedLayerId(id);
+                  setSelectedLayerIds([id]);
+                }
+              }}
+              onUpdateLayer={handleUpdateLayer}
+              onCanvasToolClick={handleCanvasToolClick}
+              onLayerContextAction={(layerId, action) => {
+                if (action === 'duplicate') handleDuplicateLayer(layerId);
+                else if (action === 'forward') handleMoveLayer(layerId, 'up');
+                else if (action === 'backward') handleMoveLayer(layerId, 'down');
+                else if (action === 'delete') handleDeleteLayer(layerId);
+                else if (action === 'lock') {
+                  const t = activePage.layers.find((l) => l.id === layerId);
+                  if (t) handleUpdateLayer(layerId, { locked: !t.locked }, true);
+                } else if (action === 'hide') {
+                  const t = activePage.layers.find((l) => l.id === layerId);
+                  if (t) handleUpdateLayer(layerId, { visible: !t.visible }, true);
+                }
+              }}
+              onLockedNotice={(name) =>
+                showToastMsg(`"${name}" is locked. Click the lock icon in Layers to unlock and move it.`)
+              }
+              onQuickAdd={(kind) =>
+                createElementAt(kind, project.width / 2 - 120, project.height / 2 - 60)
+              }
+            />
+          </div>
+
+          {/* Right Properties Panel */}
+          {!previewMode && (
+            <PropertiesPanel
+              layer={selectedLayer}
+              pageBackground={activePage.background}
+              canvasWidth={project.width}
+              canvasHeight={project.height}
+              brandColors={project.brandKit.colors}
+              onUpdatePageBackground={(color) => {
+                const nextPages = project.pages.map((p) =>
+                  p.id === activePage.id ? { ...p, background: color } : p
+                );
+                commitPages(nextPages, true);
+              }}
+              onUpdateLayer={handleUpdateLayer}
+              onAlignLayer={handleAlignLayer}
+              onOpenObjectImageEditor={(layerId, target = 'person') => {
+                setObjectEditorTarget(target);
+                setObjectEditorLayerId(layerId);
+              }}
+            />
+          )}
+        </div>
+      )}
+
+      {/* Bottom Status Bar */}
+      {project.mode === 'design' && (
+        <footer
+          style={{
+            height: 36,
+            borderTop: '1px solid var(--border)',
+            background: 'var(--bg-panel)',
+            padding: '0 14px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            fontSize: 12,
+            color: 'var(--text-secondary)',
+            flexShrink: 0,
+          }}
+        >
+          <div>
+            {project.width} × {project.height} {project.unit} • {activePage.name}
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <button
+              className={showGrid ? 'btn btn-primary' : 'btn btn-ghost'}
+              style={{ padding: '2px 8px', fontSize: 11 }}
+              onClick={() => setShowGrid((g) => !g)}
+            >
+              <Grid size={12} /> Grid &amp; Safe Area
+            </button>
+            <button className="btn btn-ghost" style={{ padding: 4 }} onClick={() => setZoom((z) => Math.max(0.2, z - 0.1))}>
+              <ZoomOut size={13} />
+            </button>
+            <span style={{ minWidth: 44, textAlign: 'center', fontFamily: 'var(--mono)' }}>
+              {Math.round(zoom * 100)}%
+            </span>
+            <button className="btn btn-ghost" style={{ padding: 4 }} onClick={() => setZoom((z) => Math.min(2, z + 0.1))}>
+              <ZoomIn size={13} />
+            </button>
+            <button className="btn btn-ghost" style={{ padding: '2px 6px', fontSize: 11 }} onClick={() => setZoom(0.68)}>
+              <Maximize2 size={12} /> Fit
+            </button>
+          </div>
+        </footer>
+      )}
+
+      {/* Toast Notification */}
+      {toast && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: 50,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            background: 'var(--bg-elevated)',
+            border: '1px solid var(--accent)',
+            color: '#ffffff',
+            padding: '8px 16px',
+            borderRadius: 999,
+            boxShadow: '0 10px 30px rgba(0,0,0,0.45)',
+            zIndex: 80,
+            fontSize: 12,
+            fontWeight: 500,
+          }}
+        >
+          {toast}
+        </div>
+      )}
+
+      {/* Object / Face Image Editor Modal */}
+      {objectEditorLayer && (
+        <ObjectImageEditorModal
+          layer={objectEditorLayer}
+          initialTarget={objectEditorTarget}
+          onClose={() => setObjectEditorLayerId(null)}
+          onApplyEdit={handleApplyObjectEdit}
+          onRestoreOriginal={handleRestoreOriginalImage}
+        />
+      )}
+
+      {/* Export / Share Modal */}
+      {exportShareMode && (
+        <ExportShareModal
+          mode={exportShareMode}
+          project={project}
+          activePageId={activePage.id}
+          preflightIssues={preflightIssues}
+          onClose={() => setExportShareMode(null)}
+          onExportCompleted={(fmt) => {
+            const snap = createImmutableExportSnapshot(
+              project.exportHistory || [],
+              project.editorState || DEFAULT_SCHOOL_PROMO_EDITOR_STATE,
+              project.name
+            );
+            onUpdateProject({
+              ...project,
+              status: 'completed',
+              exportHistory: [snap, ...(project.exportHistory || [])],
+              updatedAt: new Date().toISOString(),
+            });
+            showToastMsg(`Exported ${fmt.toUpperCase()} (recorded as Export v${snap.version}).`);
+          }}
+        />
+      )}
+
+      {/* Preflight Check Modal */}
+      {showPreflight && (
+        <div className="modal-backdrop" onClick={() => setShowPreflight(false)}>
+          <div className="modal-card" style={{ width: 460, maxWidth: '94vw' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border)', fontWeight: 700 }}>
+              Design Preflight Check ({preflightIssues.length})
+            </div>
+            <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 380, overflowY: 'auto' }}>
+              {preflightIssues.length === 0 ? (
+                <div style={{ color: '#6ee7b7', display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <CheckCircle2 size={16} /> All checks passed! Ready to export.
+                </div>
+              ) : (
+                preflightIssues.map((issue) => (
+                  <div
+                    key={issue.id}
+                    style={{
+                      padding: 10,
+                      borderRadius: 8,
+                      background: 'var(--bg-surface)',
+                      border: '1px solid var(--border)',
+                    }}
+                  >
+                    <div style={{ fontWeight: 600, color: issue.severity === 'error' ? '#fca5a5' : '#fcd34d' }}>
+                      {issue.message}
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
+                      {issue.fixHint}
+                    </div>
+                    {issue.layerId && (
+                      <button
+                        className="btn btn-secondary"
+                        style={{ marginTop: 8, fontSize: 11, padding: '3px 8px' }}
+                        onClick={() => {
+                          setActivePageId(issue.pageId);
+                          setSelectedLayerId(issue.layerId || null);
+                          setShowPreflight(false);
+                        }}
+                      >
+                        Go to item
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+            <div style={{ padding: '12px 18px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end' }}>
+              <button className="btn btn-primary" onClick={() => setShowPreflight(false)}>
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Brand Kit Modal */}
+      {showBrandKit && (
+        <div className="modal-backdrop" onClick={() => setShowBrandKit(false)}>
+          <div className="modal-card" style={{ width: 420, maxWidth: '94vw' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border)', fontWeight: 700 }}>
+              Brand Kit — {project.brandKit.name}
+            </div>
+            <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Brand Palette</div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                {project.brandKit.colors.map((c, idx) => (
+                  <input
+                    key={idx}
+                    type="color"
+                    value={c}
+                    onChange={(e) => {
+                      const next = [...project.brandKit.colors];
+                      next[idx] = e.target.value;
+                      onUpdateProject({ ...project, brandKit: { ...project.brandKit, colors: next } });
+                    }}
+                  />
+                ))}
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                Primary Font: <strong>{project.brandKit.primaryFont}</strong>
+              </div>
+            </div>
+            <div style={{ padding: '12px 18px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button className="btn btn-secondary" onClick={() => setShowBrandKit(false)}>
+                Close
+              </button>
+              <button className="btn btn-primary" onClick={handleApplyBrandKit}>
+                <Sparkles size={14} /> Apply to design
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CSV Bulk Product Generator Modal */}
+      {showCsvModal && (
+        <div className="modal-backdrop" onClick={() => setShowCsvModal(false)}>
+          <div className="modal-card" style={{ width: 520, maxWidth: '94vw' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border)', fontWeight: 700 }}>
+              Import Product Data (CSV)
+            </div>
+            <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                Paste CSV rows with columns matching template fields (<code>productName</code>, <code>price</code>, <code>description</code>) to generate individual editable designs:
+              </div>
+              <textarea
+                className="input"
+                rows={6}
+                value={csvInput}
+                onChange={(e) => setCsvInput(e.target.value)}
+                style={{ fontFamily: 'var(--mono)', fontSize: 12 }}
+              />
+            </div>
+            <div style={{ padding: '12px 18px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button className="btn btn-secondary" onClick={() => setShowCsvModal(false)}>
+                Cancel
+              </button>
+              <button className="btn btn-primary" onClick={handleGenerateCsvDesigns}>
+                Generate designs
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Version History Checkpoints Modal */}
+      {showHistoryModal && (
+        <div className="modal-backdrop" onClick={() => setShowHistoryModal(false)}>
+          <div className="modal-card" style={{ width: 440, maxWidth: '94vw' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontWeight: 700 }}>Version History</span>
+              <button
+                className="btn btn-primary"
+                style={{ padding: '4px 10px', fontSize: 12 }}
+                onClick={() => {
+                  const label = window.prompt('Checkpoint name:', `Checkpoint ${project.checkpoints.length + 1}`);
+                  if (!label) return;
+                  onUpdateProject({
+                    ...project,
+                    checkpoints: [
+                      {
+                        id: `chk-${Date.now()}`,
+                        label,
+                        timestamp: new Date().toISOString(),
+                        pages: JSON.parse(JSON.stringify(project.pages)),
+                      },
+                      ...project.checkpoints,
+                    ],
+                  });
+                }}
+              >
+                Save checkpoint
+              </button>
+            </div>
+            <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 340, overflowY: 'auto' }}>
+              {project.checkpoints.map((chk) => (
+                <div
+                  key={chk.id}
+                  style={{
+                    padding: 10,
+                    borderRadius: 8,
+                    background: 'var(--bg-surface)',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 600 }}>{chk.label}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      {new Date(chk.timestamp).toLocaleString()}
+                    </div>
+                  </div>
+                  <button
+                    className="btn btn-secondary"
+                    style={{ fontSize: 11, padding: '4px 8px' }}
+                    onClick={() => {
+                      commitPages(JSON.parse(JSON.stringify(chk.pages)), true);
+                      setShowHistoryModal(false);
+                      showToastMsg(`Restored "${chk.label}".`);
+                    }}
+                  >
+                    Restore
+                  </button>
+                </div>
+              ))}
+            </div>
+            <div style={{ padding: '12px 18px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end' }}>
+              <button className="btn btn-secondary" onClick={() => setShowHistoryModal(false)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Command Palette (Ctrl/Cmd+K) */}
+      {showCommandPalette && (
+        <CommandPalette
+          onClose={() => setShowCommandPalette(false)}
+          commands={
+            [
+              {
+                id: 'cmd-ai',
+                label: 'Open Gemini AI Tools',
+                category: 'AI',
+                onRun: () => setShowAITools(true),
+              },
+              {
+                id: 'cmd-text',
+                label: 'Add Text Layer',
+                shortcut: 'T',
+                category: 'Canvas',
+                onRun: () => {
+                  createElementAt('text', project.width / 2 - 120, project.height / 2 - 40);
+                },
+              },
+              {
+                id: 'cmd-image',
+                label: 'Add Image Layer',
+                shortcut: 'I',
+                category: 'Canvas',
+                onRun: () => {
+                  createElementAt('image', project.width / 2 - 140, project.height / 2 - 110);
+                },
+              },
+              {
+                id: 'cmd-shape',
+                label: 'Add Shape Layer',
+                shortcut: 'R',
+                category: 'Canvas',
+                onRun: () => {
+                  createElementAt('shape', project.width / 2 - 90, project.height / 2 - 60);
+                },
+              },
+              {
+                id: 'cmd-design',
+                label: 'Switch to Design Mode',
+                category: 'Mode',
+                onRun: () => onUpdateProject({ ...project, mode: 'design' }),
+              },
+              {
+                id: 'cmd-video',
+                label: 'Switch to Video & Audio/Captions Mode',
+                category: 'Mode',
+                onRun: () => onUpdateProject({ ...project, mode: 'video' }),
+              },
+              {
+                id: 'cmd-undo',
+                label: 'Undo',
+                shortcut: 'Ctrl+Z',
+                category: 'History',
+                onRun: handleUndo,
+              },
+              {
+                id: 'cmd-redo',
+                label: 'Redo',
+                shortcut: 'Ctrl+Shift+Z',
+                category: 'History',
+                onRun: handleRedo,
+              },
+              {
+                id: 'cmd-preview',
+                label: previewMode ? 'Exit Preview Mode' : 'Enter Preview Mode',
+                category: 'View',
+                onRun: () => setPreviewMode((v) => !v),
+              },
+              {
+                id: 'cmd-fit',
+                label: 'Fit Canvas to Screen',
+                category: 'View',
+                onRun: () => setZoom(0.68),
+              },
+              {
+                id: 'cmd-preflight',
+                label: 'Run Design Quality Check',
+                category: 'Quality',
+                onRun: () => setShowPreflight(true),
+              },
+              {
+                id: 'cmd-export',
+                label: 'Export Design',
+                category: 'Export',
+                onRun: () => setExportShareMode('export'),
+              },
+              {
+                id: 'cmd-shortcuts',
+                label: 'Show Keyboard Shortcuts',
+                category: 'Help',
+                onRun: () => setShowShortcutsModal(true),
+              },
+              {
+                id: 'cmd-home',
+                label: 'Back to Project Dashboard',
+                category: 'Navigation',
+                onRun: onBackToDashboard,
+              },
+            ] as CommandItem[]
+          }
+        />
+      )}
+
+      {/* Gemini AI Tools Modal */}
+      {showAITools && (
+        <AIToolsModal
+          projectName={project.name}
+          onClose={() => setShowAITools(false)}
+          onInsertTextLayer={(text) => {
+            const newLayer: CanvasLayer = {
+              id: `l-ai-${Date.now()}`,
+              name: 'AI Generated Text',
+              type: 'text',
+              x: 80,
+              y: 80,
+              width: 520,
+              height: 110,
+              rotation: 0,
+              opacity: 1,
+              visible: true,
+              locked: false,
+              text,
+              fontFamily: 'Plus Jakarta Sans, Inter, sans-serif',
+              fontSize: 26,
+              fontWeight: 600,
+              textAlign: 'left',
+              lineHeight: 1.35,
+              color:
+                activePage.background === '#0f172a' || activePage.background === '#111827'
+                  ? '#ffffff'
+                  : '#111827',
+            };
+            const nextPages = project.pages.map((p) =>
+              p.id === activePage.id ? { ...p, layers: [...p.layers, newLayer] } : p
+            );
+            setHistoryPast((prev) => [...prev.slice(-24), JSON.parse(JSON.stringify(project.pages))]);
+            setHistoryFuture([]);
+            onUpdateProject({
+              ...project,
+              mode: 'design',
+              pages: nextPages,
+              updatedAt: new Date().toISOString(),
+            });
+            setSelectedLayerId(newLayer.id);
+            showToastMsg('Added AI text layer to canvas.');
+          }}
+        />
+      )}
+
+      {/* Process 1: Guided Tour Overlay */}
+      {showTour && (
+        <GuidedTourOverlay
+          onClose={() => {
+            setShowTour(false);
+            onTourClosed?.();
+          }}
+        />
+      )}
+
+      {/* Process 16: Unsaved Changes Exit Guard */}
+      {showExitGuard && (
+        <div className="modal-backdrop" onClick={() => setShowExitGuard(false)}>
+          <div className="modal-card" style={{ width: 420, maxWidth: '94vw' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border)', fontWeight: 700 }}>
+              Unsaved changes
+            </div>
+            <div style={{ padding: 18, fontSize: 13, color: 'var(--text-secondary)' }}>
+              You have unsaved changes. What would you like to do?
+            </div>
+            <div style={{ padding: '12px 18px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button className="btn btn-ghost" onClick={() => setShowExitGuard(false)}>
+                Cancel
+              </button>
+              <button
+                className="btn btn-secondary"
+                onClick={() => {
+                  clearCrashDraft();
+                  setHasUnsavedChanges(false);
+                  setShowExitGuard(false);
+                  onBackToDashboard();
+                }}
+              >
+                Leave without saving
+              </button>
+              <button
+                className="btn btn-primary"
+                onClick={() => {
+                  handleManualSave();
+                  setShowExitGuard(false);
+                  onBackToDashboard();
+                }}
+              >
+                Save and leave
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Keyboard Shortcuts Dialog */}
+      {showShortcutsModal && (
+        <div className="modal-backdrop" onClick={() => setShowShortcutsModal(false)}>
+          <div className="modal-card" style={{ width: 460, maxWidth: '94vw' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border)', fontWeight: 700 }}>
+              Keyboard Shortcuts
+            </div>
+            <div style={{ padding: 16, display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px 16px', fontSize: 12 }}>
+              {[
+                ['Undo', 'Ctrl/Cmd + Z'],
+                ['Redo', 'Ctrl/Cmd + Shift + Z / Ctrl + Y'],
+                ['Save draft', 'Ctrl/Cmd + S'],
+                ['Command Palette', 'Ctrl/Cmd + K'],
+                ['Copy / Cut / Paste', 'Ctrl/Cmd + C / X / V'],
+                ['Duplicate layer', 'Ctrl/Cmd + D'],
+                ['Delete selected layer', 'Delete'],
+                ['Select / Text / Shape / Image', 'V / T / R / I'],
+                ['Cancel / Deselect', 'Escape'],
+              ].map(([action, keys]) => (
+                <React.Fragment key={action}>
+                  <span style={{ color: 'var(--text-secondary)' }}>{action}</span>
+                  <span className="badge">{keys}</span>
+                </React.Fragment>
+              ))}
+            </div>
+            <div style={{ padding: '12px 18px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end' }}>
+              <button className="btn btn-primary" onClick={() => setShowShortcutsModal(false)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

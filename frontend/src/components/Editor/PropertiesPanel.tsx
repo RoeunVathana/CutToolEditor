@@ -1,0 +1,620 @@
+import React from 'react';
+import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  AlertTriangle,
+  Sparkles,
+  Upload,
+  Wand2,
+} from 'lucide-react';
+import type { CanvasLayer, ImageFilters, TemplateFieldKey } from '../../types/studio';
+import { DEFAULT_FILTERS } from '../../data/presets';
+import { isTextOverflowing } from '../../utils/canvasHelpers';
+
+interface PropertiesPanelProps {
+  layer: CanvasLayer | null;
+  pageBackground: string;
+  canvasWidth: number;
+  canvasHeight: number;
+  brandColors: string[];
+  onUpdatePageBackground: (color: string) => void;
+  onUpdateLayer: (id: string, patch: Partial<CanvasLayer>, commit?: boolean) => void;
+  onAlignLayer: (id: string, alignment: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => void;
+  onOpenObjectImageEditor: (layerId: string, initialTarget?: 'person' | 'product' | 'background' | 'logo') => void;
+}
+
+const QUICK_COLORS = ['#FFFFFF', '#0F172A', '#9AF2C1', '#BCA6FF', '#F4C56B', '#F38C8C', '#60A5FA'];
+
+export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
+  layer,
+  pageBackground,
+  canvasWidth,
+  canvasHeight,
+  brandColors,
+  onUpdatePageBackground,
+  onUpdateLayer,
+  onAlignLayer,
+  onOpenObjectImageEditor,
+}) => {
+  if (!layer) {
+    return (
+      <aside
+        style={{
+          width: 304,
+          borderLeft: '1px solid var(--border)',
+          background: 'var(--bg-panel)',
+          padding: 14,
+          overflowY: 'auto',
+          flexShrink: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 12,
+        }}
+      >
+        <div className="panel-section">
+          <div className="panel-title">
+            <span>Canvas Settings</span>
+            <span className="badge">{canvasWidth} × {canvasHeight}</span>
+          </div>
+
+          <label style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Background color</label>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <input
+              type="color"
+              value={pageBackground}
+              onChange={(e) => onUpdatePageBackground(e.target.value)}
+              style={{
+                width: 36,
+                height: 34,
+                borderRadius: 8,
+                border: '1px solid var(--border-strong)',
+                background: 'transparent',
+                cursor: 'pointer',
+                padding: 2,
+              }}
+            />
+            <input
+              className="input"
+              value={pageBackground}
+              onChange={(e) => onUpdatePageBackground(e.target.value)}
+            />
+          </div>
+
+          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>Brand &amp; Studio Swatches</div>
+          <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
+            {[...new Set([...brandColors, '#FFFFFF', '#F8FAFC', '#0F172A'])].map((c) => (
+              <button
+                key={c}
+                onClick={() => onUpdatePageBackground(c)}
+                title={c}
+                style={{
+                  width: 26,
+                  height: 26,
+                  borderRadius: 999,
+                  background: c,
+                  border:
+                    pageBackground.toLowerCase() === c.toLowerCase()
+                      ? '2px solid var(--accent)'
+                      : '1px solid var(--border-strong)',
+                }}
+              />
+            ))}
+          </div>
+        </div>
+
+        <div
+          className="panel-section"
+          style={{
+            background:
+              'linear-gradient(135deg, rgba(154,242,193,0.06), rgba(188,166,255,0.06))',
+          }}
+        >
+          <div className="panel-title">Quick Guide</div>
+          <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+            • Click any element on the canvas to edit its style.<br />
+            • Double-click text to edit directly.<br />
+            • Right-click any layer for quick actions.<br />
+            • Hold <strong>Shift + Click</strong> to select multiple items.
+          </div>
+        </div>
+      </aside>
+    );
+  }
+
+  const overflowing = isTextOverflowing(layer);
+  const filters: ImageFilters = layer.filters || { ...DEFAULT_FILTERS };
+
+  const handleImageReplace = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      onUpdateLayer(layer.id, { src: String(reader.result || '') }, true);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const updateFilter = (patch: Partial<ImageFilters>) => {
+    onUpdateLayer(layer.id, { filters: { ...filters, ...patch } }, true);
+  };
+
+  return (
+    <aside
+      style={{
+        width: 308,
+        borderLeft: '1px solid var(--border)',
+        background: 'var(--bg-panel)',
+        padding: 12,
+        overflowY: 'auto',
+        flexShrink: 0,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 12,
+      }}
+    >
+      {/* Selected Header */}
+      <div className="panel-section">
+        <div className="panel-title">
+          <span>Selected {layer.type}</span>
+          {layer.locked && <span className="badge" style={{ color: 'var(--warning)' }}>Locked</span>}
+        </div>
+        <input
+          className="input"
+          value={layer.name}
+          onChange={(e) => onUpdateLayer(layer.id, { name: e.target.value }, true)}
+        />
+      </div>
+
+      {/* TEXT CONTROLS (prioritized at top when text is selected!) */}
+      {layer.type === 'text' && (
+        <div className="panel-section">
+          <div className="panel-title">Typography</div>
+          <textarea
+            className="input"
+            rows={3}
+            value={layer.text || ''}
+            onChange={(e) => onUpdateLayer(layer.id, { text: e.target.value }, true)}
+          />
+
+          {overflowing && (
+            <div
+              style={{
+                padding: 10,
+                borderRadius: 8,
+                background: 'rgba(244, 197, 107, 0.13)',
+                border: '1px solid rgba(244, 197, 107, 0.35)',
+                fontSize: 11.5,
+                color: 'var(--warning)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+                <AlertTriangle size={14} /> Text overflows box
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  className="btn btn-secondary btn-sm"
+                  onClick={() =>
+                    onUpdateLayer(
+                      layer.id,
+                      { fontSize: Math.max(12, Math.round((layer.fontSize || 24) * 0.85)) },
+                      true
+                    )
+                  }
+                >
+                  Fit text
+                </button>
+                <button
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => onUpdateLayer(layer.id, { height: layer.height + 40 }, true)}
+                >
+                  Resize box
+                </button>
+              </div>
+            </div>
+          )}
+
+          <select
+            className="input"
+            value={layer.fontFamily || 'Inter, system-ui, sans-serif'}
+            onChange={(e) => onUpdateLayer(layer.id, { fontFamily: e.target.value }, true)}
+          >
+            <option value="Plus Jakarta Sans, Inter, sans-serif">Plus Jakarta Sans</option>
+            <option value="Inter, system-ui, sans-serif">Inter (Sans)</option>
+            <option value="Georgia, serif">Georgia (Serif)</option>
+            <option value="ui-monospace, Consolas, monospace">Monospace</option>
+          </select>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            <div>
+              <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Size (px)</label>
+              <input
+                className="input"
+                type="number"
+                min={8}
+                max={160}
+                value={layer.fontSize || 24}
+                onChange={(e) => onUpdateLayer(layer.id, { fontSize: Number(e.target.value) }, true)}
+              />
+            </div>
+            <div>
+              <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Weight</label>
+              <select
+                className="input"
+                value={layer.fontWeight || 600}
+                onChange={(e) => onUpdateLayer(layer.id, { fontWeight: Number(e.target.value) }, true)}
+              >
+                <option value={400}>Regular</option>
+                <option value={500}>Medium</option>
+                <option value={700}>Bold</option>
+                <option value={800}>Extra Bold</option>
+              </select>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <div className="pill-tabs" style={{ flex: 1 }}>
+              {(
+                [
+                  ['left', <AlignLeft key="l" size={14} />],
+                  ['center', <AlignCenter key="c" size={14} />],
+                  ['right', <AlignRight key="r" size={14} />],
+                ] as const
+              ).map(([align, icon]) => (
+                <button
+                  key={align}
+                  className={`pill-tab${layer.textAlign === align ? ' active' : ''}`}
+                  style={{ flex: 1, padding: '5px 0' }}
+                  onClick={() => onUpdateLayer(layer.id, { textAlign: align }, true)}
+                >
+                  {icon}
+                </button>
+              ))}
+            </div>
+            <input
+              type="color"
+              value={layer.color || '#111827'}
+              onChange={(e) => onUpdateLayer(layer.id, { color: e.target.value }, true)}
+              style={{ width: 34, height: 32, border: 'none', background: 'transparent', cursor: 'pointer' }}
+            />
+          </div>
+
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {QUICK_COLORS.map((c) => (
+              <button
+                key={c}
+                onClick={() => onUpdateLayer(layer.id, { color: c }, true)}
+                title={c}
+                style={{
+                  width: 22,
+                  height: 22,
+                  borderRadius: 999,
+                  background: c,
+                  border:
+                    layer.color?.toLowerCase() === c.toLowerCase()
+                      ? '2px solid var(--accent)'
+                      : '1px solid var(--border-strong)',
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* IMAGE CONTROLS (prioritized at top when image is selected!) */}
+      {layer.type === 'image' && (
+        <>
+          <div
+            className="panel-section"
+            style={{
+              background:
+                'linear-gradient(135deg, rgba(154,242,193,0.1) 0%, rgba(188,166,255,0.1) 100%)',
+              borderColor: 'rgba(154, 242, 193, 0.25)',
+            }}
+          >
+            <div className="panel-title">
+              <span style={{ color: 'var(--accent)' }}>AI Image Studio</span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <button
+                className="btn btn-primary btn-sm"
+                onClick={() => onOpenObjectImageEditor(layer.id, 'person')}
+              >
+                <Wand2 size={14} /> Edit Face / Object
+              </button>
+              <button
+                className="btn btn-ai btn-sm"
+                onClick={() => onOpenObjectImageEditor(layer.id, 'background')}
+              >
+                <Sparkles size={14} /> Background
+              </button>
+            </div>
+            <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', width: '100%' }}>
+              <Upload size={13} /> Replace Image File
+              <input type="file" accept="image/*" hidden onChange={handleImageReplace} />
+            </label>
+          </div>
+
+          <div className="panel-section">
+            <div className="panel-title">Frame &amp; Fit</div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <div>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Fit Mode</label>
+                <select
+                  className="input"
+                  value={layer.fit || 'cover'}
+                  onChange={(e) => onUpdateLayer(layer.id, { fit: e.target.value as 'cover' | 'contain' }, true)}
+                >
+                  <option value="cover">Fill (Cover)</option>
+                  <option value="contain">Fit (Contain)</option>
+                </select>
+              </div>
+              <div>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Radius (px)</label>
+                <input
+                  className="input"
+                  type="number"
+                  min={0}
+                  max={200}
+                  value={layer.cornerRadius || 0}
+                  onChange={(e) => onUpdateLayer(layer.id, { cornerRadius: Number(e.target.value) }, true)}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="panel-section">
+            <div className="panel-title">
+              <span>Color Filters</span>
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ padding: '2px 6px', fontSize: 11 }}
+                onClick={() => onUpdateLayer(layer.id, { filters: { ...DEFAULT_FILTERS } }, true)}
+              >
+                Reset
+              </button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
+              {(['none', 'warm', 'cool', 'vivid', 'studio', 'bw'] as const).map((preset) => (
+                <button
+                  key={preset}
+                  className={filters.preset === preset ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                  style={{ textTransform: 'capitalize', padding: '5px 4px' }}
+                  onClick={() => updateFilter({ preset })}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+            <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+              Exposure ({filters.exposure})
+            </label>
+            <input
+              type="range"
+              min={-40}
+              max={40}
+              value={filters.exposure}
+              onChange={(e) => updateFilter({ exposure: Number(e.target.value) })}
+              style={{ width: '100%' }}
+            />
+            <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+              Contrast ({filters.contrast})
+            </label>
+            <input
+              type="range"
+              min={-40}
+              max={40}
+              value={filters.contrast}
+              onChange={(e) => updateFilter({ contrast: Number(e.target.value) })}
+              style={{ width: '100%' }}
+            />
+            <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+              Saturation ({filters.saturation})
+            </label>
+            <input
+              type="range"
+              min={-50}
+              max={50}
+              value={filters.saturation}
+              onChange={(e) => updateFilter({ saturation: Number(e.target.value) })}
+              style={{ width: '100%' }}
+            />
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5 }}>
+              <input
+                type="checkbox"
+                checked={filters.preserveProductColors}
+                onChange={(e) => updateFilter({ preserveProductColors: e.target.checked })}
+              />
+              Preserve product colors
+            </label>
+          </div>
+        </>
+      )}
+
+      {/* SHAPE CONTROLS */}
+      {layer.type === 'shape' && (
+        <div className="panel-section">
+          <div className="panel-title">Shape Appearance</div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <input
+              type="color"
+              value={layer.fill || '#9AF2C1'}
+              onChange={(e) => onUpdateLayer(layer.id, { fill: e.target.value }, true)}
+              style={{ width: 34, height: 32, border: 'none', background: 'transparent', cursor: 'pointer' }}
+            />
+            <input
+              className="input"
+              value={layer.fill || '#9AF2C1'}
+              onChange={(e) => onUpdateLayer(layer.id, { fill: e.target.value }, true)}
+            />
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {QUICK_COLORS.map((c) => (
+              <button
+                key={c}
+                onClick={() => onUpdateLayer(layer.id, { fill: c }, true)}
+                title={c}
+                style={{
+                  width: 22,
+                  height: 22,
+                  borderRadius: 999,
+                  background: c,
+                  border:
+                    layer.fill?.toLowerCase() === c.toLowerCase()
+                      ? '2px solid var(--accent)'
+                      : '1px solid var(--border-strong)',
+                }}
+              />
+            ))}
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            <div>
+              <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Border (px)</label>
+              <input
+                className="input"
+                type="number"
+                min={0}
+                max={20}
+                value={layer.strokeWidth || 0}
+                onChange={(e) => onUpdateLayer(layer.id, { strokeWidth: Number(e.target.value) }, true)}
+              />
+            </div>
+            <div>
+              <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Radius (px)</label>
+              <input
+                className="input"
+                type="number"
+                min={0}
+                max={300}
+                value={layer.cornerRadius || 0}
+                onChange={(e) => onUpdateLayer(layer.id, { cornerRadius: Number(e.target.value) }, true)}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* LAYOUT & ALIGNMENT */}
+      <div className="panel-section">
+        <div className="panel-title">Layout &amp; Align</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+          <button className="btn btn-secondary btn-sm" onClick={() => onAlignLayer(layer.id, 'left')}>
+            Left
+          </button>
+          <button className="btn btn-secondary btn-sm" onClick={() => onAlignLayer(layer.id, 'center')}>
+            Center
+          </button>
+          <button className="btn btn-secondary btn-sm" onClick={() => onAlignLayer(layer.id, 'right')}>
+            Right
+          </button>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          <div>
+            <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>X</label>
+            <input
+              className="input"
+              type="number"
+              value={layer.x}
+              onChange={(e) => onUpdateLayer(layer.id, { x: Number(e.target.value) }, true)}
+            />
+          </div>
+          <div>
+            <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Y</label>
+            <input
+              className="input"
+              type="number"
+              value={layer.y}
+              onChange={(e) => onUpdateLayer(layer.id, { y: Number(e.target.value) }, true)}
+            />
+          </div>
+          <div>
+            <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Width</label>
+            <input
+              className="input"
+              type="number"
+              value={layer.width}
+              onChange={(e) => onUpdateLayer(layer.id, { width: Math.max(10, Number(e.target.value)) }, true)}
+            />
+          </div>
+          <div>
+            <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Height</label>
+            <input
+              className="input"
+              type="number"
+              value={layer.height}
+              onChange={(e) => onUpdateLayer(layer.id, { height: Math.max(10, Number(e.target.value)) }, true)}
+            />
+          </div>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          <div>
+            <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Rotation (°)</label>
+            <input
+              className="input"
+              type="number"
+              value={layer.rotation || 0}
+              onChange={(e) => onUpdateLayer(layer.id, { rotation: Number(e.target.value) }, true)}
+            />
+          </div>
+          <div>
+            <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+              Opacity ({Math.round((layer.opacity ?? 1) * 100)}%)
+            </label>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={layer.opacity ?? 1}
+              onChange={(e) => onUpdateLayer(layer.id, { opacity: Number(e.target.value) }, true)}
+              style={{ width: '100%', marginTop: 8 }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* TEMPLATE FIELD */}
+      <div className="panel-section">
+        <div className="panel-title">Template Field</div>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12 }}>
+          <input
+            type="checkbox"
+            checked={Boolean(layer.isTemplateField)}
+            onChange={(e) => onUpdateLayer(layer.id, { isTemplateField: e.target.checked }, true)}
+          />
+          Editable template field
+        </label>
+        {layer.isTemplateField && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <select
+              className="input"
+              value={layer.fieldKey || 'none'}
+              onChange={(e) =>
+                onUpdateLayer(layer.id, { fieldKey: e.target.value as TemplateFieldKey }, true)
+              }
+            >
+              <option value="none">Custom field</option>
+              <option value="productName">Product name</option>
+              <option value="price">Price</option>
+              <option value="description">Description</option>
+              <option value="photo">Photo</option>
+              <option value="logo">Logo</option>
+              <option value="cta">CTA</option>
+            </select>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12 }}>
+              <input
+                type="checkbox"
+                checked={Boolean(layer.requiredField)}
+                onChange={(e) => onUpdateLayer(layer.id, { requiredField: e.target.checked }, true)}
+              />
+              Required before export
+            </label>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+};
