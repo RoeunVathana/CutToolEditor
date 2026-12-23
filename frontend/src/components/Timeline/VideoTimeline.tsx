@@ -769,6 +769,26 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                     ))}
                   </div>
 
+                  <div style={{ marginBottom: 10 }}>
+                    <label style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>
+                      Caption Font
+                    </label>
+                    <select
+                      className="input"
+                      value={liveDraft.captionFontFamily}
+                      onChange={(e) => commitPatch({ captionFontFamily: e.target.value })}
+                    >
+                      <option value="Outfit, Plus Jakarta Sans, sans-serif">Outfit (Modern)</option>
+                      <option value="Poppins, sans-serif">Poppins (Clean)</option>
+                      <option value="Syne, Plus Jakarta Sans, sans-serif">Syne (Bold Display)</option>
+                      <option value="Bebas Neue, sans-serif">Bebas Neue (Poster)</option>
+                      <option value="Playfair Display, Georgia, serif">Playfair Display (Luxury)</option>
+                      <option value="Dancing Script, cursive">Dancing Script (Script)</option>
+                      <option value="Kantumruy Pro, Noto Sans Khmer, sans-serif">Kantumruy Pro (ខ្មែរ Modern)</option>
+                      <option value="Moul, Kantumruy Pro, serif">Moul (ខ្មែរ Title)</option>
+                    </select>
+                  </div>
+
                   <div>
                     <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                       Font Size ({liveDraft.captionFontSize}px)

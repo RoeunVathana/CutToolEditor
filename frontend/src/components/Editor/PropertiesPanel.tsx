@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   AlignCenter,
   AlignLeft,
   AlignRight,
   AlertTriangle,
+  ChevronDown,
   Sparkles,
   Upload,
   Wand2,
@@ -25,6 +26,31 @@ interface PropertiesPanelProps {
 }
 
 const QUICK_COLORS = ['#FFFFFF', '#0F172A', '#9AF2C1', '#BCA6FF', '#F4C56B', '#F38C8C', '#60A5FA'];
+
+const FONT_CATALOG: Array<{
+  name: string;
+  family: string;
+  tag: string;
+  sample: string;
+}> = [
+  { name: 'Outfit', family: 'Outfit, Plus Jakarta Sans, sans-serif', tag: 'Modern', sample: 'Clean Studio' },
+  { name: 'Plus Jakarta Sans', family: 'Plus Jakarta Sans, Inter, sans-serif', tag: 'UI Sans', sample: 'Design Crisp' },
+  { name: 'Poppins', family: 'Poppins, sans-serif', tag: 'Friendly', sample: 'Brand Style' },
+  { name: 'Sora', family: 'Sora, sans-serif', tag: 'Geometric', sample: 'Future Now' },
+  { name: 'Syne', family: 'Syne, Plus Jakarta Sans, sans-serif', tag: 'Bold Art', sample: 'CREATIVE' },
+  { name: 'Space Grotesk', family: 'Space Grotesk, sans-serif', tag: 'Tech', sample: 'Next Gen' },
+  { name: 'Bebas Neue', family: 'Bebas Neue, sans-serif', tag: 'Poster', sample: 'BIG HEADLINE' },
+  { name: 'Playfair Display', family: 'Playfair Display, Georgia, serif', tag: 'Luxury', sample: 'Editorial Chic' },
+  { name: 'Cormorant Garamond', family: 'Cormorant Garamond, Georgia, serif', tag: 'Elegant', sample: 'Atelier Mode' },
+  { name: 'Cinzel', family: 'Cinzel, serif', tag: 'Classic', sample: 'ROYAL GOLD' },
+  { name: 'Dancing Script', family: 'Dancing Script, cursive', tag: 'Script', sample: 'Sweet Glow' },
+  { name: 'Pacifico', family: 'Pacifico, cursive', tag: 'Retro', sample: 'Summer Vibe' },
+  { name: 'Caveat', family: 'Caveat, cursive', tag: 'Handwritten', sample: 'Hand Note' },
+  { name: 'JetBrains Mono', family: 'JetBrains Mono, monospace', tag: 'Mono', sample: '$149.00' },
+  { name: 'Kantumruy Pro', family: 'Kantumruy Pro, Noto Sans Khmer, sans-serif', tag: 'ខ្មែរ Modern', sample: 'ស្អាតទំនើប' },
+  { name: 'Moul', family: 'Moul, Kantumruy Pro, serif', tag: 'ខ្មែរ Title', sample: 'ចំណងជើង' },
+  { name: 'Battambang', family: 'Battambang, Noto Sans Khmer, sans-serif', tag: 'ខ្មែរ Body', sample: 'អត្ថបទស្អាត' },
+];
 
 const TEXT_GRADIENTS = [
   { name: 'Mint Violet', css: 'linear-gradient(135deg, #9AF2C1 0%, #BCA6FF 100%)' },
@@ -169,6 +195,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   onAlignLayer,
   onOpenObjectImageEditor,
 }) => {
+  const [fontPickerOpen, setFontPickerOpen] = useState(false);
+
   if (!layer) {
     return (
       <aside
@@ -387,20 +415,101 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               </div>
             )}
 
-            <select
-              className="input"
-              value={layer.fontFamily || 'Plus Jakarta Sans, Inter, sans-serif'}
-              onChange={(e) => onUpdateLayer(layer.id, { fontFamily: e.target.value }, true)}
-            >
-              <option value="Plus Jakarta Sans, Inter, sans-serif">Plus Jakarta Sans (Modern)</option>
-              <option value="Syne, Plus Jakarta Sans, sans-serif">Syne (Bold Display)</option>
-              <option value="Space Grotesk, sans-serif">Space Grotesk (Tech)</option>
-              <option value="Bebas Neue, sans-serif">Bebas Neue (Poster Caps)</option>
-              <option value="Playfair Display, Georgia, serif">Playfair Display (Luxury Serif)</option>
-              <option value="Pacifico, cursive">Pacifico (Stylish Script)</option>
-              <option value="JetBrains Mono, monospace">JetBrains Mono (Studio Mono)</option>
-              <option value="Noto Sans Khmer, Plus Jakarta Sans, sans-serif">Noto Sans Khmer (ខ្មែរ + Clean)</option>
-            </select>
+            {/* Visual Pretty Font Picker */}
+            <div style={{ position: 'relative' }}>
+              <button
+                className="input"
+                type="button"
+                onClick={() => setFontPickerOpen((v) => !v)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  textAlign: 'left',
+                  cursor: 'pointer',
+                  padding: '8px 11px',
+                }}
+              >
+                <span
+                  style={{
+                    fontFamily: layer.fontFamily || 'Outfit, Plus Jakarta Sans, sans-serif',
+                    fontSize: 14,
+                    fontWeight: 600,
+                  }}
+                >
+                  {FONT_CATALOG.find((f) => f.family === layer.fontFamily)?.name ||
+                    (layer.fontFamily || 'Outfit').split(',')[0]}
+                </span>
+                <ChevronDown size={14} color="var(--text-muted)" />
+              </button>
+
+              {fontPickerOpen && (
+                <div
+                  className="dropdown-menu"
+                  style={{
+                    position: 'absolute',
+                    top: 40,
+                    left: 0,
+                    right: 0,
+                    maxHeight: 260,
+                    overflowY: 'auto',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 3,
+                  }}
+                >
+                  {FONT_CATALOG.map((f) => {
+                    const active = layer.fontFamily === f.family;
+                    return (
+                      <button
+                        key={f.name}
+                        type="button"
+                        onClick={() => {
+                          onUpdateLayer(layer.id, { fontFamily: f.family }, true);
+                          setFontPickerOpen(false);
+                        }}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          padding: '7px 9px',
+                          borderRadius: 7,
+                          textAlign: 'left',
+                          background: active ? 'var(--accent-soft)' : 'transparent',
+                          border: `1px solid ${active ? 'rgba(154,242,193,0.4)' : 'transparent'}`,
+                        }}
+                        onMouseEnter={(e) => {
+                          if (!active) e.currentTarget.style.background = 'rgba(255,255,255,0.06)';
+                        }}
+                        onMouseLeave={(e) => {
+                          if (!active) e.currentTarget.style.background = 'transparent';
+                        }}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div
+                            style={{
+                              fontFamily: f.family,
+                              fontSize: 15,
+                              color: active ? 'var(--accent)' : 'var(--text-primary)',
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
+                          >
+                            {f.sample}
+                          </div>
+                          <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>{f.name}</div>
+                        </div>
+                        <span className="badge" style={{ fontSize: 9.5, flexShrink: 0 }}>
+                          {f.tag}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
               <div>
