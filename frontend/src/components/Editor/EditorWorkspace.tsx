@@ -379,6 +379,127 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         setExportShareMode('export');
         return;
       }
+      if (mod && lower === 'i') {
+        e.preventDefault();
+        setShowAITools((v) => !v);
+        return;
+      }
+      if (mod && e.shiftKey && lower === 'p') {
+        e.preventDefault();
+        setShowPreflight((v) => !v);
+        return;
+      }
+      if (mod && e.shiftKey && lower === 'h') {
+        e.preventDefault();
+        setShowHistoryModal((v) => !v);
+        return;
+      }
+      if (mod && !e.shiftKey && lower === 'h' && selectedLayer) {
+        e.preventDefault();
+        handleUpdateLayer(selectedLayer.id, { visible: !selectedLayer.visible }, true);
+        showToastMsg(selectedLayer.visible ? `Hid "${selectedLayer.name}".` : `Showed "${selectedLayer.name}".`);
+        return;
+      }
+      if (e.altKey && !mod && e.key === '1') {
+        e.preventDefault();
+        onUpdateProject({ ...project, mode: 'design' });
+        showToastMsg('Switched to Design Mode');
+        return;
+      }
+      if (e.altKey && !mod && e.key === '2') {
+        e.preventDefault();
+        onUpdateProject({ ...project, mode: 'video' });
+        showToastMsg('Switched to Video & Audio Mode');
+        return;
+      }
+
+      // Page navigation
+      if (e.key === 'PageDown' && project.pages.length > 1) {
+        e.preventDefault();
+        const idx = project.pages.findIndex((p) => p.id === activePage.id);
+        const next = project.pages[(idx + 1) % project.pages.length];
+        setActivePageId(next.id);
+        setSelectedLayerId(null);
+        return;
+      }
+      if (e.key === 'PageUp' && project.pages.length > 1) {
+        e.preventDefault();
+        const idx = project.pages.findIndex((p) => p.id === activePage.id);
+        const prev = project.pages[(idx - 1 + project.pages.length) % project.pages.length];
+        setActivePageId(prev.id);
+        setSelectedLayerId(null);
+        return;
+      }
+
+      // Skip canvas-only shortcuts while in Video Mode (handled by VideoTimeline)
+      if (project.mode === 'video') {
+        if (!mod && e.key === '?') {
+          setShowShortcutsModal((v) => !v);
+        }
+        return;
+      }
+
+      // Alt + Alignment shortcuts (Figma/Adobe)
+      if (e.altKey && !mod && selectedLayer && !selectedLayer.locked) {
+        if (lower === 'a') {
+          e.preventDefault();
+          handleUpdateLayer(selectedLayer.id, { x: 24 }, true);
+          return;
+        }
+        if (lower === 'h') {
+          e.preventDefault();
+          handleUpdateLayer(selectedLayer.id, { x: Math.round((project.width - selectedLayer.width) / 2) }, true);
+          return;
+        }
+        if (lower === 'd') {
+          e.preventDefault();
+          handleUpdateLayer(selectedLayer.id, { x: project.width - selectedLayer.width - 24 }, true);
+          return;
+        }
+        if (lower === 'w') {
+          e.preventDefault();
+          handleUpdateLayer(selectedLayer.id, { y: 24 }, true);
+          return;
+        }
+        if (lower === 'v') {
+          e.preventDefault();
+          handleUpdateLayer(selectedLayer.id, { y: Math.round((project.height - selectedLayer.height) / 2) }, true);
+          return;
+        }
+        if (lower === 's') {
+          e.preventDefault();
+          handleUpdateLayer(selectedLayer.id, { y: project.height - selectedLayer.height - 24 }, true);
+          return;
+        }
+        if (lower === 'r') {
+          e.preventDefault();
+          handleUpdateLayer(selectedLayer.id, { rotation: 0 }, true);
+          showToastMsg('Reset rotation to 0°');
+          return;
+        }
+      }
+
+      // Cycle layers with Tab / Shift+Tab
+      if (e.key === 'Tab' && activePage.layers.length > 0) {
+        e.preventDefault();
+        const curIdx = activePage.layers.findIndex((l) => l.id === selectedLayerId);
+        const nextIdx = e.shiftKey
+          ? (curIdx <= 0 ? activePage.layers.length - 1 : curIdx - 1)
+          : (curIdx + 1) % activePage.layers.length;
+        const target = activePage.layers[nextIdx];
+        setSelectedLayerId(target.id);
+        setSelectedLayerIds([target.id]);
+        return;
+      }
+
+      // Photoshop 0-9 Opacity shortcut on selected layer
+      if (!mod && !e.altKey && !e.shiftKey && selectedLayer && !selectedLayer.locked && /^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        const opacity = e.key === '0' ? 1 : Number(e.key) / 10;
+        handleUpdateLayer(selectedLayer.id, { opacity }, true);
+        showToastMsg(`Opacity: ${Math.round(opacity * 100)}%`);
+        return;
+      }
 
       // Selection & History
       if (e.key === 'Escape') {
@@ -530,6 +651,19 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           setObjectEditorTarget('person');
           setObjectEditorLayerId(imgLayer.id);
         }
+      } else if (!mod && lower === 'c') {
+        setActiveTool('comment');
+        showToastMsg('Click anywhere on the canvas to pin a comment.');
+      } else if (!mod && lower === 'a') {
+        const imgLayer =
+          selectedLayer?.type === 'image'
+            ? selectedLayer
+            : activePage.layers.find((l) => l.type === 'image');
+        if (imgLayer) {
+          setSelectedLayerId(imgLayer.id);
+          setActiveTool('select');
+          showToastMsg(`Selected "${imgLayer.name}" — adjust Color Filters in Properties.`);
+        }
       } else if (!mod && lower === 'f') {
         setPreviewMode((v) => !v);
       } else if (!mod && e.key === '?') {
@@ -597,12 +731,17 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
     alignment: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom'
   ) => {
     const l = activePage.layers.find((item) => item.id === layerId);
-    if (!l) return;
+    if (!l || l.locked) return;
     if (alignment === 'left') handleUpdateLayer(layerId, { x: 24 }, true);
     if (alignment === 'center')
       handleUpdateLayer(layerId, { x: Math.round((project.width - l.width) / 2) }, true);
     if (alignment === 'right')
       handleUpdateLayer(layerId, { x: project.width - l.width - 24 }, true);
+    if (alignment === 'top') handleUpdateLayer(layerId, { y: 24 }, true);
+    if (alignment === 'middle')
+      handleUpdateLayer(layerId, { y: Math.round((project.height - l.height) / 2) }, true);
+    if (alignment === 'bottom')
+      handleUpdateLayer(layerId, { y: project.height - l.height - 24 }, true);
   };
 
   const handleApplyObjectEdit = (layerId: string, edit: ObjectEditRecord) => {
@@ -1903,37 +2042,95 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Adobe-Style Keyboard Shortcuts Dialog */}
+      {/* Adobe + CapCut Complete Keyboard Shortcuts Dialog */}
       {showShortcutsModal && (
         <div className="modal-backdrop" onClick={() => setShowShortcutsModal(false)}>
-          <div className="modal-card" style={{ width: 540, maxWidth: '94vw' }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal-card" style={{ width: 760, maxWidth: '96vw' }} onClick={(e) => e.stopPropagation()}>
             <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontWeight: 700, fontSize: 15 }}>Adobe-Style Keyboard Shortcuts</span>
+              <span style={{ fontWeight: 700, fontSize: 15 }}>All Keyboard Shortcuts (Adobe &amp; CapCut Style)</span>
               <span className="badge">Press ? anytime</span>
             </div>
-            <div style={{ padding: 18, display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px 18px', fontSize: 12.5, overflowY: 'auto', maxHeight: 420 }}>
+            <div
+              style={{
+                padding: 18,
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))',
+                gap: 16,
+                overflowY: 'auto',
+                maxHeight: '68vh',
+              }}
+            >
               {[
-                ['Undo / Redo', 'Ctrl+Z / Ctrl+Shift+Z or Ctrl+Y'],
-                ['Delete Layer (Instant, Undoable)', 'Delete / Backspace'],
-                ['Duplicate Layer (Photoshop / Figma)', 'Ctrl+J / Ctrl+D'],
-                ['Duplicate While Dragging', 'Alt + Drag'],
-                ['Copy / Cut / Paste / Paste in Place', 'Ctrl+C / X / V / Ctrl+Shift+V'],
-                ['Select All / Deselect All', 'Ctrl+A / Ctrl+Shift+A or Esc'],
-                ['Bring Forward / Send Backward', 'Ctrl+] / Ctrl+['],
-                ['Bring to Front / Send to Back', 'Ctrl+Shift+] / Ctrl+Shift+['],
-                ['Lock / Unlock Selected Layer', 'Ctrl+L'],
-                ['Nudge 1px / 10px', 'Arrow Keys / Shift + Arrows'],
-                ['Zoom In / Zoom Out', 'Ctrl++ / Ctrl+-'],
-                ['Fit to Screen / 100% Zoom', 'Ctrl+0 / Ctrl+1'],
-                ['Toggle Grid & Safe Area', "Ctrl+' or Ctrl+;"],
-                ['Toggle Preview Mode', 'F'],
-                ['Tools: Select / Text / Shape / Pen / Image / AI Edit', 'V / T / U or R / P / I / E'],
-                ['Save Draft / Export / Command Palette', 'Ctrl+S / Ctrl+E / Ctrl+K'],
-              ].map(([action, keys]) => (
-                <React.Fragment key={action}>
-                  <span style={{ color: 'var(--text-secondary)' }}>{action}</span>
-                  <span className="badge" style={{ fontFamily: 'var(--mono)' }}>{keys}</span>
-                </React.Fragment>
+                {
+                  group: 'Design Tools & Navigation',
+                  items: [
+                    ['Select / Move Tool', 'V'],
+                    ['Add Text / Image / Shape / Pen', 'T / I / R or U / P'],
+                    ['AI Face & Object Edit', 'E'],
+                    ['Color Filters / Pin Comment', 'A / C'],
+                    ['Pan Canvas', 'Space + Drag'],
+                    ['Zoom In / Out / Fit / 100%', 'Ctrl++ / - / 0 / 1'],
+                    ['Toggle Grid & Safe Area', "Ctrl+' or Ctrl+;"],
+                    ['Toggle Preview Mode', 'F'],
+                    ['Next / Prev Page', 'PageDown / PageUp'],
+                  ],
+                },
+                {
+                  group: 'Layers, Editing & Alignment',
+                  items: [
+                    ['Undo / Redo', 'Ctrl+Z / Ctrl+Shift+Z or Y'],
+                    ['Delete Layer (Instant, Undoable)', 'Delete / Backspace'],
+                    ['Duplicate Layer', 'Ctrl+J or Ctrl+D'],
+                    ['Duplicate While Dragging', 'Alt + Drag'],
+                    ['Copy / Cut / Paste / In Place', 'Ctrl+C / X / V / Shift+V'],
+                    ['Select All / Deselect / Next Layer', 'Ctrl+A / Esc / Tab'],
+                    ['Forward / Backward / Front / Back', 'Ctrl+] / [ / Shift+] / ['],
+                    ['Lock / Hide Layer', 'Ctrl+L / Ctrl+H'],
+                    ['Set Layer Opacity (10%–100%)', 'Keys 1–9, 0'],
+                    ['Nudge 1px / 10px', 'Arrows / Shift+Arrows'],
+                    ['Align L/C/R & T/M/B & Reset Rot', 'Alt+A/H/D • W/V/S • R'],
+                  ],
+                },
+                {
+                  group: 'Video, Audio & Captions Mode',
+                  items: [
+                    ['Play / Pause', 'Space or K'],
+                    ['Step Back / Forward 1s', 'J / L'],
+                    ['Frame Step ±0.1s (±1s Shift)', 'Left / Right Arrows'],
+                    ['Jump to Start / End', 'Home / End'],
+                    ['Split Selected Clip at Playhead', 'Ctrl+B or S'],
+                    ['Toggle Voiceover Mute', 'M'],
+                    ['Toggle Captions On / Off', 'C'],
+                    ['Remove Selected Clip', 'Delete / Backspace'],
+                    ['Timeline Zoom In / Out', '+ / -'],
+                    ['Export Snapshot vN / Reset', 'Ctrl+E / Ctrl+Shift+R'],
+                  ],
+                },
+                {
+                  group: 'Workspace, Modes & AI',
+                  items: [
+                    ['Switch Design / Video Mode', 'Alt+1 / Alt+2'],
+                    ['Command Palette', 'Ctrl+K'],
+                    ['Gemini AI Tools', 'Ctrl+I'],
+                    ['Save Draft', 'Ctrl+S'],
+                    ['Export Dialog', 'Ctrl+E'],
+                    ['Check Design (Preflight)', 'Ctrl+Shift+P'],
+                    ['Version History', 'Ctrl+Shift+H'],
+                    ['Show This Cheatsheet', '?'],
+                  ],
+                },
+              ].map((sec) => (
+                <div key={sec.group} className="panel-section">
+                  <div className="panel-title">{sec.group}</div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '6px 12px', fontSize: 12 }}>
+                    {sec.items.map(([action, keys]) => (
+                      <React.Fragment key={action}>
+                        <span style={{ color: 'var(--text-secondary)' }}>{action}</span>
+                        <span className="badge" style={{ fontFamily: 'var(--mono)', fontSize: 10.5 }}>{keys}</span>
+                      </React.Fragment>
+                    ))}
+                  </div>
+                </div>
               ))}
             </div>
             <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end' }}>

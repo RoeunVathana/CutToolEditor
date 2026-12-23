@@ -148,6 +148,84 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     setInspectorTab('exports');
   };
 
+  // Premiere Pro / CapCut Video & Audio Timeline Keyboard Shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
+      const mod = e.ctrlKey || e.metaKey;
+      const lower = e.key.toLowerCase();
+
+      if (e.code === 'Space' || (!mod && lower === 'k')) {
+        e.preventDefault();
+        setIsPlaying((p) => !p);
+      } else if (!mod && lower === 'j') {
+        e.preventDefault();
+        setPlayhead((p) => Math.max(0, Number((p - 1).toFixed(1))));
+      } else if (!mod && lower === 'l') {
+        e.preventDefault();
+        setPlayhead((p) => Math.min(totalDuration, Number((p + 1).toFixed(1))));
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        const step = e.shiftKey ? 1 : 0.1;
+        setPlayhead((p) => Math.max(0, Number((p - step).toFixed(1))));
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        const step = e.shiftKey ? 1 : 0.1;
+        setPlayhead((p) => Math.min(totalDuration, Number((p + step).toFixed(1))));
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        setPlayhead(0);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        setPlayhead(totalDuration);
+      } else if ((mod && lower === 'b') || (!mod && lower === 's')) {
+        if (!selectedClip) return;
+        e.preventDefault();
+        const splitOffset = playhead - selectedClip.startSec;
+        if (splitOffset <= 0.2 || splitOffset >= selectedClip.durationSec - 0.2) return;
+        const firstHalf: VideoClip = {
+          ...selectedClip,
+          durationSec: Number(splitOffset.toFixed(2)),
+        };
+        const secondHalf: VideoClip = {
+          ...selectedClip,
+          id: `clip-${Date.now()}`,
+          name: `${selectedClip.name} (Part 2)`,
+          startSec: Number(playhead.toFixed(2)),
+          durationSec: Number((selectedClip.durationSec - splitOffset).toFixed(2)),
+        };
+        onChangeClips(clips.flatMap((c) => (c.id === selectedClip.id ? [firstHalf, secondHalf] : [c])));
+      } else if (!mod && lower === 'm') {
+        e.preventDefault();
+        commitEdit({ ...liveDraft, voiceoverMuted: !liveDraft.voiceoverMuted });
+      } else if (!mod && lower === 'c') {
+        e.preventDefault();
+        commitEdit({ ...liveDraft, captionsEnabled: !liveDraft.captionsEnabled });
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedClip) {
+        e.preventDefault();
+        onChangeClips(clips.filter((c) => c.id !== selectedClip.id));
+        setSelectedClipId(null);
+      } else if (!mod && (e.key === '+' || e.key === '=')) {
+        e.preventDefault();
+        setPxPerSec((z) => Math.min(100, z + 10));
+      } else if (!mod && e.key === '-') {
+        e.preventDefault();
+        setPxPerSec((z) => Math.max(32, z - 10));
+      } else if (mod && e.shiftKey && lower === 'r') {
+        e.preventDefault();
+        resetToLastExport();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   const handleSplitAtPlayhead = () => {
     if (!selectedClip) return;
     const splitOffset = playhead - selectedClip.startSec;

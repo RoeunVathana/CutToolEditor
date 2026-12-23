@@ -52,13 +52,54 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   onQuickAdd,
   onAltDuplicateDrop,
 }) => {
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   const boardRef = useRef<HTMLDivElement | null>(null);
   const updateLayerRef = useRef(onUpdateLayer);
   const altDupRef = useRef(onAltDuplicateDrop);
+  const [spacePressed, setSpacePressed] = useState(false);
+
   useEffect(() => {
     updateLayerRef.current = onUpdateLayer;
     altDupRef.current = onAltDuplicateDrop;
   }, [onUpdateLayer, onAltDuplicateDrop]);
+
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) {
+        setSpacePressed(true);
+      }
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.code === 'Space') setSpacePressed(false);
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+    };
+  }, []);
+
+  const startPan = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!spacePressed && e.button !== 1) return;
+    const el = viewportRef.current;
+    if (!el) return;
+    e.preventDefault();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origLeft = el.scrollLeft;
+    const origTop = el.scrollTop;
+    const onMove = (ev: MouseEvent) => {
+      el.scrollLeft = origLeft - (ev.clientX - startX);
+      el.scrollTop = origTop - (ev.clientY - startY);
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
 
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [guides, setGuides] = useState<SnapGuide[]>([]);
@@ -211,6 +252,8 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
 
   return (
     <div
+      ref={viewportRef}
+      onMouseDown={startPan}
       style={{
         flex: 1,
         overflow: 'auto',
@@ -222,6 +265,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
         justifyContent: 'center',
         padding: 48,
         position: 'relative',
+        cursor: spacePressed ? 'grab' : 'default',
       }}
       onClick={() => {
         setContextMenu(null);
