@@ -28,6 +28,7 @@ import {
   PanelRight,
   PenTool,
   PictureInPicture2,
+  Presentation,
   Redo2,
   RotateCcw,
   Ruler,
@@ -110,6 +111,18 @@ import { PropertiesPanel } from './PropertiesPanel';
 import { ObjectImageEditorModal } from './ObjectImageEditorModal';
 import { VideoTimeline } from '../Timeline/VideoTimeline';
 import { ExportShareModal, type VideoExportStageContext } from '../Modals/ExportShareModal';
+import { SlideDeckFilmstrip } from './SlideDeckFilmstrip';
+import { SlideTemplatesDrawer } from './SlideTemplatesDrawer';
+import { SlidePresenterModal } from '../Modals/SlidePresenterModal';
+import {
+  applySlideTransitionToAll,
+  buildSlideQuickBlockLayers,
+  cloneSlideDeckPages,
+  createSlideFromLayout,
+  type QuickSlideLayoutId,
+  type SlideDeckTemplate,
+  type SlideQuickBlockId,
+} from '../../data/slideDeckTemplates';
 import { CommandPalette, type CommandItem } from '../Modals/CommandPalette';
 import { AIToolsModal } from '../Modals/AIToolsModal';
 import { ResizeFrameModal } from '../Modals/ResizeFrameModal';
@@ -185,7 +198,10 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
     return startPage?.layers[0]?.id || null;
   });
   const [selectedLayerIds, setSelectedLayerIds] = useState<string[]>([]);
-  const [leftPanelTab, setLeftPanelTab] = useState<'layers' | 'media'>('layers');
+  const [leftPanelTab, setLeftPanelTab] = useState<'layers' | 'slides' | 'media'>(() =>
+    project.pages.length > 1 || project.width >= 1200 ? 'slides' : 'layers'
+  );
+  const [showPresenterMode, setShowPresenterMode] = useState(false);
   const [activeTool, setActiveTool] = useState<ToolId>('select');
   const [zoom, setZoom] = useState(() =>
     computeFitToViewport(project.width, project.height, 900, 620)
@@ -2028,6 +2044,17 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             <Sparkles size={14} color="var(--accent)" /> <span className="editor-btn-label">AI Tools</span>
           </button>
 
+          {project.mode === 'design' && (
+            <button
+              className="btn btn-secondary btn-sm"
+              style={{ borderColor: 'rgba(188, 166, 255, 0.4)', color: '#E2E8F0' }}
+              onClick={() => setShowPresenterMode(true)}
+              title="Present slides fullscreen (Slideshow with Laser Pointer & Speaker Notes)"
+            >
+              <Presentation size={14} color="#BCA6FF" /> <span className="editor-btn-label">Present</span>
+            </button>
+          )}
+
           <button
             className={previewMode ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
             onClick={() => setPreviewMode((v) => !v)}
@@ -2729,21 +2756,102 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                   <div className="pill-tabs" style={{ width: '100%' }}>
                     <button
                       className={`pill-tab${leftPanelTab === 'layers' ? ' active' : ''}`}
-                      style={{ flex: 1, fontSize: 11.5, padding: '6px 6px' }}
+                      style={{ flex: 1, fontSize: 11, padding: '6px 4px' }}
                       onClick={() => setLeftPanelTab('layers')}
                     >
                       Layers
                     </button>
                     <button
+                      className={`pill-tab${leftPanelTab === 'slides' ? ' active' : ''}`}
+                      style={{ flex: 1, fontSize: 11, padding: '6px 4px' }}
+                      onClick={() => setLeftPanelTab('slides')}
+                    >
+                      Slides
+                    </button>
+                    <button
                       className={`pill-tab${leftPanelTab === 'media' ? ' active' : ''}`}
-                      style={{ flex: 1, fontSize: 11.5, padding: '6px 6px' }}
+                      style={{ flex: 1, fontSize: 11, padding: '6px 4px' }}
                       onClick={() => setLeftPanelTab('media')}
                     >
-                      Icons &amp; Media
+                      Media
                     </button>
                   </div>
                 </div>
-                {leftPanelTab === 'layers' ? (
+                {leftPanelTab === 'slides' ? (
+                  <SlideTemplatesDrawer
+                    onApplyFullDeck={(deck: SlideDeckTemplate) => {
+                      const cloned = cloneSlideDeckPages(deck);
+                      setHistoryPast((prev) => [
+                        ...prev.slice(-24),
+                        JSON.parse(JSON.stringify(project.pages)),
+                      ]);
+                      setHistoryFuture([]);
+                      onUpdateProject({
+                        ...project,
+                        mode: 'design',
+                        width: deck.width,
+                        height: deck.height,
+                        formatLabel: `${deck.width} × ${deck.height} px · Slides`,
+                        pages: cloned,
+                        updatedAt: new Date().toISOString(),
+                      });
+                      setActivePageId(cloned[0].id);
+                      setSelectedLayerId(null);
+                      setSelectedLayerIds([]);
+                      showToastMsg(`Loaded "${deck.name}" (${cloned.length} slides) — Press Ctrl+Z to undo.`);
+                    }}
+                    onInsertSingleSlide={(tplPage, insertMode) => {
+                      const ts = Date.now();
+                      const clonedPage: DesignPage = {
+                        ...structuredClone(tplPage),
+                        id: `slide-${ts}`,
+                        layers: tplPage.layers.map((l, idx) => ({
+                          ...structuredClone(l),
+                          id: `sl-${ts}-${idx}`,
+                        })),
+                      };
+                      if (insertMode === 'replace') {
+                        const nextPages = project.pages.map((p) =>
+                          p.id === activePage.id
+                            ? { ...clonedPage, id: p.id, name: p.name }
+                            : p
+                        );
+                        commitPages(nextPages, true);
+                        setSelectedLayerId(null);
+                        showToastMsg(`Applied "${tplPage.name}" layout to current slide.`);
+                      } else {
+                        const curIdx = project.pages.findIndex((p) => p.id === activePage.id);
+                        const nextPages = [...project.pages];
+                        nextPages.splice(curIdx + 1, 0, clonedPage);
+                        commitPages(nextPages, true);
+                        setActivePageId(clonedPage.id);
+                        setSelectedLayerId(null);
+                        showToastMsg(`Added "${tplPage.name}" as Slide ${curIdx + 2}!`);
+                      }
+                    }}
+                    onInsertQuickBlock={(blockId: SlideQuickBlockId) => {
+                      const slideNum = Math.max(
+                        1,
+                        project.pages.findIndex((p) => p.id === activePage.id) + 1
+                      );
+                      const newLayers = buildSlideQuickBlockLayers(
+                        blockId,
+                        project.width,
+                        project.height,
+                        slideNum
+                      );
+                      const nextPages = project.pages.map((p) =>
+                        p.id === activePage.id ? { ...p, layers: [...p.layers, ...newLayers] } : p
+                      );
+                      commitPages(nextPages, true);
+                      if (newLayers[0]) {
+                        setSelectedLayerId(newLayers[0].id);
+                        setSelectedLayerIds(newLayers.map((l) => l.id));
+                      }
+                      showToastMsg('Inserted editable slide block — drag or double-click text to edit!');
+                    }}
+                  />
+                ) : leftPanelTab === 'layers' ? (
                   <LayersPanel
                     pages={project.pages}
                     activePageId={activePage.id}
@@ -3689,6 +3797,91 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         </div>
       )}
 
+      {/* Canva-Style Bottom Slide Deck Filmstrip, Notes, Timer & Grid View */}
+      {project.mode === 'design' && !previewMode && (
+        <SlideDeckFilmstrip
+          pages={project.pages}
+          activePageId={activePage.id}
+          canvasWidth={project.width}
+          canvasHeight={project.height}
+          onSelectPage={(id) => {
+            setActivePageId(id);
+            setSelectedLayerId(null);
+            setSelectedLayerIds([]);
+          }}
+          onAddSlide={(layoutId: QuickSlideLayoutId, afterPageId?: string) => {
+            const insertAfterIdx = afterPageId
+              ? project.pages.findIndex((p) => p.id === afterPageId)
+              : project.pages.length - 1;
+            const targetIdx = insertAfterIdx >= 0 ? insertAfterIdx + 1 : project.pages.length;
+            const newSlide = createSlideFromLayout(
+              layoutId,
+              targetIdx + 1,
+              project.width,
+              project.height,
+              activePage.background || '#0F172A'
+            );
+            const nextPages = [...project.pages];
+            nextPages.splice(targetIdx, 0, newSlide);
+            commitPages(nextPages, true);
+            setActivePageId(newSlide.id);
+            setSelectedLayerId(null);
+            setSelectedLayerIds([]);
+            showToastMsg(`Added Slide ${targetIdx + 1}!`);
+          }}
+          onDuplicateSlide={(pageId) => {
+            const idx = project.pages.findIndex((p) => p.id === pageId);
+            if (idx === -1) return;
+            const src = project.pages[idx];
+            const ts = Date.now();
+            const dup: DesignPage = {
+              ...structuredClone(src),
+              id: `slide-dup-${ts}`,
+              name: `${src.name} (Copy)`,
+              layers: src.layers.map((l, i) => ({ ...structuredClone(l), id: `sl-dup-${ts}-${i}` })),
+            };
+            const nextPages = [...project.pages];
+            nextPages.splice(idx + 1, 0, dup);
+            commitPages(nextPages, true);
+            setActivePageId(dup.id);
+            showToastMsg(`Duplicated Slide ${idx + 1}.`);
+          }}
+          onDeleteSlide={(pageId) => {
+            if (project.pages.length <= 1) return;
+            const remaining = project.pages.filter((p) => p.id !== pageId);
+            commitPages(remaining, true);
+            if (activePage.id === pageId) {
+              setActivePageId(remaining[Math.max(0, remaining.length - 1)].id);
+              setSelectedLayerId(null);
+            }
+            showToastMsg('Removed slide — Press Ctrl+Z to undo.');
+          }}
+          onReorderSlides={(srcId, targetId) => {
+            const reordered = reorderById(project.pages, srcId, targetId, (p) => p.id);
+            commitPages(reordered, true);
+            showToastMsg('Reordered slide deck.');
+          }}
+          onUpdateSlideNotes={(pageId, notes) => {
+            const nextPages = project.pages.map((p) =>
+              p.id === pageId ? { ...p, notes } : p
+            );
+            commitPages(nextPages, false);
+          }}
+          onUpdateSlideTransition={(pageId, transition, applyAll) => {
+            const nextPages = applyAll
+              ? applySlideTransitionToAll(project.pages, transition)
+              : project.pages.map((p) => (p.id === pageId ? { ...p, transition } : p));
+            commitPages(nextPages, true);
+            showToastMsg(
+              applyAll
+                ? `Applied "${transition}" transition to all ${project.pages.length} slides.`
+                : `Set slide transition to "${transition}".`
+            );
+          }}
+          onOpenPresentMode={() => setShowPresenterMode(true)}
+        />
+      )}
+
       {/* Bottom Status & Pro Zoom Console (Obsidian-Aurora v3 Glass Footer) */}
       {project.mode === 'design' && (
         <footer
@@ -3911,6 +4104,18 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             />
           ) : null;
         })()}
+
+      {/* Fullscreen Interactive Slide Presenter Modal */}
+      {showPresenterMode && (
+        <SlidePresenterModal
+          pages={project.pages}
+          initialIndex={Math.max(0, project.pages.findIndex((p) => p.id === activePage.id))}
+          width={project.width}
+          height={project.height}
+          projectTitle={project.name}
+          onClose={() => setShowPresenterMode(false)}
+        />
+      )}
 
       {/* Export / Share Modal */}
       {exportShareMode && (

@@ -137,11 +137,19 @@ export interface CanvasLayer {
   pathData?: string;
 }
 
+export type SlideTransitionType = 'none' | 'fade' | 'slide' | 'dissolve' | 'zoom' | 'flip' | 'wipe';
+
 export interface DesignPage {
   id: string;
   name: string;
   background: string;
   layers: CanvasLayer[];
+  /** Optional presentation speaker notes for Canva-style slide decks */
+  notes?: string;
+  /** Optional slide-to-slide transition in Present slideshow mode */
+  transition?: SlideTransitionType;
+  /** Optional auto-advance duration (seconds) in Present mode */
+  durationSec?: number;
 }
 
 export type ClipTransition =
