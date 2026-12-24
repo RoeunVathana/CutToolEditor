@@ -29,6 +29,7 @@ interface SlideTemplatesDrawerProps {
   onInsertSingleSlide: (page: DesignPage, mode: 'add' | 'replace') => void;
   onInsertQuickBlock: (blockId: SlideQuickBlockId) => void;
   onOpenAdminTemplates?: () => void;
+  onOpenAiSlideGenerator?: () => void;
 }
 
 const DECK_CATEGORIES: SlideDeckCategory[] = [
@@ -45,6 +46,7 @@ export const SlideTemplatesDrawer: React.FC<SlideTemplatesDrawerProps> = ({
   onInsertSingleSlide,
   onInsertQuickBlock,
   onOpenAdminTemplates,
+  onOpenAiSlideGenerator,
 }) => {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<SlideDeckCategory>('All');
@@ -198,6 +200,27 @@ export const SlideTemplatesDrawer: React.FC<SlideTemplatesDrawerProps> = ({
 
   return (
     <div className="slide-drawer-scroll">
+      {/* AI Auto Create Slides Hero Button */}
+      {onOpenAiSlideGenerator && (
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          style={{
+            width: '100%',
+            padding: '8px 10px',
+            fontSize: 11.5,
+            borderRadius: 11,
+            background: 'linear-gradient(135deg, #9AF2C1 0%, #7BE7D1 52%, #BCA6FF 100%)',
+            color: '#05140E',
+            boxShadow: '0 8px 22px rgba(154, 242, 193, 0.24)',
+          }}
+          onClick={onOpenAiSlideGenerator}
+          title="Describe your topic and let AI auto-generate a full multi-slide presentation deck"
+        >
+          <Sparkles size={13} /> AI Auto Create Slides
+        </button>
+      )}
+
       {/* Search + Sync Row */}
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
         <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>

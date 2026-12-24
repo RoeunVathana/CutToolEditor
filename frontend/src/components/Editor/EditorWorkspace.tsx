@@ -132,6 +132,7 @@ import {
 } from '../../data/slideDeckTemplates';
 import { CommandPalette, type CommandItem } from '../Modals/CommandPalette';
 import { AIToolsModal } from '../Modals/AIToolsModal';
+import { AISlideGeneratorModal } from '../Modals/AISlideGeneratorModal';
 import { ResizeFrameModal } from '../Modals/ResizeFrameModal';
 import { ImageCropModal } from '../Modals/ImageCropModal';
 import { MagicResizeModal } from '../Modals/MagicResizeModal';
@@ -252,6 +253,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
     project.pages.length > 1 || project.width >= 1200 ? 'slides' : 'layers'
   );
   const [showPresenterMode, setShowPresenterMode] = useState(false);
+  const [showAiSlideGen, setShowAiSlideGen] = useState(false);
   const [activeTool, setActiveTool] = useState<ToolId>('select');
   const [zoom, setZoom] = useState(() =>
     computeFitToViewport(project.width, project.height, 900, 620)
@@ -2839,6 +2841,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                 {leftPanelTab === 'slides' ? (
                   <SlideTemplatesDrawer
                     onOpenAdminTemplates={onOpenAdminTemplates}
+                    onOpenAiSlideGenerator={() => setShowAiSlideGen(true)}
                     onApplyFullDeck={(deck: SlideDeckTemplate) => {
                       const cloned = cloneSlideDeckPages(deck);
                       setHistoryPast((prev) => [
@@ -3957,6 +3960,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             );
           }}
           onOpenPresentMode={() => setShowPresenterMode(true)}
+          onOpenAiSlideGenerator={() => setShowAiSlideGen(true)}
         />
       )}
 
@@ -4182,6 +4186,49 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             />
           ) : null;
         })()}
+
+      {/* AI Auto Slide Deck Generator Modal */}
+      {showAiSlideGen && (
+        <AISlideGeneratorModal
+          mode="editor"
+          onClose={() => setShowAiSlideGen(false)}
+          onApplyToEditor={(generatedPages, deckTitle, insertMode) => {
+            if (generatedPages.length === 0) return;
+            const cloned: DesignPage[] = JSON.parse(JSON.stringify(generatedPages));
+            setHistoryPast((prev) => [...prev.slice(-24), JSON.parse(JSON.stringify(project.pages))]);
+            setHistoryFuture([]);
+            if (insertMode === 'append') {
+              const merged = [...project.pages, ...cloned];
+              onUpdateProject({
+                ...project,
+                mode: 'design',
+                pages: merged,
+                updatedAt: new Date().toISOString(),
+              });
+              setActivePageId(cloned[0].id);
+              setSelectedLayerId(null);
+              setSelectedLayerIds([]);
+              showToastMsg(`Appended ${cloned.length} AI slides ("${deckTitle}") — Press Ctrl+Z to undo.`);
+            } else {
+              onUpdateProject({
+                ...project,
+                name: deckTitle.slice(0, 48) || project.name,
+                mode: 'design',
+                width: 1280,
+                height: 720,
+                formatLabel: '1280 × 720 px · AI Slides',
+                pages: cloned,
+                updatedAt: new Date().toISOString(),
+              });
+              setActivePageId(cloned[0].id);
+              setSelectedLayerId(null);
+              setSelectedLayerIds([]);
+              setZoom(computeFitZoom(1280, 720));
+              showToastMsg(`Created ${cloned.length} AI slides ("${deckTitle}") — Press Ctrl+Z to undo.`);
+            }
+          }}
+        />
+      )}
 
       {/* Fullscreen Interactive Slide Presenter Modal */}
       {showPresenterMode && (

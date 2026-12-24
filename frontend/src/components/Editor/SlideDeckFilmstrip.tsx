@@ -40,6 +40,7 @@ interface SlideDeckFilmstripProps {
   onUpdateSlideNotes: (pageId: string, notes: string) => void;
   onUpdateSlideTransition: (pageId: string, transition: SlideTransitionType, applyAll?: boolean) => void;
   onOpenPresentMode: () => void;
+  onOpenAiSlideGenerator?: () => void;
 }
 
 const LAYOUT_PICKER_OPTIONS: Array<{ id: QuickSlideLayoutId; label: string; desc: string; dot: string }> = [
@@ -79,6 +80,7 @@ export const SlideDeckFilmstrip: React.FC<SlideDeckFilmstripProps> = ({
   onUpdateSlideNotes,
   onUpdateSlideTransition,
   onOpenPresentMode,
+  onOpenAiSlideGenerator,
 }) => {
   const [stripExpanded, setStripExpanded] = useState(true);
   const [showNotes, setShowNotes] = useState(false);
@@ -405,6 +407,18 @@ export const SlideDeckFilmstrip: React.FC<SlideDeckFilmstripProps> = ({
           </button>
 
           <div style={{ width: 1, height: 15, background: 'rgba(255,255,255,0.1)', margin: '0 2px' }} />
+
+          {onOpenAiSlideGenerator && (
+            <button
+              type="button"
+              className="btn btn-ai btn-sm"
+              style={{ padding: '3px 9px', fontSize: 11, color: '#9AF2C1' }}
+              onClick={onOpenAiSlideGenerator}
+              title="Generate a full presentation deck automatically from your prompt"
+            >
+              <Sparkles size={11} color="#9AF2C1" /> AI Slides
+            </button>
+          )}
 
           <button
             type="button"

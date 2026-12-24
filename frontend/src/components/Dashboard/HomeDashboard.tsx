@@ -74,6 +74,7 @@ import {
 } from '../../utils/videoLoadingProcess';
 import { ProjectMiniPreview } from './ProjectMiniPreview';
 import { CutToolLogo } from '../Brand/CutToolLogo';
+import { AISlideGeneratorModal } from '../Modals/AISlideGeneratorModal';
 
 type HomeRailSection = 'home' | 'projects' | 'templates' | 'brand' | 'magic';
 
@@ -167,6 +168,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
   // CutTool AI Studio Modal state
   const [showAiModal, setShowAiModal] = useState(false);
+  const [showAiSlideGen, setShowAiSlideGen] = useState(false);
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiOutput, setAiOutput] = useState('');
@@ -1400,6 +1402,19 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               >
                 <LayoutTemplate size={14} /> Templates
               </button>
+              <button
+                type="button"
+                className="ct-hero-tab"
+                style={{
+                  background: 'linear-gradient(135deg, rgba(154,242,193,0.18), rgba(188,166,255,0.22))',
+                  borderColor: 'rgba(154,242,193,0.38)',
+                  color: '#9AF2C1',
+                }}
+                onClick={() => setShowAiSlideGen(true)}
+                title="Type any prompt and let AI auto-generate a full multi-slide presentation"
+              >
+                <Wand2 size={14} /> AI Auto Slides
+              </button>
             </div>
 
             <div className="ct-hero-search-wrap">
@@ -2321,6 +2336,14 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {showAiSlideGen && (
+        <AISlideGeneratorModal
+          mode="dashboard"
+          onClose={() => setShowAiSlideGen(false)}
+          onCreateNewDeckProject={(proj) => onCreateProject(proj)}
+        />
       )}
 
       {dialog && <StudioDialogModal config={dialog} onClose={() => setDialog(null)} />}

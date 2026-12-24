@@ -368,6 +368,59 @@ export async function runMcpAgent(payload: {
   return data;
 }
 
+export type AiSlideLayoutKind =
+  | 'cover'
+  | 'agenda'
+  | 'kpi'
+  | 'two-col'
+  | 'steps'
+  | 'quote'
+  | 'closing';
+
+export type AiSlideThemeId =
+  | 'khmer-vintage'
+  | 'obsidian-aurora'
+  | 'editorial-cream'
+  | 'royal-navy'
+  | 'marketing-pop'
+  | 'clean-studio';
+
+export interface AiGeneratedSlideSpec {
+  slideNumber: number;
+  layout: AiSlideLayoutKind;
+  eyebrow?: string;
+  title: string;
+  subtitle?: string;
+  bullets?: string[];
+  metrics?: Array<{ value: string; label: string; detail?: string }>;
+  leftTitle?: string;
+  leftBody?: string;
+  rightTitle?: string;
+  rightBody?: string;
+  steps?: Array<{ step: string; title: string; detail: string }>;
+  quote?: string;
+  quoteAuthor?: string;
+  notes: string;
+}
+
+export interface AiSlideDeckOutlineResponse {
+  deckTitle: string;
+  subtitle: string;
+  recommendedThemeId: AiSlideThemeId;
+  language: 'en' | 'khmer-en';
+  source: 'gemini' | 'smart-engine';
+  slides: AiGeneratedSlideSpec[];
+}
+
+export async function generateAiSlideDeck(payload: {
+  prompt: string;
+  slideCount?: number;
+  language?: 'auto' | 'en' | 'khmer-en';
+  themeId?: 'auto' | AiSlideThemeId;
+}): Promise<AiSlideDeckOutlineResponse> {
+  return apiPost<AiSlideDeckOutlineResponse>('/api/ai/generate-slides', payload);
+}
+
 import { makeVaultMediaUrl, saveBlobToMediaVault } from '../utils/localMediaVault';
 
 export async function restoreProjectInDb(projectId: string): Promise<void> {

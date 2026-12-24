@@ -3,6 +3,7 @@ import {
   handleCaptions,
   handleEditSuggest,
   handleGenerate,
+  handleGenerateSlides,
 } from '../controllers/aiController';
 import {
   validateCaptionsBody,
@@ -13,6 +14,7 @@ import {
 const router = Router();
 
 router.post('/generate', validateGenerateBody, handleGenerate);
+router.post('/generate-slides', handleGenerateSlides);
 router.post('/edit-suggest', validateEditSuggestBody, handleEditSuggest);
 router.post('/captions', validateCaptionsBody, handleCaptions);
 
