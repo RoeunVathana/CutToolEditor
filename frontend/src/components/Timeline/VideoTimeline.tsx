@@ -2120,7 +2120,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             position: 'relative',
           }}
         >
-          {/* Top Compact Monitor Strip */}
+          {/* Top Compact Monitor Strip — Twin Obsidian-Aurora v3 Frosted Dock Capsules */}
           <div
             style={{
               width: '100%',
@@ -2132,7 +2132,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
               flexShrink: 0,
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <div className="video-dock-capsule">
               <div className="pill-tabs" style={{ padding: 2 }} title="Switch video size & aspect ratio with smooth animation">
                 {(['9:16', '16:9', '1:1', '4:5'] as VideoAspectRatio[]).map((ratio) => (
                   <button
@@ -2145,8 +2145,11 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                   </button>
                 ))}
               </div>
+
+              <div className="video-dock-divider" />
+
               <button
-                className={theaterMode ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                className={theaterMode ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
                 style={{ padding: '4px 8px', fontSize: 11 }}
                 onClick={() => setTheaterMode((v) => !v)}
                 title={theaterMode ? 'Show Side Panels' : 'Theater Mode — Expand Preview Container'}
@@ -2154,6 +2157,8 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                 {theaterMode ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
                 {theaterMode ? 'Exit Big' : 'Big Preview'}
               </button>
+
+              <div className="video-dock-divider" />
 
               {/* Smooth Video Preview Monitor Zoom Controls */}
               <div
@@ -2194,8 +2199,8 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
               <div style={{ position: 'relative' }}>
                 <button
                   type="button"
-                  className={showDurationMenu ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
-                  style={{ padding: '4px 9px', fontSize: 11, fontFamily: 'var(--mono)' }}
+                  className={showDurationMenu ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
+                  style={{ padding: '4px 8px', fontSize: 11, fontFamily: 'var(--mono)' }}
                   onClick={() => {
                     const parts = secToMinutesSeconds(effectiveDurationSec);
                     setCustomMinInput(parts.minutes);
@@ -2301,18 +2306,29 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
               </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <span className="glass-pill" style={{ fontFamily: 'var(--mono)', fontSize: 10.5 }}>
-                VO {liveDraft.voiceoverMuted ? 'MUTE' : `${liveDraft.voiceoverVolume}%`}
+            <div className="video-dock-capsule" style={{ flexWrap: 'wrap' }}>
+              <span
+                style={{
+                  fontFamily: 'var(--mono)',
+                  fontSize: 10.5,
+                  color: '#CBD5E1',
+                  padding: '2px 7px',
+                  borderRadius: 7,
+                  background: 'rgba(255,255,255,0.045)',
+                  border: '1px solid rgba(255,255,255,0.07)',
+                }}
+              >
+                VO <strong style={{ color: 'var(--accent)' }}>{liveDraft.voiceoverMuted ? 'MUTE' : `${liveDraft.voiceoverVolume}%`}</strong>
+                {' · '}
+                BGM <strong style={{ color: 'var(--accent-secondary)' }}>{liveDraft.backgroundMusicMuted ? 'MUTE' : `${liveDraft.backgroundMusicVolume}%`}</strong>
               </span>
-              <span className="glass-pill" style={{ fontFamily: 'var(--mono)', fontSize: 10.5 }}>
-                BGM {liveDraft.backgroundMusicMuted ? 'MUTE' : `${liveDraft.backgroundMusicVolume}%`}
-              </span>
-              <button className="btn btn-secondary btn-sm" onClick={handleDownloadWavMix} title="Export WAV audio mix">
-                <Music size={12} /> WAV
+              <div className="video-dock-divider" />
+              <button className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={handleDownloadWavMix} title="Export WAV audio mix">
+                <Music size={12} color="var(--accent)" /> WAV
               </button>
               <button
                 className="btn btn-ai btn-sm"
+                style={{ padding: '4px 10px', fontSize: 11 }}
                 disabled={exportingVideoPct !== null}
                 onClick={() => void handleExportCutWebm()}
                 title="Render your exact cut timeline, filters, transitions & captions to WebM video"
@@ -2328,7 +2344,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                   </>
                 )}
               </button>
-              <button className="btn btn-primary btn-sm" onClick={handleExportVersion}>
+              <button className="btn btn-primary btn-sm" style={{ padding: '4px 10px', fontSize: 11 }} onClick={handleExportVersion}>
                 <Download size={12} /> Export v{exportHistory.length + 1}
               </button>
             </div>
@@ -2909,26 +2925,14 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             </div>
           </div>
 
-          {/* Sleek Transport Control Pill */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-              background: 'rgba(14, 19, 30, 0.92)',
-              backdropFilter: 'blur(12px)',
-              border: '1px solid var(--border-strong)',
-              borderRadius: 999,
-              padding: '5px 12px',
-              boxShadow: '0 12px 32px rgba(0,0,0,0.48)',
-            }}
-          >
+          {/* Sleek Obsidian-Aurora v3 Transport Control Capsule */}
+          <div className="video-transport-dock">
             <button className="icon-btn" style={{ width: 28, height: 28 }} onClick={() => setPlayhead(0)} title="Start (Home)">
               <SkipBack size={14} />
             </button>
             <button
               className="btn btn-primary btn-sm"
-              style={{ borderRadius: 999, padding: '6px 15px' }}
+              style={{ borderRadius: 999, padding: '6px 16px' }}
               onClick={handleTogglePlay}
             >
               {isPlaying ? <Pause size={14} /> : <Play size={14} />}
@@ -2949,10 +2953,12 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             >
               {masterMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
             </button>
+            <div className="video-dock-divider" />
             <span
               style={{
                 fontFamily: 'var(--mono)',
                 fontSize: 12,
+                fontWeight: 600,
                 color: '#F8FAFC',
                 minWidth: 118,
                 textAlign: 'center',
@@ -2963,6 +2969,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                 / {formatTimecode(effectiveDurationSec)}
               </span>
             </span>
+            <div className="video-dock-divider" />
             <div className="pill-tabs" style={{ padding: 2 }}>
               {[0.5, 1, 1.5, 2].map((s) => (
                 <button
@@ -3527,11 +3534,10 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
 
                       return (
                         <div
+                          className="panel-hero-aurora"
                           style={{
-                            padding: 10,
-                            borderRadius: 10,
-                            background: 'rgba(154, 242, 193, 0.055)',
-                            border: '1px solid rgba(154, 242, 193, 0.22)',
+                            padding: 11,
+                            borderRadius: 13,
                             display: 'flex',
                             flexDirection: 'column',
                             gap: 8,
@@ -4493,14 +4499,14 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
           flexShrink: 0,
         }}
       >
-        {/* CapCut Timeline Cutting Action Bar */}
+        {/* CapCut Timeline Cutting Action Bar — Obsidian-Aurora v3 Grouped Clusters */}
         <div
+          className="timeline-toolbar-aurora"
           style={{
             padding: '7px 12px',
-            borderBottom: '1px solid var(--border)',
             display: 'flex',
             alignItems: 'center',
-            gap: 6,
+            gap: 8,
             flexWrap: 'nowrap',
             overflowX: 'auto',
           }}
@@ -4529,84 +4535,88 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             </button>
           </div>
 
-          <button className="btn btn-secondary btn-sm" onClick={handleSplitAtPlayhead} title="Split clip at playhead (S / Ctrl+B)">
-            <Scissors size={12} /> Split
-          </button>
-          <button className="btn btn-secondary btn-sm" onClick={handleTrimLeftQ} title="CapCut Trim Left to playhead & close gap (Q)">
-            <ArrowLeftToLine size={12} /> Trim L
-          </button>
-          <button className="btn btn-secondary btn-sm" onClick={handleTrimRightW} title="CapCut Trim Right to playhead & close gap (W)">
-            <ArrowRightToLine size={12} /> Trim R
-          </button>
-          <button className="btn btn-secondary btn-sm" onClick={handleFreezeFrame} title="Insert 2s Freeze Frame at playhead (F)">
-            <Snowflake size={12} color="#38bdf8" /> Freeze
-          </button>
-          <button
-            className="btn btn-ai btn-sm"
-            onClick={() => handleToggleKeyframeAtPlayhead()}
-            title="Add or Remove Scale/Position Keyframe ◆ at Playhead (Shift+K)"
-          >
-            <Diamond size={11} color="#FDE047" fill="#FDE047" /> Keyframe
-          </button>
-          <button
-            className="btn btn-secondary btn-sm"
-            disabled={!selectedClip}
-            onClick={handleRippleDelete}
-            title="Ripple Delete selected clip & close gap (Shift+Del)"
-          >
-            <Trash2 size={12} color="#FCA5A5" /> Ripple Del
-          </button>
+          <div className="timeline-tool-cluster">
+            <button className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={handleSplitAtPlayhead} title="Split clip at playhead (S / Ctrl+B)">
+              <Scissors size={12} color="var(--accent)" /> Split
+            </button>
+            <button className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={handleTrimLeftQ} title="CapCut Trim Left to playhead & close gap (Q)">
+              <ArrowLeftToLine size={12} /> Trim L
+            </button>
+            <button className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={handleTrimRightW} title="CapCut Trim Right to playhead & close gap (W)">
+              <ArrowRightToLine size={12} /> Trim R
+            </button>
+            <button className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={handleFreezeFrame} title="Insert 2s Freeze Frame at playhead (F)">
+              <Snowflake size={12} color="#38bdf8" /> Freeze
+            </button>
+            <button
+              className="btn btn-ai btn-sm"
+              style={{ padding: '4px 9px', fontSize: 11 }}
+              onClick={() => handleToggleKeyframeAtPlayhead()}
+              title="Add or Remove Scale/Position Keyframe ◆ at Playhead (Shift+K)"
+            >
+              <Diamond size={11} color="#FDE047" fill="#FDE047" /> Keyframe
+            </button>
+            <button
+              className="btn btn-ghost btn-sm"
+              style={{ padding: '4px 8px', fontSize: 11, color: '#FCA5A5' }}
+              disabled={!selectedClip}
+              onClick={handleRippleDelete}
+              title="Ripple Delete selected clip & close gap (Shift+Del)"
+            >
+              <Trash2 size={12} color="#FCA5A5" /> Ripple Del
+            </button>
+          </div>
 
-          <div style={{ width: 1, height: 18, background: 'var(--border)', flexShrink: 0 }} />
+          <div className="timeline-tool-cluster">
+            <button
+              className="icon-btn"
+              style={{ width: 26, height: 26 }}
+              disabled={clipPast.length === 0}
+              onClick={handleUndoClips}
+              title="Undo timeline cut (Ctrl+Z)"
+            >
+              <Undo2 size={13} />
+            </button>
+            <button
+              className="icon-btn"
+              style={{ width: 26, height: 26 }}
+              disabled={clipFuture.length === 0}
+              onClick={handleRedoClips}
+              title="Redo timeline cut (Ctrl+Shift+Z)"
+            >
+              <Redo2 size={13} />
+            </button>
+            <button
+              className={snapEnabled ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
+              style={{ padding: '4px 8px', fontSize: 11 }}
+              onClick={() => setSnapEnabled((s) => !s)}
+              title="Toggle Magnetic Edge Snap (N)"
+            >
+              <Magnet size={12} /> Snap
+            </button>
+          </div>
 
-          <button
-            className="icon-btn"
-            style={{ width: 28, height: 28 }}
-            disabled={clipPast.length === 0}
-            onClick={handleUndoClips}
-            title="Undo timeline cut (Ctrl+Z)"
-          >
-            <Undo2 size={13} />
-          </button>
-          <button
-            className="icon-btn"
-            style={{ width: 28, height: 28 }}
-            disabled={clipFuture.length === 0}
-            onClick={handleRedoClips}
-            title="Redo timeline cut (Ctrl+Shift+Z)"
-          >
-            <Redo2 size={13} />
-          </button>
-
-          <button
-            className={snapEnabled ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
-            style={{ padding: '4px 8px', fontSize: 11 }}
-            onClick={() => setSnapEnabled((s) => !s)}
-            title="Toggle Magnetic Edge Snap (N)"
-          >
-            <Magnet size={12} /> Snap
-          </button>
-
-          <div style={{ width: 1, height: 18, background: 'var(--border)', flexShrink: 0 }} />
-
-          <button className="btn btn-secondary btn-sm" onClick={() => handleAddClip('video')}>
-            <Plus size={11} /> Video
-          </button>
-          <button className="btn btn-secondary btn-sm" onClick={() => handleAddClip('text')}>
-            <Plus size={11} /> Text
-          </button>
-          <button className="btn btn-secondary btn-sm" onClick={() => handleAddClip('audio')}>
-            <Music size={11} /> Audio
-          </button>
-          <button
-            className="btn btn-primary btn-sm"
-            onClick={handleGenerateCaptions}
-            disabled={generatingCaptions}
-          >
-            <Captions size={12} />
-            <Sparkles size={10} />
-            {generatingCaptions ? '…' : 'AI Sub'}
-          </button>
+          <div className="timeline-tool-cluster">
+            <button className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => handleAddClip('video')}>
+              <Plus size={11} color="#818cf8" /> Video
+            </button>
+            <button className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => handleAddClip('text')}>
+              <Plus size={11} color="#f472b6" /> Text
+            </button>
+            <button className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => handleAddClip('audio')}>
+              <Music size={11} color="#34d399" /> Audio
+            </button>
+            <button
+              className="btn btn-primary btn-sm"
+              style={{ padding: '4px 9px', fontSize: 11 }}
+              onClick={handleGenerateCaptions}
+              disabled={generatingCaptions}
+            >
+              <Captions size={12} />
+              <Sparkles size={10} />
+              {generatingCaptions ? '…' : 'AI Sub'}
+            </button>
+          </div>
 
           {/* CapCut / Premiere Pro Focal-Point Timeline Zoom Cluster */}
           <div

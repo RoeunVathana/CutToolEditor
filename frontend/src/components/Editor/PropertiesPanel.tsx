@@ -1371,17 +1371,23 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
       {/* IMAGE CONTROLS (prioritized at top when image is selected!) */}
       {layer.type === 'image' && (
         <>
-          <div
-            className="panel-section"
-            style={{
-              background:
-                'linear-gradient(145deg, rgba(154,242,193,0.08) 0%, rgba(188,166,255,0.07) 100%)',
-              borderColor: 'rgba(154, 242, 193, 0.24)',
-            }}
-          >
+          <div className="panel-section panel-hero-aurora">
             <div className="panel-title">
-              <span style={{ color: 'var(--accent)' }}>AI Cutout Studio</span>
-              <span className="badge" style={{ fontSize: 9.5 }}>HD</span>
+              <span style={{ color: 'var(--accent)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <Sparkles size={12} /> AI Cutout Studio
+              </span>
+              <span
+                className="badge"
+                style={{
+                  fontSize: 9,
+                  padding: '2px 7px',
+                  color: '#9AF2C1',
+                  background: 'rgba(154, 242, 193, 0.14)',
+                  borderColor: 'rgba(154, 242, 193, 0.35)',
+                }}
+              >
+                NEURAL HD
+              </span>
             </div>
             {onQuickRemoveBackgroundAI && (
               <button
@@ -1478,29 +1484,75 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
 
             <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Shape Mask Cutout</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 5 }}>
-              {IMAGE_MASK_OPTIONS.map((m) => (
-                <button
-                  key={m.id}
-                  className={
-                    (layer.maskShape || 'none') === m.id
-                      ? 'btn btn-primary btn-sm'
-                      : 'btn btn-secondary btn-sm'
+              {IMAGE_MASK_OPTIONS.map((m) => {
+                const active = (layer.maskShape || 'none') === m.id;
+                const renderMaskGlyph = () => {
+                  switch (m.id) {
+                    case 'circle':
+                      return <circle cx="10" cy="10" r="7" fill="currentColor" opacity={active ? 0.9 : 0.65} />;
+                    case 'pill':
+                      return <rect x="2" y="5" width="16" height="10" rx="5" fill="currentColor" opacity={active ? 0.9 : 0.65} />;
+                    case 'arch':
+                      return <path d="M4 17 V9 A6 6 0 0 1 16 9 V17 Z" fill="currentColor" opacity={active ? 0.9 : 0.65} />;
+                    case 'hexagon':
+                      return <polygon points="10,2 17,6 17,14 10,18 3,14 3,6" fill="currentColor" opacity={active ? 0.9 : 0.65} />;
+                    case 'diamond':
+                      return <polygon points="10,2 18,10 10,18 2,10" fill="currentColor" opacity={active ? 0.9 : 0.65} />;
+                    case 'star':
+                      return (
+                        <polygon
+                          points="10,2 12.4,7.2 18,7.9 13.8,11.7 14.9,17.4 10,14.5 5.1,17.4 6.2,11.7 2,7.9 7.6,7.2"
+                          fill="currentColor"
+                          opacity={active ? 0.9 : 0.65}
+                        />
+                      );
+                    case 'heart':
+                      return (
+                        <path
+                          d="M10 17 C10 17 3 12.6 3 7.8 C3 5.2 5 3.5 7.2 3.5 C8.6 3.5 9.5 4.2 10 5.2 C10.5 4.2 11.4 3.5 12.8 3.5 C15 3.5 17 5.2 17 7.8 C17 12.6 10 17 10 17 Z"
+                          fill="currentColor"
+                          opacity={active ? 0.9 : 0.65}
+                        />
+                      );
+                    default:
+                      return (
+                        <rect
+                          x="3"
+                          y="3"
+                          width="14"
+                          height="14"
+                          rx="2"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.6"
+                          strokeDasharray="3 2"
+                        />
+                      );
                   }
-                  style={{ fontSize: 10, padding: '4px 2px' }}
-                  onClick={() =>
-                    onUpdateLayer(
-                      layer.id,
-                      {
-                        maskShape: m.id,
-                        ...(m.id !== 'none' ? { cornerRadius: 0 } : {}),
-                      },
-                      true
-                    )
-                  }
-                >
-                  {m.label}
-                </button>
-              ))}
+                };
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={`mask-chip-btn${active ? ' active' : ''}`}
+                    onClick={() =>
+                      onUpdateLayer(
+                        layer.id,
+                        {
+                          maskShape: m.id,
+                          ...(m.id !== 'none' ? { cornerRadius: 0 } : {}),
+                        },
+                        true
+                      )
+                    }
+                  >
+                    <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true">
+                      {renderMaskGlyph()}
+                    </svg>
+                    <span>{m.label}</span>
+                  </button>
+                );
+              })}
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
@@ -1560,18 +1612,36 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
 
             <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Drop Shadow</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 5 }}>
-              {(['none', 'soft', 'elevated', 'glow'] as const).map((sh) => (
-                <button
-                  key={sh}
-                  className={
-                    (layer.shadow || 'none') === sh ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'
-                  }
-                  style={{ fontSize: 10.5, padding: '4px 3px', textTransform: 'capitalize' }}
-                  onClick={() => onUpdateLayer(layer.id, { shadow: sh }, true)}
-                >
-                  {sh}
-                </button>
-              ))}
+              {(
+                [
+                  { id: 'none', label: 'None', glow: 'none' },
+                  { id: 'soft', label: 'Soft', glow: '0 4px 10px rgba(0,0,0,0.65)' },
+                  { id: 'elevated', label: 'Deep', glow: '0 8px 18px rgba(0,0,0,0.85)' },
+                  { id: 'glow', label: 'Aurora', glow: '0 0 12px rgba(154,242,193,0.75)' },
+                ] as const
+              ).map((sh) => {
+                const active = (layer.shadow || 'none') === sh.id;
+                return (
+                  <button
+                    key={sh.id}
+                    type="button"
+                    className={`mask-chip-btn${active ? ' active' : ''}`}
+                    onClick={() => onUpdateLayer(layer.id, { shadow: sh.id }, true)}
+                  >
+                    <span
+                      style={{
+                        width: 18,
+                        height: 12,
+                        borderRadius: 4,
+                        background: active ? '#9AF2C1' : '#64748B',
+                        boxShadow: sh.glow,
+                        display: 'block',
+                      }}
+                    />
+                    <span>{sh.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -1586,15 +1656,25 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 Reset
               </button>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
-              {(['none', 'warm', 'cool', 'vivid', 'studio', 'bw'] as const).map((preset) => (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+              {(
+                [
+                  { id: 'none', label: 'Original', grad: 'linear-gradient(135deg, #334155 0%, #64748B 52%, #CBD5E1 100%)' },
+                  { id: 'warm', label: 'Warm', grad: 'linear-gradient(135deg, #EA580C 0%, #F59E0B 55%, #FDE68A 100%)' },
+                  { id: 'cool', label: 'Cool', grad: 'linear-gradient(135deg, #1D4ED8 0%, #0EA5E9 55%, #A5F3FC 100%)' },
+                  { id: 'vivid', label: 'Vivid', grad: 'linear-gradient(135deg, #EC4899 0%, #8B5CF6 50%, #34D399 100%)' },
+                  { id: 'studio', label: 'Studio', grad: 'linear-gradient(135deg, #0F172A 0%, #475569 52%, #9AF2C1 100%)' },
+                  { id: 'bw', label: 'B&W', grad: 'linear-gradient(135deg, #09090B 0%, #52525B 52%, #F4F4F5 100%)' },
+                ] as const
+              ).map((preset) => (
                 <button
-                  key={preset}
-                  className={filters.preset === preset ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
-                  style={{ textTransform: 'capitalize', padding: '5px 4px' }}
-                  onClick={() => updateFilter({ preset })}
+                  key={preset.id}
+                  type="button"
+                  className={`filter-swatch-card${filters.preset === preset.id ? ' active' : ''}`}
+                  onClick={() => updateFilter({ preset: preset.id })}
                 >
-                  {preset}
+                  <span className="filter-swatch-preview" style={{ background: preset.grad }} />
+                  <span>{preset.label}</span>
                 </button>
               ))}
             </div>

@@ -1,15 +1,25 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
+  ClipboardPaste,
+  Component,
   Copy,
   Crop,
+  Eye,
+  EyeOff,
   FlipHorizontal2,
+  FlipVertical2,
+  Lock,
   Maximize,
   MessageSquare,
   Paintbrush,
+  Palette,
   RotateCw,
   ScanSearch,
   Sparkles,
   Trash2,
+  Unlock,
 } from 'lucide-react';
 import type { CanvasLayer, CommentPin, ToolId } from '../../types/studio';
 import { buildFilterCss } from '../../utils/canvasHelpers';
@@ -689,6 +699,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       }}
     >
       <div
+        className="artboard-stage-frame"
         style={{
           margin: 'auto',
           width: width * zoom,
@@ -696,38 +707,38 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
           transform: `translate(${panOffset.x}px, ${panOffset.y}px)`,
           position: 'relative',
           flexShrink: 0,
-          boxShadow:
-            '0 34px 90px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255,255,255,0.12), 0 0 40px rgba(154,242,193,0.06)',
-          borderRadius: 8,
         }}
       >
-        {/* Figma-Style Floating Artboard Header Pill */}
+        {/* Figma-Style Frosted Floating Artboard Header Pill */}
         {!previewMode && !showRulers && (
           <div
+            className="artboard-header-pill"
             style={{
               position: 'absolute',
-              top: -28,
+              top: -36,
               left: 0,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 8,
-              fontSize: 11,
-              fontWeight: 600,
-              color: 'var(--text-secondary)',
-              pointerEvents: 'none',
-              whiteSpace: 'nowrap',
             }}
           >
-            <span style={{ color: '#E2E8F0' }}>{pageName || 'Artboard'}</span>
+            <span
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: '50%',
+                background: 'var(--accent)',
+                boxShadow: '0 0 8px var(--accent)',
+                flexShrink: 0,
+              }}
+            />
+            <span style={{ color: '#F1F5F9', fontWeight: 700 }}>{pageName || 'Artboard'}</span>
             <span
               style={{
                 fontFamily: 'var(--mono)',
                 fontSize: 10,
-                color: 'var(--text-muted)',
+                color: '#9AF2C1',
                 padding: '1px 6px',
-                borderRadius: 5,
-                background: 'rgba(255,255,255,0.05)',
-                border: '1px solid var(--border)',
+                borderRadius: 999,
+                background: 'rgba(154, 242, 193, 0.1)',
+                border: '1px solid rgba(154, 242, 193, 0.25)',
               }}
             >
               {width} × {height}
@@ -1574,60 +1585,103 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
         </div>
       )}
 
-      {/* Right-Click Context Menu */}
-      {contextMenu && onLayerContextAction && (
-        <div
-          style={{
-            position: 'fixed',
-            left: contextMenu.x,
-            top: contextMenu.y,
-            width: 192,
-            background: 'var(--bg-elevated)',
-            border: '1px solid var(--border-strong)',
-            borderRadius: 10,
-            padding: 4,
-            boxShadow: '0 16px 36px rgba(0,0,0,0.6)',
-            zIndex: 90,
-          }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {(
-            [
-              ['zoom-selection', 'Zoom to Selection (Shift+2)'],
-              ['fit-canvas', 'Fit to Canvas'],
-              ['flip-x', 'Flip Horizontal (Shift+H)'],
-              ['flip-y', 'Flip Vertical (Shift+V)'],
-              ['rotate-90', 'Rotate 90° CW'],
-              ['copy-style', 'Copy Style (Ctrl+Alt+C)'],
-              ['paste-style', 'Paste Style (Ctrl+Alt+V)'],
-              ['save-component', 'Save as Reusable Component'],
-              ['duplicate', 'Duplicate (Ctrl+J)'],
-              ['forward', 'Bring Forward (Ctrl+])'],
-              ['backward', 'Send Backward (Ctrl+[)'],
-              ['lock', 'Lock / Unlock (Ctrl+L)'],
-              ['hide', 'Hide Layer (Ctrl+H)'],
-              ['delete', 'Delete Layer (Del)'],
-            ] as const
-          ).map(([action, label]) => (
-            <button
-              key={action}
-              className="btn btn-ghost"
-              style={{
-                width: '100%',
-                justifyContent: 'flex-start',
-                fontSize: 12,
-                color: action === 'delete' ? 'var(--danger)' : 'var(--text-primary)',
-              }}
-              onClick={() => {
-                onLayerContextAction(contextMenu.layerId, action);
-                setContextMenu(null);
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
+      {/* Flagship Grouped Frosted-Glass Context Menu */}
+      {contextMenu && onLayerContextAction && (() => {
+        const ctxLayer = layers.find((l) => l.id === contextMenu.layerId);
+        const menuW = 248;
+        const menuH = 486;
+        const clampedX =
+          typeof window !== 'undefined'
+            ? Math.max(10, Math.min(contextMenu.x, window.innerWidth - menuW - 10))
+            : contextMenu.x;
+        const clampedY =
+          typeof window !== 'undefined'
+            ? Math.max(10, Math.min(contextMenu.y, window.innerHeight - menuH - 10))
+            : contextMenu.y;
+
+        type CtxEntry =
+          | { divider: true; key: string }
+          | {
+              divider?: false;
+              action: LayerContextAction;
+              label: string;
+              kbd?: string;
+              icon: React.ReactNode;
+              danger?: boolean;
+            };
+
+        const menuItems: CtxEntry[] = [
+          { action: 'zoom-selection', label: 'Zoom to Selection', kbd: '⇧2', icon: <ScanSearch size={13.5} /> },
+          { action: 'fit-canvas', label: 'Fit to Canvas', icon: <Maximize size={13.5} /> },
+          { divider: true, key: 'div-transform' },
+          { action: 'flip-x', label: 'Flip Horizontal', kbd: '⇧H', icon: <FlipHorizontal2 size={13.5} /> },
+          { action: 'flip-y', label: 'Flip Vertical', kbd: '⇧V', icon: <FlipVertical2 size={13.5} /> },
+          { action: 'rotate-90', label: 'Rotate 90° CW', icon: <RotateCw size={13.5} /> },
+          { divider: true, key: 'div-style' },
+          { action: 'copy-style', label: 'Copy Style', kbd: '⌃⌥C', icon: <Palette size={13.5} /> },
+          { action: 'paste-style', label: 'Paste Style', kbd: '⌃⌥V', icon: <ClipboardPaste size={13.5} /> },
+          { action: 'save-component', label: 'Save as Component', icon: <Component size={13.5} /> },
+          { divider: true, key: 'div-arrange' },
+          { action: 'duplicate', label: 'Duplicate Layer', kbd: '⌃J', icon: <Copy size={13.5} /> },
+          { action: 'forward', label: 'Bring Forward', kbd: '⌃]', icon: <ArrowUp size={13.5} /> },
+          { action: 'backward', label: 'Send Backward', kbd: '⌃[', icon: <ArrowDown size={13.5} /> },
+          {
+            action: 'lock',
+            label: ctxLayer?.locked ? 'Unlock Layer' : 'Lock Layer',
+            kbd: '⌃L',
+            icon: ctxLayer?.locked ? <Unlock size={13.5} /> : <Lock size={13.5} />,
+          },
+          {
+            action: 'hide',
+            label: ctxLayer?.visible === false ? 'Show Layer' : 'Hide Layer',
+            kbd: '⌃H',
+            icon: ctxLayer?.visible === false ? <Eye size={13.5} /> : <EyeOff size={13.5} />,
+          },
+          { divider: true, key: 'div-danger' },
+          { action: 'delete', label: 'Delete Layer', kbd: 'Del', icon: <Trash2 size={13.5} />, danger: true },
+        ];
+
+        return (
+          <div
+            className="ctx-menu"
+            role="menu"
+            style={{ left: clampedX, top: clampedY }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="ctx-menu-header">
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {ctxLayer?.name || 'Selected Layer'}
+              </span>
+              <span className="badge" style={{ fontSize: 9, padding: '1px 6px', textTransform: 'uppercase' }}>
+                {ctxLayer?.type || 'layer'}
+              </span>
+            </div>
+
+            {menuItems.map((entry) =>
+              entry.divider ? (
+                <div key={entry.key} className="ctx-menu-divider" />
+              ) : (
+                <button
+                  key={entry.action}
+                  type="button"
+                  role="menuitem"
+                  className={`ctx-menu-item${entry.danger ? ' danger' : ''}`}
+                  onClick={() => {
+                    onLayerContextAction(contextMenu.layerId, entry.action);
+                    setContextMenu(null);
+                  }}
+                >
+                  <span className="ctx-menu-left">
+                    <span className="ctx-menu-icon">{entry.icon}</span>
+                    <span>{entry.label}</span>
+                  </span>
+                  {entry.kbd && <kbd className="ctx-menu-kbd">{entry.kbd}</kbd>}
+                </button>
+              )
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 };

@@ -1730,15 +1730,12 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
       className="editor-shell"
       style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}
     >
-      {/* Top Bar — Sleek Frosted Glass Studio Header (100% Responsive, Zero Right Clipping!) */}
+      {/* Top Bar — Obsidian-Aurora v3 Frosted Glass Studio Header */}
       <header
-        className="editor-topbar"
+        className="editor-topbar editor-topbar-aurora"
         style={{
           height: 58,
-          borderBottom: '1px solid var(--border)',
-          background: 'rgba(10, 14, 22, 0.92)',
-          backdropFilter: 'blur(16px)',
-          padding: '0 12px',
+          padding: '0 14px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -1746,7 +1743,6 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           flexShrink: 0,
           position: 'relative',
           zIndex: 30,
-          boxShadow: '0 8px 28px rgba(0, 0, 0, 0.35)',
         }}
       >
         {/* Left: Brand Mark + Back + Editable Title + Status Pill */}
@@ -2465,14 +2461,13 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         </div>
       ) : (
         <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
-          {/* Left Labeled Tool Rail */}
+          {/* Left Labeled Tool Rail — Obsidian-Aurora v3 Glass Rail */}
           {!previewMode && (
             <nav
               aria-label="Editor tools"
+              className="tool-rail-shell"
               style={{
-                width: 70,
-                borderRight: '1px solid var(--border)',
-                background: 'var(--bg-panel)',
+                width: 72,
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
@@ -3562,15 +3557,13 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Bottom Status & Pro Zoom Console (Fully Responsive!) */}
+      {/* Bottom Status & Pro Zoom Console (Obsidian-Aurora v3 Glass Footer) */}
       {project.mode === 'design' && (
         <footer
-          className="editor-footer"
+          className="editor-footer editor-footer-glass"
           style={{
-            height: 40,
-            borderTop: '1px solid var(--border)',
-            background: 'var(--bg-panel)',
-            padding: '0 12px',
+            height: 42,
+            padding: '0 14px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -3639,7 +3632,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               step={5}
               value={Math.round(zoom * 100)}
               onChange={(e) => setZoom(clampZoom(Number(e.target.value) / 100))}
-              style={{ width: 84, accentColor: '#9AF2C1', cursor: 'pointer' }}
+              style={{ width: 90 }}
             />
 
             <button
