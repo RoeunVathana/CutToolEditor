@@ -137,6 +137,17 @@ import {
   StudioAudioPreviewEngine,
 } from '../../utils/audioPreviewEngine';
 import { StudioAlertToast } from '../Modals/StudioAlertToast';
+import { VideoLoadingPopup } from '../Modals/VideoLoadingPopup';
+import {
+  computeActiveStepIndex,
+  computeMultiFileProgress,
+  createVideoLoadingState,
+  formatMediaFileSize,
+  formatTransferProgress,
+  formatVideoDurationBadge,
+  mapUploadProgressToStage,
+  type VideoLoadingState,
+} from '../../utils/videoLoadingProcess';
 
 interface VideoTimelineProps {
   focusMode?: 'video' | 'audio';
@@ -443,6 +454,95 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     return resolveStudioMediaUrl(rawUrl);
   };
   const [isImportingMedia, setIsImportingMedia] = useState(false);
+  const [videoLoadingPopup, setVideoLoadingPopup] = useState<VideoLoadingState | null>(() => {
+    const primaryVideo = clips.find((c) => c.track === 'video');
+    return createVideoLoadingState('open-studio', {
+      title: primaryVideo ? `Opening "${primaryVideo.name}"` : `Opening "${projectTitle}"`,
+      subtitle: primaryVideo?.mediaUrl
+        ? 'Buffering HD video stream, audio channels & timeline tracks…'
+        : 'Preparing cinema monitor, audio mixer & multi-track timeline…',
+      fileName: primaryVideo?.name,
+      durationLabel: primaryVideo ? formatVideoDurationBadge(primaryVideo.durationSec) : undefined,
+      thumbnailSrc: primaryVideo?.thumbnailSrc,
+      progress: 18,
+    });
+  });
+  const [isVideoBuffering, setIsVideoBuffering] = useState(false);
+  const videoLoadingOpenedAtRef = useRef<number>(0);
+  const videoLoadingTimersRef = useRef<number[]>([]);
+  const importAbortRef = useRef<AbortController | null>(null);
+  const loadedVideoUrlsRef = useRef<Set<string>>(new Set());
+  const bufferDelayTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    videoLoadingOpenedAtRef.current = Date.now();
+  }, []);
+
+  const clearVideoLoadingTimers = () => {
+    videoLoadingTimersRef.current.forEach((id) => window.clearTimeout(id));
+    videoLoadingTimersRef.current = [];
+  };
+
+  const dismissVideoLoadingPopup = () => {
+    clearVideoLoadingTimers();
+    setVideoLoadingPopup(null);
+  };
+
+  const openVideoLoadingPopup = (nextState: VideoLoadingState) => {
+    clearVideoLoadingTimers();
+    videoLoadingOpenedAtRef.current = Date.now();
+    setVideoLoadingPopup(nextState);
+  };
+
+  const finishVideoLoadingPopup = (finalSubtitle?: string, minVisibleMs = 460) => {
+    clearVideoLoadingTimers();
+    const elapsed = Date.now() - videoLoadingOpenedAtRef.current;
+    const waitMs = Math.max(0, minVisibleMs - elapsed);
+
+    const runComplete = () => {
+      setVideoLoadingPopup((prev) => {
+        if (!prev) return null;
+        return {
+          ...prev,
+          progress: 100,
+          activeStepIndex: Math.max(0, prev.steps.length - 1),
+          subtitle: finalSubtitle || 'Video ready to edit!',
+          cancellable: false,
+        };
+      });
+      const exitTimer = window.setTimeout(() => {
+        setVideoLoadingPopup((prev) => (prev ? { ...prev, exiting: true } : null));
+        const closeTimer = window.setTimeout(() => {
+          setVideoLoadingPopup(null);
+        }, 260);
+        videoLoadingTimersRef.current.push(closeTimer);
+      }, 220);
+      videoLoadingTimersRef.current.push(exitTimer);
+    };
+
+    if (waitMs > 0) {
+      const delayTimer = window.setTimeout(runComplete, waitMs);
+      videoLoadingTimersRef.current.push(delayTimer);
+    } else {
+      runComplete();
+    }
+  };
+
+  const handleCancelVideoImport = () => {
+    importAbortRef.current?.abort();
+    importAbortRef.current = null;
+    setIsImportingMedia(false);
+    dismissVideoLoadingPopup();
+    flashCutNotice('Video loading cancelled.');
+  };
+
+  useEffect(() => {
+    return () => {
+      videoLoadingTimersRef.current.forEach((id) => window.clearTimeout(id));
+      if (bufferDelayTimerRef.current) window.clearTimeout(bufferDelayTimerRef.current);
+      importAbortRef.current?.abort();
+    };
+  }, []);
   const [draggingBinItem, setDraggingBinItem] = useState<MediaBinItem | null>(null);
   const [timelineDropPreview, setTimelineDropPreview] = useState<{
     track: VideoClip['track'];
@@ -889,6 +989,69 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   const activeSfxClips = clips.filter(
     (c) => c.track === 'sfx' && playhead >= c.startSec && playhead < c.startSec + c.durationSec
   );
+  const activeVideoSrc =
+    activeVideoClip?.mediaUrl &&
+    !activeVideoClip.isFrozen &&
+    !expiredClipIds.includes(activeVideoClip.id)
+      ? resolveLiveMediaSrc(activeVideoClip.mediaUrl)
+      : '';
+
+  const markVideoSourceReady = (src: string) => {
+    if (bufferDelayTimerRef.current) {
+      window.clearTimeout(bufferDelayTimerRef.current);
+      bufferDelayTimerRef.current = null;
+    }
+    setIsVideoBuffering(false);
+    if (src) loadedVideoUrlsRef.current.add(src);
+    if (
+      videoLoadingPopup?.open &&
+      !videoLoadingPopup.exiting &&
+      (videoLoadingPopup.kind === 'open-studio' || videoLoadingPopup.kind === 'open-clip')
+    ) {
+      finishVideoLoadingPopup('Video loaded & ready to edit!', 480);
+    }
+  };
+
+  // Smooth progress glide & guaranteed failsafe auto-complete for studio/clip open popups
+  const activePopupKind = videoLoadingPopup?.open && !videoLoadingPopup.exiting ? videoLoadingPopup.kind : null;
+  useEffect(() => {
+    if (activePopupKind !== 'open-studio' && activePopupKind !== 'open-clip') return;
+
+    const tickId = window.setInterval(() => {
+      setVideoLoadingPopup((prev) => {
+        if (!prev || prev.exiting || prev.progress >= 88) return prev;
+        const delta = prev.progress < 48 ? 11 : prev.progress < 74 ? 7 : 3;
+        const nextPct = Math.min(88, prev.progress + delta);
+        return {
+          ...prev,
+          progress: nextPct,
+          activeStepIndex: computeActiveStepIndex(nextPct, prev.steps.length),
+        };
+      });
+    }, 95);
+
+    const alreadyDecoded =
+      Boolean(activeVideoSrc) &&
+      (loadedVideoUrlsRef.current.has(activeVideoSrc) ||
+        Boolean(videoRef.current && videoRef.current.readyState >= 2));
+
+    let fallbackTimer: number;
+    if (!activeVideoSrc || alreadyDecoded) {
+      fallbackTimer = window.setTimeout(() => {
+        if (activeVideoSrc) loadedVideoUrlsRef.current.add(activeVideoSrc);
+        finishVideoLoadingPopup('Video studio ready!', 520);
+      }, 620);
+    } else {
+      fallbackTimer = window.setTimeout(() => {
+        finishVideoLoadingPopup('Video studio ready!', 0);
+      }, 2600);
+    }
+
+    return () => {
+      window.clearInterval(tickId);
+      window.clearTimeout(fallbackTimer);
+    };
+  }, [activePopupKind, activeVideoSrc]);
 
   // Unlock browser Web Audio & kick off <video>/<audio> inside user click gesture so Chrome NEVER blocks sound!
   const handleTogglePlay = () => {
@@ -1325,25 +1488,121 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     alsoAddToTimeline = true,
     dropOverride?: { track: VideoClip['track']; startSec: number }
   ) => {
-    const files = Array.from(fileList);
-    if (files.length === 0) return;
+    const rawFiles = Array.from(fileList);
+    const files = rawFiles.filter(
+      (file) =>
+        file.type.startsWith('video/') ||
+        /\.(mp4|mov|webm|mkv)$/i.test(file.name) ||
+        file.type.startsWith('audio/') ||
+        /\.(mp3|wav|m4a|ogg)$/i.test(file.name) ||
+        file.type.startsWith('image/') ||
+        /\.(png|jpe?g|webp|gif)$/i.test(file.name)
+    );
+    if (files.length === 0) {
+      if (rawFiles.length > 0) {
+        flashCutNotice('Choose MP4, MOV, WebM, PNG, JPG, MP3, or WAV files.');
+      }
+      return;
+    }
 
+    const abortController = new AbortController();
+    importAbortRef.current = abortController;
     setIsImportingMedia(true);
     const importedItems: MediaBinItem[] = [];
+    const firstFile = files[0];
+    openVideoLoadingPopup(
+      createVideoLoadingState('import-media', {
+        title:
+          files.length === 1
+            ? `Opening "${firstFile.name.replace(/\.[^.]+$/, '')}"`
+            : `Importing ${files.length} Media Files`,
+        subtitle: 'Validating video format & preparing permanent studio storage…',
+        fileName: firstFile.name,
+        fileSizeLabel: formatMediaFileSize(firstFile.size),
+        fileIndex: 0,
+        fileCount: files.length,
+        progress: 10,
+        activeStepIndex: 0,
+        cancellable: true,
+      })
+    );
 
+    let wasCancelled = false;
     try {
       for (let idx = 0; idx < files.length; idx += 1) {
+        if (abortController.signal.aborted) {
+          wasCancelled = true;
+          break;
+        }
         const file = files[idx];
         const isVideo = file.type.startsWith('video/') || /\.(mp4|mov|webm|mkv)$/i.test(file.name);
         const isAudio = file.type.startsWith('audio/') || /\.(mp3|wav|m4a|ogg)$/i.test(file.name);
         const isImage = file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(file.name);
-        if (!isVideo && !isAudio && !isImage) continue;
+        const baseName = file.name.replace(/\.[^.]+$/, '');
 
-        // Permanently persist to local Express /uploads/media/ (or IndexedDB fallback) so F5 refresh NEVER breaks video!
-        const persisted = await persistMediaFile(file);
+        setVideoLoadingPopup((prev) =>
+          prev
+            ? {
+                ...prev,
+                title: `Opening "${baseName}"`,
+                subtitle: isVideo
+                  ? 'Saving HD video permanently so it survives browser refresh…'
+                  : isAudio
+                  ? 'Saving audio track to Studio Storage…'
+                  : 'Importing visual asset to Media Bin…',
+                fileName: file.name,
+                fileSizeLabel: formatMediaFileSize(file.size),
+                transferLabel: `0 B / ${formatMediaFileSize(file.size)}`,
+                fileIndex: idx,
+                fileCount: files.length,
+                thumbnailSrc: undefined,
+                durationLabel: undefined,
+                resolutionLabel: undefined,
+                progress: computeMultiFileProgress(idx, files.length, 14),
+                activeStepIndex: 1,
+              }
+            : prev
+        );
+
+        // Permanently persist to local Express /uploads/media/ (or IndexedDB fallback) with live XHR progress!
+        const persisted = await persistMediaFile(file, {
+          signal: abortController.signal,
+          onProgress: ({ percent, loadedBytes, totalBytes }) => {
+            const globalPct = computeMultiFileProgress(
+              idx,
+              files.length,
+              mapUploadProgressToStage(percent)
+            );
+            setVideoLoadingPopup((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    progress: globalPct,
+                    activeStepIndex: 1,
+                    transferLabel: formatTransferProgress(loadedBytes, totalBytes),
+                  }
+                : prev
+            );
+          },
+        });
         if (isVaultMediaUrl(persisted.persistentUrl)) {
           setVaultBlobUrls((prev) => ({ ...prev, [persisted.persistentUrl]: persisted.playbackUrl }));
         }
+
+        setVideoLoadingPopup((prev) =>
+          prev
+            ? {
+                ...prev,
+                subtitle: isVideo
+                  ? 'Decoding video frames, resolution & preview thumbnail…'
+                  : isAudio
+                  ? 'Analyzing audio duration & waveform…'
+                  : 'Preparing image frame & dimensions…',
+                progress: computeMultiFileProgress(idx, files.length, 76),
+                activeStepIndex: 2,
+              }
+            : prev
+        );
 
         let durationSec = isImage ? 4.5 : 6;
         let thumbnailSrc: string | undefined = isImage ? persisted.persistentUrl : undefined;
@@ -1374,6 +1633,20 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
           durationSec = await probeAudioFile(persisted.playbackUrl);
         }
 
+        setVideoLoadingPopup((prev) =>
+          prev
+            ? {
+                ...prev,
+                subtitle: 'Adding decoded clip to Timeline & Media Bin…',
+                thumbnailSrc: thumbnailSrc || prev.thumbnailSrc,
+                durationLabel: formatVideoDurationBadge(durationSec),
+                resolutionLabel: width && height ? `${width} × ${height}` : undefined,
+                progress: computeMultiFileProgress(idx, files.length, 94),
+                activeStepIndex: 3,
+              }
+            : prev
+        );
+
         importedItems.push({
           id: `bin-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
           name: file.name,
@@ -1386,11 +1659,24 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
           fileSizeBytes: file.size,
         });
       }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        wasCancelled = true;
+      }
     } finally {
       setIsImportingMedia(false);
+      if (importAbortRef.current === abortController) {
+        importAbortRef.current = null;
+      }
+    }
+
+    if (wasCancelled) {
+      dismissVideoLoadingPopup();
+      return;
     }
 
     if (importedItems.length === 0) {
+      dismissVideoLoadingPopup();
       flashCutNotice('Choose MP4, MOV, WebM, PNG, JPG, MP3, or WAV files.');
       return;
     }
@@ -1399,6 +1685,12 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     setMediaBin((prev) => [...importedItems, ...prev]);
 
     if (!alsoAddToTimeline) {
+      finishVideoLoadingPopup(
+        importedItems.length === 1
+          ? `"${importedItems[0].name}" saved to Media Bin!`
+          : `${importedItems.length} files saved to Media Bin!`,
+        520
+      );
       flashCutNotice(
         importedItems.length === 1
           ? `Imported "${importedItems[0].name}" to Media Bin — click + or drag onto Timeline!`
@@ -1439,6 +1731,13 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
       }
     }
 
+    finishVideoLoadingPopup(
+      importedItems.length === 1 && firstAdded
+        ? `"${firstAdded.name}" (${firstAdded.durationSec}s) ready on Timeline!`
+        : `${importedItems.length} clips ready on Timeline!`,
+      540
+    );
+
     flashCutNotice(
       importedItems.length === 1 && firstAdded
         ? `Added "${firstAdded.name}" (${firstAdded.durationSec}s) to Timeline & Media Bin!`
@@ -1463,6 +1762,21 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     setSelectedClipId(built.id);
     setPlayhead(built.startSec);
     setInspectorTab('clip');
+
+    if (item.kind === 'video') {
+      openVideoLoadingPopup(
+        createVideoLoadingState('open-clip', {
+          title: `Opening "${item.name.replace(/\.[^.]+$/, '')}"`,
+          subtitle: 'Loading video stream, decoding preview frame & syncing timeline…',
+          fileName: item.name,
+          fileSizeLabel: formatMediaFileSize(item.fileSizeBytes),
+          durationLabel: formatVideoDurationBadge(item.durationSec),
+          resolutionLabel: item.width && item.height ? `${item.width} × ${item.height}` : undefined,
+          thumbnailSrc: item.thumbnailSrc,
+          progress: 26,
+        })
+      );
+    }
 
     if (!hadVideoBefore && built.track === 'video' && item.width && item.height) {
       const matched = detectBestAspectRatio(item.width, item.height);
@@ -2827,6 +3141,13 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                 />
               )}
 
+              {isVideoBuffering && !videoLoadingPopup?.open && (
+                <div className="video-monitor-buffer-pill" role="status" aria-live="polite">
+                  <Loader2 size={14} className="spin" color="#9AF2C1" />
+                  <span>Buffering video stream…</span>
+                </div>
+              )}
+
               <div
                 className={stageLiveAnimClass || undefined}
                 style={{
@@ -2851,14 +3172,32 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                 }}
               >
                 {activeVideoClip?.mediaUrl &&
-                resolveLiveMediaSrc(activeVideoClip.mediaUrl) &&
+                activeVideoSrc &&
                 !activeVideoClip.isFrozen &&
                 !expiredClipIds.includes(activeVideoClip.id) ? (
                   <video
                     ref={videoRef}
-                    src={resolveLiveMediaSrc(activeVideoClip.mediaUrl)}
+                    src={activeVideoSrc}
                     crossOrigin="anonymous"
                     playsInline
+                    onLoadStart={() => {
+                      if (
+                        activeVideoSrc &&
+                        !loadedVideoUrlsRef.current.has(activeVideoSrc) &&
+                        !videoLoadingPopup?.open
+                      ) {
+                        openVideoLoadingPopup(
+                          createVideoLoadingState('open-clip', {
+                            title: `Opening "${activeVideoClip.name}"`,
+                            subtitle: 'Buffering HD video stream & syncing frame preview…',
+                            fileName: activeVideoClip.name,
+                            durationLabel: formatVideoDurationBadge(activeVideoClip.durationSec),
+                            thumbnailSrc: activeVideoClip.thumbnailSrc,
+                            progress: 24,
+                          })
+                        );
+                      }
+                    }}
                     onLoadedData={(e) => {
                       const vid = e.currentTarget;
                       try {
@@ -2866,11 +3205,45 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                       } catch {
                         // ignore
                       }
+                      markVideoSourceReady(activeVideoSrc);
                       if (isPlaying && !activeVideoClip.isReversed) {
                         vid.play().catch(() => {});
                       }
                     }}
+                    onCanPlay={() => markVideoSourceReady(activeVideoSrc)}
+                    onPlaying={() => {
+                      if (bufferDelayTimerRef.current) {
+                        window.clearTimeout(bufferDelayTimerRef.current);
+                        bufferDelayTimerRef.current = null;
+                      }
+                      setIsVideoBuffering(false);
+                    }}
+                    onPause={() => {
+                      if (bufferDelayTimerRef.current) {
+                        window.clearTimeout(bufferDelayTimerRef.current);
+                        bufferDelayTimerRef.current = null;
+                      }
+                      setIsVideoBuffering(false);
+                    }}
+                    onWaiting={() => {
+                      if (bufferDelayTimerRef.current) window.clearTimeout(bufferDelayTimerRef.current);
+                      bufferDelayTimerRef.current = window.setTimeout(() => {
+                        setIsVideoBuffering(true);
+                      }, 320);
+                    }}
                     onError={() => {
+                      if (bufferDelayTimerRef.current) {
+                        window.clearTimeout(bufferDelayTimerRef.current);
+                        bufferDelayTimerRef.current = null;
+                      }
+                      setIsVideoBuffering(false);
+                      if (
+                        videoLoadingPopup?.open &&
+                        (videoLoadingPopup.kind === 'open-studio' ||
+                          videoLoadingPopup.kind === 'open-clip')
+                      ) {
+                        dismissVideoLoadingPopup();
+                      }
                       if (activeVideoClip.mediaUrl?.startsWith('blob:')) {
                         setExpiredClipIds((prev) =>
                           prev.includes(activeVideoClip.id) ? prev : [...prev, activeVideoClip.id]
@@ -2905,44 +3278,109 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                           if (!f) return;
                           const expiredName = activeVideoClip.name;
                           const expiredUrl = activeVideoClip.mediaUrl;
+                          const abortController = new AbortController();
+                          importAbortRef.current = abortController;
+                          openVideoLoadingPopup(
+                            createVideoLoadingState('relink-video', {
+                              title: `Restoring "${f.name.replace(/\.[^.]+$/, '')}"`,
+                              subtitle: 'Saving video permanently so it survives every refresh…',
+                              fileName: f.name,
+                              fileSizeLabel: formatMediaFileSize(f.size),
+                              transferLabel: `0 B / ${formatMediaFileSize(f.size)}`,
+                              progress: 12,
+                              activeStepIndex: 0,
+                              cancellable: true,
+                            })
+                          );
                           void (async () => {
-                            flashCutNotice(`Saving "${f.name}" permanently to Studio Storage…`);
-                            const persisted = await persistMediaFile(f);
-                            if (isVaultMediaUrl(persisted.persistentUrl)) {
-                              setVaultBlobUrls((prev) => ({
-                                ...prev,
-                                [persisted.persistentUrl]: persisted.playbackUrl,
-                              }));
+                            try {
+                              const persisted = await persistMediaFile(f, {
+                                signal: abortController.signal,
+                                onProgress: ({ percent, loadedBytes, totalBytes }) => {
+                                  setVideoLoadingPopup((prev) =>
+                                    prev
+                                      ? {
+                                          ...prev,
+                                          progress: mapUploadProgressToStage(percent),
+                                          activeStepIndex: 1,
+                                          transferLabel: formatTransferProgress(loadedBytes, totalBytes),
+                                        }
+                                      : prev
+                                  );
+                                },
+                              });
+                              if (isVaultMediaUrl(persisted.persistentUrl)) {
+                                setVaultBlobUrls((prev) => ({
+                                  ...prev,
+                                  [persisted.persistentUrl]: persisted.playbackUrl,
+                                }));
+                              }
+                              setVideoLoadingPopup((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      subtitle: 'Decoding video thumbnail & restoring all timeline clips…',
+                                      progress: 82,
+                                      activeStepIndex: 2,
+                                    }
+                                  : prev
+                              );
+                              const probed = await probeVideoFile(persisted.playbackUrl);
+                              setVideoLoadingPopup((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      thumbnailSrc: probed.thumbnailSrc || prev.thumbnailSrc,
+                                      durationLabel: formatVideoDurationBadge(probed.durationSec),
+                                      resolutionLabel:
+                                        probed.width && probed.height
+                                          ? `${probed.width} × ${probed.height}`
+                                          : undefined,
+                                      progress: 96,
+                                    }
+                                  : prev
+                              );
+                              commitClips(
+                                clipsRef.current.map((c) =>
+                                  c.id === activeVideoClip.id ||
+                                  c.mediaUrl === expiredUrl ||
+                                  c.name === expiredName
+                                    ? {
+                                        ...c,
+                                        mediaUrl: persisted.persistentUrl,
+                                        thumbnailSrc: probed.thumbnailSrc || c.thumbnailSrc,
+                                      }
+                                    : c
+                                )
+                              );
+                              setMediaBin((prev) =>
+                                prev.map((m) =>
+                                  m.mediaUrl === expiredUrl || m.name === expiredName
+                                    ? {
+                                        ...m,
+                                        mediaUrl: persisted.persistentUrl,
+                                        thumbnailSrc: probed.thumbnailSrc || m.thumbnailSrc,
+                                      }
+                                    : m
+                                )
+                              );
+                              setExpiredClipIds([]);
+                              finishVideoLoadingPopup('Video saved permanently & restored!', 500);
+                              flashCutNotice(
+                                `Saved "${f.name}" permanently — it will now survive every page refresh!`
+                              );
+                            } catch (err) {
+                              if (err instanceof DOMException && err.name === 'AbortError') {
+                                dismissVideoLoadingPopup();
+                              } else {
+                                dismissVideoLoadingPopup();
+                                flashCutNotice('Could not restore video file — please try again.');
+                              }
+                            } finally {
+                              if (importAbortRef.current === abortController) {
+                                importAbortRef.current = null;
+                              }
                             }
-                            const probed = await probeVideoFile(persisted.playbackUrl);
-                            commitClips(
-                              clipsRef.current.map((c) =>
-                                c.id === activeVideoClip.id ||
-                                c.mediaUrl === expiredUrl ||
-                                c.name === expiredName
-                                  ? {
-                                      ...c,
-                                      mediaUrl: persisted.persistentUrl,
-                                      thumbnailSrc: probed.thumbnailSrc || c.thumbnailSrc,
-                                    }
-                                  : c
-                              )
-                            );
-                            setMediaBin((prev) =>
-                              prev.map((m) =>
-                                m.mediaUrl === expiredUrl || m.name === expiredName
-                                  ? {
-                                      ...m,
-                                      mediaUrl: persisted.persistentUrl,
-                                      thumbnailSrc: probed.thumbnailSrc || m.thumbnailSrc,
-                                    }
-                                  : m
-                              )
-                            );
-                            setExpiredClipIds([]);
-                            flashCutNotice(
-                              `Saved "${f.name}" permanently — it will now survive every page refresh!`
-                            );
                           })();
                           e.target.value = '';
                         }}
@@ -6290,6 +6728,13 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
           />
         );
       })()}
+
+      {/* Sleek Video Loading Popup when Opening Video Studio, Importing Video Files, Re-linking, or Opening Clips */}
+      <VideoLoadingPopup
+        state={videoLoadingPopup}
+        onCancel={handleCancelVideoImport}
+        onDismiss={dismissVideoLoadingPopup}
+      />
     </div>
   );
 };

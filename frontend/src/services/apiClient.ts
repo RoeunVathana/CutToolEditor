@@ -214,13 +214,94 @@ export function resolveStudioMediaUrl(mediaUrl?: string): string {
   return `${API_BASE_URL}${mediaUrl.startsWith('/') ? mediaUrl : `/${mediaUrl}`}`;
 }
 
+export interface MediaUploadProgressInfo {
+  percent: number;
+  loadedBytes: number;
+  totalBytes: number;
+}
+
 /**
  * Streams a video, audio, or image file directly to backend/uploads/media/
  * so the returned HTTP URL survives browser refreshes (F5) with instant HTTP 206 Range seeking.
+ * Uses XMLHttpRequest when `onProgress` is provided so the Video Loading Popup receives live MB/% updates.
  */
 export async function uploadPersistentMediaFile(
-  file: File
+  file: File,
+  options?: {
+    onProgress?: (info: MediaUploadProgressInfo) => void;
+    signal?: AbortSignal;
+  }
 ): Promise<{ url: string; mediaId: string; sizeBytes: number } | null> {
+  if (options?.signal?.aborted) {
+    throw new DOMException('Media upload cancelled', 'AbortError');
+  }
+
+  if (options?.onProgress && typeof XMLHttpRequest !== 'undefined') {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${API_BASE_URL}/api/media/upload`, true);
+      xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+      xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name));
+
+      const onAbort = () => {
+        xhr.abort();
+      };
+      options.signal?.addEventListener('abort', onAbort, { once: true });
+
+      const cleanup = () => {
+        options.signal?.removeEventListener('abort', onAbort);
+      };
+
+      xhr.upload.onprogress = (ev) => {
+        const total = ev.lengthComputable && ev.total > 0 ? ev.total : Math.max(1, file.size);
+        const loaded = Math.min(total, Math.max(0, ev.loaded));
+        const percent = Math.min(100, Math.round((loaded / total) * 100));
+        options.onProgress?.({ percent, loadedBytes: loaded, totalBytes: total });
+      };
+
+      xhr.onload = () => {
+        cleanup();
+        if (xhr.status < 200 || xhr.status >= 300) {
+          resolve(null);
+          return;
+        }
+        try {
+          const json = JSON.parse(xhr.responseText || '{}') as {
+            data?: { url: string; mediaId: string; sizeBytes: number };
+          };
+          if (!json.data?.url) {
+            resolve(null);
+            return;
+          }
+          options.onProgress?.({
+            percent: 100,
+            loadedBytes: file.size,
+            totalBytes: Math.max(1, file.size),
+          });
+          resolve({
+            url: resolveStudioMediaUrl(json.data.url),
+            mediaId: json.data.mediaId,
+            sizeBytes: json.data.sizeBytes,
+          });
+        } catch {
+          resolve(null);
+        }
+      };
+
+      xhr.onerror = () => {
+        cleanup();
+        resolve(null);
+      };
+
+      xhr.onabort = () => {
+        cleanup();
+        reject(new DOMException('Media upload cancelled', 'AbortError'));
+      };
+
+      xhr.send(file);
+    });
+  }
+
   try {
     const res = await fetch(`${API_BASE_URL}/api/media/upload`, {
       method: 'POST',
@@ -229,6 +310,7 @@ export async function uploadPersistentMediaFile(
         'X-File-Name': encodeURIComponent(file.name),
       },
       body: file,
+      signal: options?.signal,
     });
     if (!res.ok) return null;
     const json = (await res.json()) as {
@@ -240,7 +322,10 @@ export async function uploadPersistentMediaFile(
       mediaId: json.data.mediaId,
       sizeBytes: json.data.sizeBytes,
     };
-  } catch {
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
     return null;
   }
 }
@@ -250,12 +335,18 @@ export async function uploadPersistentMediaFile(
  * 1) Uploads directly to local Express /uploads/media/ (HTTP 206 streaming, fastest & cross-tab!)
  * 2) Falls back to Browser IndexedDB vault (idb://...) if backend is offline.
  */
-export async function persistMediaFile(file: File): Promise<{
+export async function persistMediaFile(
+  file: File,
+  options?: {
+    onProgress?: (info: MediaUploadProgressInfo) => void;
+    signal?: AbortSignal;
+  }
+): Promise<{
   persistentUrl: string;
   playbackUrl: string;
   storedIn: 'server' | 'indexeddb' | 'memory';
 }> {
-  const uploaded = await uploadPersistentMediaFile(file);
+  const uploaded = await uploadPersistentMediaFile(file, options);
   if (uploaded?.url) {
     return {
       persistentUrl: uploaded.url,
@@ -264,8 +355,17 @@ export async function persistMediaFile(file: File): Promise<{
     };
   }
 
+  if (options?.signal?.aborted) {
+    throw new DOMException('Media upload cancelled', 'AbortError');
+  }
+
   const vaultKey = `med-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const savedInIdb = await saveBlobToMediaVault(vaultKey, file);
+  options?.onProgress?.({
+    percent: 100,
+    loadedBytes: file.size,
+    totalBytes: Math.max(1, file.size),
+  });
   const blobUrl = URL.createObjectURL(file);
   if (savedInIdb) {
     return {

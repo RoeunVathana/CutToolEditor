@@ -59,6 +59,15 @@ import {
   type StudioSongItem,
 } from '../../services/apiClient';
 import { StudioDialogModal, type StudioDialogConfig } from '../Modals/StudioDialogModal';
+import { VideoLoadingPopup } from '../Modals/VideoLoadingPopup';
+import {
+  createVideoLoadingState,
+  formatMediaFileSize,
+  formatTransferProgress,
+  formatVideoDurationBadge,
+  mapUploadProgressToStage,
+  type VideoLoadingState,
+} from '../../utils/videoLoadingProcess';
 import { ProjectMiniPreview } from './ProjectMiniPreview';
 import { CutToolLogo } from '../Brand/CutToolLogo';
 
@@ -148,6 +157,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const [showNotifs, setShowNotifs] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showHelpModal, setShowHelpModal] = useState(false);
+  const [videoUploadPopup, setVideoUploadPopup] = useState<VideoLoadingState | null>(null);
+  const videoUploadAbortRef = useRef<AbortController | null>(null);
   const [dialog, setDialog] = useState<StudioDialogConfig | null>(null);
 
   // CutTool AI Studio Modal state
@@ -328,31 +339,174 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
     if (file.type.startsWith('video/') || file.type.startsWith('audio/')) {
       const isAudio = file.type.startsWith('audio/');
-      void persistMediaFile(file).then((persisted) => {
-        const base = createBlankProject({
-          name: file.name.replace(/\.[^.]+$/, ''),
-          width: 1280,
-          height: 720,
-          unit: 'px',
-          mode: isAudio ? 'audio' : 'video',
-          formatLabel: isAudio ? 'Audio Studio' : '1280 × 720 px · Video',
-        });
-        base.videoClips = [
-          {
-            id: `clip-upload-${Date.now()}`,
-            name: file.name,
-            track: isAudio ? 'audio' : 'video',
-            startSec: 0,
-            durationSec: 8,
-            color: isAudio ? '#10b981' : '#6366f1',
-            label: file.name.replace(/\.[^.]+$/, ''),
-            mediaUrl: persisted.persistentUrl,
-            speed: 1,
-            volume: 100,
-          },
-        ];
-        onCreateProject(base);
-      });
+      const cleanName = file.name.replace(/\.[^.]+$/, '');
+      const abortController = new AbortController();
+      videoUploadAbortRef.current = abortController;
+      setVideoUploadPopup(
+        createVideoLoadingState('import-media', {
+          title: `Opening "${cleanName}"`,
+          subtitle: isAudio
+            ? 'Saving audio permanently & preparing Audio Studio…'
+            : 'Saving HD video permanently & decoding frame preview…',
+          fileName: file.name,
+          fileSizeLabel: formatMediaFileSize(file.size),
+          transferLabel: `0 B / ${formatMediaFileSize(file.size)}`,
+          progress: 12,
+          activeStepIndex: 0,
+          cancellable: true,
+        })
+      );
+      void (async () => {
+        try {
+          const persisted = await persistMediaFile(file, {
+            signal: abortController.signal,
+            onProgress: ({ percent, loadedBytes, totalBytes }) => {
+              setVideoUploadPopup((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      progress: mapUploadProgressToStage(percent),
+                      activeStepIndex: 1,
+                      transferLabel: formatTransferProgress(loadedBytes, totalBytes),
+                    }
+                  : prev
+              );
+            },
+          });
+
+          setVideoUploadPopup((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  subtitle: isAudio
+                    ? 'Analyzing audio duration & creating project…'
+                    : 'Decoding video duration, resolution & thumbnail…',
+                  progress: 78,
+                  activeStepIndex: 2,
+                }
+              : prev
+          );
+
+          let durationSec = 8;
+          let thumbnailSrc: string | undefined;
+          let vidW = 1280;
+          let vidH = 720;
+
+          if (!isAudio) {
+            const probed = await new Promise<{
+              durationSec: number;
+              thumbnailSrc?: string;
+              width?: number;
+              height?: number;
+            }>((resolve) => {
+              const v = document.createElement('video');
+              v.crossOrigin = 'anonymous';
+              v.preload = 'auto';
+              v.muted = true;
+              v.playsInline = true;
+              let done = false;
+              const finish = (d: number, thumb?: string, w?: number, h?: number) => {
+                if (done) return;
+                done = true;
+                resolve({
+                  durationSec: Number.isFinite(d) && d > 0.3 ? Number(d.toFixed(1)) : 8,
+                  thumbnailSrc: thumb,
+                  width: w && w > 0 ? w : undefined,
+                  height: h && h > 0 ? h : undefined,
+                });
+              };
+              const snap = () => {
+                try {
+                  const c = document.createElement('canvas');
+                  c.width = 280;
+                  c.height = Math.max(150, Math.round((v.videoHeight / Math.max(1, v.videoWidth)) * 280));
+                  const ctx = c.getContext('2d');
+                  if (ctx && v.videoWidth > 0) {
+                    ctx.drawImage(v, 0, 0, c.width, c.height);
+                    finish(v.duration, c.toDataURL('image/jpeg', 0.78), v.videoWidth, v.videoHeight);
+                    return;
+                  }
+                } catch {
+                  // ignore
+                }
+                finish(v.duration, undefined, v.videoWidth, v.videoHeight);
+              };
+              v.onloadeddata = () => {
+                const seekTo = Number.isFinite(v.duration) && v.duration > 1.2 ? Math.min(1, v.duration * 0.12) : 0;
+                if (seekTo > 0.08) {
+                  v.onseeked = snap;
+                  try {
+                    v.currentTime = seekTo;
+                    return;
+                  } catch {
+                    // fall through
+                  }
+                }
+                snap();
+              };
+              v.onerror = () => finish(8);
+              v.src = persisted.playbackUrl;
+              window.setTimeout(() => snap(), 2800);
+            });
+            durationSec = probed.durationSec;
+            thumbnailSrc = probed.thumbnailSrc;
+            if (probed.width && probed.height) {
+              vidW = probed.width;
+              vidH = probed.height;
+            }
+          }
+
+          setVideoUploadPopup((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  thumbnailSrc: thumbnailSrc || prev.thumbnailSrc,
+                  durationLabel: formatVideoDurationBadge(durationSec),
+                  resolutionLabel: !isAudio ? `${vidW} × ${vidH}` : undefined,
+                  subtitle: 'Launching Video Studio…',
+                  progress: 100,
+                  activeStepIndex: 3,
+                  cancellable: false,
+                }
+              : prev
+          );
+
+          await new Promise((r) => window.setTimeout(r, 240));
+          setVideoUploadPopup(null);
+
+          const base = createBlankProject({
+            name: cleanName,
+            width: vidW,
+            height: vidH,
+            unit: 'px',
+            mode: isAudio ? 'audio' : 'video',
+            formatLabel: isAudio ? 'Audio Studio' : `${vidW} × ${vidH} px · Video`,
+          });
+          base.videoClips = [
+            {
+              id: `clip-upload-${Date.now()}`,
+              name: file.name,
+              track: isAudio ? 'audio' : 'video',
+              startSec: 0,
+              durationSec,
+              sourceDurationSec: durationSec,
+              color: isAudio ? '#10b981' : '#6366f1',
+              label: cleanName,
+              mediaUrl: persisted.persistentUrl,
+              thumbnailSrc,
+              speed: 1,
+              volume: 100,
+            },
+          ];
+          onCreateProject(base);
+        } catch {
+          setVideoUploadPopup(null);
+        } finally {
+          if (videoUploadAbortRef.current === abortController) {
+            videoUploadAbortRef.current = null;
+          }
+        }
+      })();
       return;
     }
 
@@ -2123,6 +2277,16 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       )}
 
       {dialog && <StudioDialogModal config={dialog} onClose={() => setDialog(null)} />}
+
+      <VideoLoadingPopup
+        state={videoUploadPopup}
+        onCancel={() => {
+          videoUploadAbortRef.current?.abort();
+          videoUploadAbortRef.current = null;
+          setVideoUploadPopup(null);
+        }}
+        onDismiss={() => setVideoUploadPopup(null)}
+      />
     </div>
   );
 };

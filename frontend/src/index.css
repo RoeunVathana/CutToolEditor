@@ -3386,3 +3386,362 @@ select option {
     padding: 16px 16px 52px;
   }
 }
+
+/* ================================================================
+   Video Open / Import / Buffering Popup Loading Dialog
+   ================================================================ */
+@keyframes videoFilmstripSlide {
+  0% { background-position: 0 0; }
+  100% { background-position: 28px 0; }
+}
+
+@keyframes videoScanSweep {
+  0% { top: -18%; opacity: 0; }
+  15% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { top: 108%; opacity: 0; }
+}
+
+@keyframes videoPopupSpringIn {
+  0% { opacity: 0; transform: translateY(14px) scale(0.94); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.video-popup-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 215;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(4, 7, 13, 0.72);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: opacity 0.26s cubic-bezier(0.22, 1, 0.36, 1), backdrop-filter 0.26s ease;
+}
+
+.video-popup-backdrop.is-exiting {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.video-popup-card {
+  position: relative;
+  width: min(448px, 100%);
+  padding: 22px 24px 20px;
+  border-radius: 22px;
+  background: linear-gradient(180deg, rgba(19, 26, 42, 0.94) 0%, rgba(10, 14, 23, 0.97) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 34px 96px rgba(0, 0, 0, 0.78),
+    0 0 64px rgba(154, 242, 193, 0.1);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+  overflow: hidden;
+  animation: videoPopupSpringIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.video-popup-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 14%;
+  right: 14%;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, rgba(154, 242, 193, 0.85), rgba(188, 166, 255, 0.85), transparent);
+  z-index: 3;
+}
+
+.video-popup-filmstrip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 9px;
+  opacity: 0.42;
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(154, 242, 193, 0.48) 0 10px,
+    transparent 10px 28px
+  );
+  background-size: 28px 9px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  animation: videoFilmstripSlide 0.9s linear infinite;
+  pointer-events: none;
+}
+
+.video-popup-glow-a,
+.video-popup-glow-b {
+  position: absolute;
+  width: 220px;
+  height: 220px;
+  border-radius: 999px;
+  filter: blur(56px);
+  pointer-events: none;
+  z-index: 0;
+}
+.video-popup-glow-a {
+  top: -90px;
+  left: -60px;
+  background: rgba(154, 242, 193, 0.18);
+}
+.video-popup-glow-b {
+  bottom: -95px;
+  right: -60px;
+  background: rgba(188, 166, 255, 0.2);
+}
+
+.video-popup-header {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.video-popup-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.13em;
+  color: var(--accent);
+  background: rgba(154, 242, 193, 0.09);
+  border: 1px solid rgba(154, 242, 193, 0.3);
+}
+
+.video-popup-close-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-secondary);
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.video-popup-close-btn:hover {
+  background: rgba(248, 113, 113, 0.16);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #FECACA;
+}
+
+.video-popup-emblem {
+  position: relative;
+  z-index: 2;
+  width: 92px;
+  height: 92px;
+  display: grid;
+  place-items: center;
+}
+
+.video-popup-emblem-core {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  background: rgba(10, 15, 26, 0.85);
+  border: 1px solid rgba(154, 242, 193, 0.25);
+  box-shadow: 0 10px 28px rgba(154, 242, 193, 0.26);
+  animation: loaderLogoFloat 2.4s ease-in-out infinite;
+}
+
+.video-popup-film-pip {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #9AF2C1, #5EEAD4);
+  color: #05130C;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 4px 12px rgba(154, 242, 193, 0.48);
+  z-index: 3;
+}
+
+.video-popup-preview-frame {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 280px;
+  aspect-ratio: 16 / 9;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #070A12;
+  border: 1px solid rgba(154, 242, 193, 0.34);
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.62),
+    0 0 24px rgba(154, 242, 193, 0.14);
+}
+
+.video-popup-preview-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.video-popup-preview-vignette {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(7, 10, 18, 0.16) 0%, transparent 45%, rgba(7, 10, 18, 0.72) 100%);
+  pointer-events: none;
+}
+
+.video-popup-scanline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 22px;
+  background: linear-gradient(180deg, transparent, rgba(154, 242, 193, 0.55), transparent);
+  box-shadow: 0 0 18px rgba(154, 242, 193, 0.5);
+  animation: videoScanSweep 1.65s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.video-popup-preview-spinner {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: rgba(9, 14, 24, 0.85);
+  backdrop-filter: blur(8px);
+  border: 1.5px solid rgba(154, 242, 193, 0.65);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
+}
+
+.video-popup-preview-pills {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.video-popup-preview-pills span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2.5px 7px;
+  border-radius: 6px;
+  background: rgba(8, 12, 20, 0.82);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 10px;
+  font-family: var(--mono);
+  font-weight: 700;
+  color: #F8FAFC;
+}
+
+.video-popup-copy {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.video-popup-title {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #F8FAFC;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.video-popup-subtitle {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.video-popup-meta-row {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.video-popup-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3.5px 9px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  font-size: 11px;
+  font-family: var(--mono);
+  color: #CBD5E1;
+  max-width: 100%;
+}
+
+.video-popup-meta-chip.filename span {
+  max-width: 210px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.video-popup-footer {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 24px;
+  padding-top: 2px;
+}
+
+.video-monitor-buffer-pill {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 24;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: rgba(8, 12, 22, 0.88);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(154, 242, 193, 0.42);
+  color: #F8FAFC;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65), 0 0 22px rgba(154, 242, 193, 0.18);
+  pointer-events: none;
+  animation: videoPopupSpringIn 0.2s ease forwards;
+}
