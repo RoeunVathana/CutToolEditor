@@ -12,7 +12,7 @@ export interface WorkspaceLayoutConfig {
 
 export const DEFAULT_WORKSPACE_LAYOUT: WorkspaceLayoutConfig = {
   leftWidth: 248,
-  rightWidth: 308,
+  rightWidth: 320,
   showLeftPanel: true,
   showRightPanel: true,
   swapped: false,

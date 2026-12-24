@@ -2104,7 +2104,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
           />
         )}
 
-        {/* Center Cinematic Video Preview Stage */}
+        {/* Center Cinematic Video Preview Stage — Symmetrical 54px Horizon Header + Centered Monitor */}
         <div
           className="studio-stage"
           style={{
@@ -2113,26 +2113,13 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '10px 16px 10px',
-            gap: 8,
             overflow: 'hidden',
             position: 'relative',
           }}
         >
-          {/* Top Compact Monitor Strip — Twin Obsidian-Aurora v3 Frosted Dock Capsules */}
-          <div
-            style={{
-              width: '100%',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-              flexWrap: 'wrap',
-              flexShrink: 0,
-            }}
-          >
-            <div className="video-dock-capsule">
+          {/* Flush 54px Studio Horizon Header (Aligns 1:1 with Left Ribbon & Right Inspector Header!) */}
+          <div className="video-monitor-header">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
               <div className="pill-tabs" style={{ padding: 2 }} title="Switch video size & aspect ratio with smooth animation">
                 {(['9:16', '16:9', '1:1', '4:5'] as VideoAspectRatio[]).map((ratio) => (
                   <button
@@ -2306,16 +2293,16 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
               </div>
             </div>
 
-            <div className="video-dock-capsule" style={{ flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
               <span
                 style={{
                   fontFamily: 'var(--mono)',
                   fontSize: 10.5,
                   color: '#CBD5E1',
-                  padding: '2px 7px',
+                  padding: '3px 8px',
                   borderRadius: 7,
                   background: 'rgba(255,255,255,0.045)',
-                  border: '1px solid rgba(255,255,255,0.07)',
+                  border: '1px solid rgba(255,255,255,0.075)',
                 }}
               >
                 VO <strong style={{ color: 'var(--accent)' }}>{liveDraft.voiceoverMuted ? 'MUTE' : `${liveDraft.voiceoverVolume}%`}</strong>
@@ -2349,6 +2336,23 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
               </button>
             </div>
           </div>
+
+          {/* Balanced Center Stage Body (Monitor + Floating Transport Pill) */}
+          <div
+            style={{
+              flex: 1,
+              minHeight: 0,
+              width: '100%',
+              padding: '14px 20px 12px',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              overflow: 'hidden',
+              position: 'relative',
+            }}
+          >
 
           {/* Live Drag HUD Pill (stays ultra-lightweight while dragging clip edges) */}
           {dragHudText && (
@@ -2983,23 +2987,21 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
               ))}
             </div>
           </div>
+          </div>
         </div>
 
-        {/* Right Inspector: Audio & Sub | Clip | Exports */}
+        {/* Right Inspector: Audio & Sub | Clip | Exports (Exact 352px Symmetrical Pair + 54px Horizon Header) */}
         {!theaterMode && (
         <aside
           className="video-right-inspector"
           style={{
-            width: 332,
-            borderLeft: '1px solid var(--border)',
-            background: 'var(--bg-panel)',
             display: 'flex',
             flexDirection: 'column',
             overflow: 'hidden',
             flexShrink: 0,
           }}
         >
-          <div style={{ padding: 10, borderBottom: '1px solid var(--border)' }}>
+          <div className="video-inspector-header">
             <div className="pill-tabs" style={{ width: '100%' }}>
               <button
                 className={`pill-tab${inspectorTab === 'audio-captions' ? ' active' : ''}`}
@@ -3705,11 +3707,12 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                             </div>
                           )}
 
-                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px 10px' }}>
                             <div>
-                              <label style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                                Pos X ({curKfVal.xPercent}%)
-                              </label>
+                              <div className="slider-meta-row">
+                                <span>Pos X</span>
+                                <span className="slider-meta-val">{curKfVal.xPercent}%</span>
+                              </div>
                               <input
                                 type="range"
                                 min={-50}
@@ -3723,9 +3726,10 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                               />
                             </div>
                             <div>
-                              <label style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                                Pos Y ({curKfVal.yPercent}%)
-                              </label>
+                              <div className="slider-meta-row">
+                                <span>Pos Y</span>
+                                <span className="slider-meta-val">{curKfVal.yPercent}%</span>
+                              </div>
                               <input
                                 type="range"
                                 min={-50}
@@ -3739,9 +3743,10 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                               />
                             </div>
                             <div>
-                              <label style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                                Rotate ({curKfVal.rotationDeg}°)
-                              </label>
+                              <div className="slider-meta-row">
+                                <span>Rotate</span>
+                                <span className="slider-meta-val">{curKfVal.rotationDeg}°</span>
+                              </div>
                               <input
                                 type="range"
                                 min={-180}
@@ -3755,9 +3760,10 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                               />
                             </div>
                             <div>
-                              <label style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                                Opacity ({Math.round(curKfVal.opacity * 100)}%)
-                              </label>
+                              <div className="slider-meta-row">
+                                <span>Opacity</span>
+                                <span className="slider-meta-val">{Math.round(curKfVal.opacity * 100)}%</span>
+                              </div>
                               <input
                                 type="range"
                                 min={0}
@@ -3772,7 +3778,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                             </div>
                           </div>
 
-                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
                             {(
                               [
                                 ['zoom-in', 'Zoom In'],
@@ -3786,17 +3792,17 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                                 key={id}
                                 type="button"
                                 className="btn btn-secondary btn-sm"
-                                style={{ fontSize: 9.5, padding: '4px 2px' }}
+                                style={{ fontSize: 9.5, padding: '5px 3px' }}
                                 onClick={() => handleApplyKeyframePreset(selectedClip, id)}
                               >
                                 ◆ {lbl}
                               </button>
                             ))}
-                            {kfList.length > 0 && (
+                            {kfList.length > 0 ? (
                               <button
                                 type="button"
-                                className="btn btn-ghost btn-sm"
-                                style={{ fontSize: 9.5, padding: '4px 2px', color: '#FCA5A5' }}
+                                className="btn btn-danger btn-sm"
+                                style={{ fontSize: 9.5, padding: '5px 3px' }}
                                 onClick={() => {
                                   commitClips(
                                     clips.map((c) => (c.id === selectedClip.id ? { ...c, keyframes: [] } : c))
@@ -3804,7 +3810,22 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                                   flashCutNotice('Cleared all keyframes on clip.');
                                 }}
                               >
-                                Clear ◆
+                                ✕ Clear ◆
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                style={{ fontSize: 9.5, padding: '5px 3px' }}
+                                onClick={() =>
+                                  handleUpdateClipKeyframeValue(
+                                    selectedClip,
+                                    { scale: 1, xPercent: 0, yPercent: 0, rotationDeg: 0, opacity: 1 },
+                                    true
+                                  )
+                                }
+                              >
+                                ↺ Reset 100%
                               </button>
                             )}
                           </div>
@@ -4499,103 +4520,78 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
           flexShrink: 0,
         }}
       >
-        {/* CapCut Timeline Cutting Action Bar — Obsidian-Aurora v3 Grouped Clusters */}
+        {/* CapCut Timeline Cutting Action Bar — Balanced Left · Center · Right Symmetrical Bar */}
         <div
           className="timeline-toolbar-aurora"
           style={{
-            padding: '7px 12px',
+            padding: '7px 14px',
             display: 'flex',
             alignItems: 'center',
-            gap: 8,
+            justifyContent: 'space-between',
+            gap: 10,
             flexWrap: 'nowrap',
             overflowX: 'auto',
           }}
         >
-          {/* Select vs Razor Blade Tool */}
-          <div className="pill-tabs" style={{ padding: 2, flexShrink: 0 }}>
-            <button
-              className={`pill-tab${timelineTool === 'select' ? ' active' : ''}`}
-              style={{ padding: '4px 8px', fontSize: 11 }}
-              title="Select & Trim Clips (V)"
-              onClick={() => setTimelineTool('select')}
-            >
-              <MousePointer2 size={12} /> Select
-            </button>
-            <button
-              className={`pill-tab${timelineTool === 'razor' ? ' active' : ''}`}
-              style={{
-                padding: '4px 8px',
-                fontSize: 11,
-                color: timelineTool === 'razor' ? '#FCA5A5' : undefined,
-              }}
-              title="CapCut Razor Blade — click anywhere on a clip to slice it (B)"
-              onClick={() => setTimelineTool('razor')}
-            >
-              <Scissors size={12} /> Razor (B)
-            </button>
+          {/* Left Zone: Mode Switch + Precision Cut Tools */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+            <div className="pill-tabs" style={{ padding: 2, flexShrink: 0 }}>
+              <button
+                className={`pill-tab${timelineTool === 'select' ? ' active' : ''}`}
+                style={{ padding: '4px 8px', fontSize: 11 }}
+                title="Select & Trim Clips (V)"
+                onClick={() => setTimelineTool('select')}
+              >
+                <MousePointer2 size={12} /> Select
+              </button>
+              <button
+                className={`pill-tab${timelineTool === 'razor' ? ' active' : ''}`}
+                style={{
+                  padding: '4px 8px',
+                  fontSize: 11,
+                  color: timelineTool === 'razor' ? '#FCA5A5' : undefined,
+                }}
+                title="CapCut Razor Blade — click anywhere on a clip to slice it (B)"
+                onClick={() => setTimelineTool('razor')}
+              >
+                <Scissors size={12} /> Razor (B)
+              </button>
+            </div>
+
+            <div className="timeline-tool-cluster">
+              <button className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={handleSplitAtPlayhead} title="Split clip at playhead (S / Ctrl+B)">
+                <Scissors size={12} color="var(--accent)" /> Split
+              </button>
+              <button className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={handleTrimLeftQ} title="CapCut Trim Left to playhead & close gap (Q)">
+                <ArrowLeftToLine size={12} /> Trim L
+              </button>
+              <button className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={handleTrimRightW} title="CapCut Trim Right to playhead & close gap (W)">
+                <ArrowRightToLine size={12} /> Trim R
+              </button>
+              <button className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={handleFreezeFrame} title="Insert 2s Freeze Frame at playhead (F)">
+                <Snowflake size={12} color="#38bdf8" /> Freeze
+              </button>
+              <button
+                className="btn btn-ai btn-sm"
+                style={{ padding: '4px 9px', fontSize: 11 }}
+                onClick={() => handleToggleKeyframeAtPlayhead()}
+                title="Add or Remove Scale/Position Keyframe ◆ at Playhead (Shift+K)"
+              >
+                <Diamond size={11} color="#FDE047" fill="#FDE047" /> Keyframe
+              </button>
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ padding: '4px 8px', fontSize: 11, color: '#FCA5A5' }}
+                disabled={!selectedClip}
+                onClick={handleRippleDelete}
+                title="Ripple Delete selected clip & close gap (Shift+Del)"
+              >
+                <Trash2 size={12} color="#FCA5A5" /> Ripple Del
+              </button>
+            </div>
           </div>
 
-          <div className="timeline-tool-cluster">
-            <button className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={handleSplitAtPlayhead} title="Split clip at playhead (S / Ctrl+B)">
-              <Scissors size={12} color="var(--accent)" /> Split
-            </button>
-            <button className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={handleTrimLeftQ} title="CapCut Trim Left to playhead & close gap (Q)">
-              <ArrowLeftToLine size={12} /> Trim L
-            </button>
-            <button className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={handleTrimRightW} title="CapCut Trim Right to playhead & close gap (W)">
-              <ArrowRightToLine size={12} /> Trim R
-            </button>
-            <button className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={handleFreezeFrame} title="Insert 2s Freeze Frame at playhead (F)">
-              <Snowflake size={12} color="#38bdf8" /> Freeze
-            </button>
-            <button
-              className="btn btn-ai btn-sm"
-              style={{ padding: '4px 9px', fontSize: 11 }}
-              onClick={() => handleToggleKeyframeAtPlayhead()}
-              title="Add or Remove Scale/Position Keyframe ◆ at Playhead (Shift+K)"
-            >
-              <Diamond size={11} color="#FDE047" fill="#FDE047" /> Keyframe
-            </button>
-            <button
-              className="btn btn-ghost btn-sm"
-              style={{ padding: '4px 8px', fontSize: 11, color: '#FCA5A5' }}
-              disabled={!selectedClip}
-              onClick={handleRippleDelete}
-              title="Ripple Delete selected clip & close gap (Shift+Del)"
-            >
-              <Trash2 size={12} color="#FCA5A5" /> Ripple Del
-            </button>
-          </div>
-
-          <div className="timeline-tool-cluster">
-            <button
-              className="icon-btn"
-              style={{ width: 26, height: 26 }}
-              disabled={clipPast.length === 0}
-              onClick={handleUndoClips}
-              title="Undo timeline cut (Ctrl+Z)"
-            >
-              <Undo2 size={13} />
-            </button>
-            <button
-              className="icon-btn"
-              style={{ width: 26, height: 26 }}
-              disabled={clipFuture.length === 0}
-              onClick={handleRedoClips}
-              title="Redo timeline cut (Ctrl+Shift+Z)"
-            >
-              <Redo2 size={13} />
-            </button>
-            <button
-              className={snapEnabled ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
-              style={{ padding: '4px 8px', fontSize: 11 }}
-              onClick={() => setSnapEnabled((s) => !s)}
-              title="Toggle Magnetic Edge Snap (N)"
-            >
-              <Magnet size={12} /> Snap
-            </button>
-          </div>
-
+          {/* Center Zone: Quick Track Insert & AI Subtitles */}
           <div className="timeline-tool-cluster">
             <button className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => handleAddClip('video')}>
               <Plus size={11} color="#818cf8" /> Video
@@ -4618,75 +4614,97 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             </button>
           </div>
 
-          {/* CapCut / Premiere Pro Focal-Point Timeline Zoom Cluster */}
-          <div
-            style={{
-              marginLeft: 'auto',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 5,
-              flexShrink: 0,
-              padding: '2px 6px',
-              borderRadius: 9,
-              background: 'rgba(255,255,255,0.035)',
-              border: '1px solid var(--border)',
-            }}
-            title="Timeline Zoom: Ctrl + Scroll over timeline, +/- keys, or drag slider (Shift+Z to Fit)"
-          >
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              style={{ padding: '2px 6px', fontSize: 10.5 }}
-              onClick={() => fitTimelineToDuration(effectiveDurationSec)}
-              title="Fit entire video into view (Shift+Z)"
+          {/* Right Zone: Undo/Redo + Magnetic Snap + Focal-Point Timeline Zoom */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+            <div className="timeline-tool-cluster">
+              <button
+                className="icon-btn"
+                style={{ width: 26, height: 26 }}
+                disabled={clipPast.length === 0}
+                onClick={handleUndoClips}
+                title="Undo timeline cut (Ctrl+Z)"
+              >
+                <Undo2 size={13} />
+              </button>
+              <button
+                className="icon-btn"
+                style={{ width: 26, height: 26 }}
+                disabled={clipFuture.length === 0}
+                onClick={handleRedoClips}
+                title="Redo timeline cut (Ctrl+Shift+Z)"
+              >
+                <Redo2 size={13} />
+              </button>
+              <button
+                className={snapEnabled ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
+                style={{ padding: '4px 8px', fontSize: 11 }}
+                onClick={() => setSnapEnabled((s) => !s)}
+                title="Toggle Magnetic Edge Snap (N)"
+              >
+                <Magnet size={12} /> Snap
+              </button>
+            </div>
+
+            <div
+              className="timeline-tool-cluster"
+              style={{ gap: 5, padding: '2px 7px' }}
+              title="Timeline Zoom: Ctrl + Scroll over timeline, +/- keys, or drag slider (Shift+Z to Fit)"
             >
-              Fit
-            </button>
-            <button
-              type="button"
-              className="icon-btn"
-              style={{ width: 22, height: 22 }}
-              onClick={() => stepTimelineZoom('out')}
-              title="Zoom Out Timeline (-)"
-              aria-label="Zoom out timeline"
-            >
-              <ZoomOut size={12} />
-            </button>
-            <input
-              type="range"
-              aria-label="Timeline Zoom"
-              min={0}
-              max={100}
-              step={0.5}
-              value={timelineZoomToSlider(pxPerSec)}
-              onChange={(e) => applyTimelineZoom(sliderToTimelineZoom(Number(e.target.value)))}
-              style={{ width: 96 }}
-            />
-            <button
-              type="button"
-              className="icon-btn"
-              style={{ width: 22, height: 22 }}
-              onClick={() => stepTimelineZoom('in')}
-              title="Zoom In Timeline (+)"
-              aria-label="Zoom in timeline"
-            >
-              <ZoomIn size={12} />
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              style={{
-                padding: '2px 6px',
-                fontSize: 10.5,
-                fontFamily: 'var(--mono)',
-                color: 'var(--accent)',
-                minWidth: 44,
-              }}
-              onClick={() => applyTimelineZoom(TIMELINE_DEFAULT_PX_PER_SEC)}
-              title="Reset timeline zoom to 100% (Ctrl+0)"
-            >
-              {Math.round((pxPerSec / TIMELINE_DEFAULT_PX_PER_SEC) * 100)}%
-            </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                style={{ padding: '2px 6px', fontSize: 10.5 }}
+                onClick={() => fitTimelineToDuration(effectiveDurationSec)}
+                title="Fit entire video into view (Shift+Z)"
+              >
+                Fit
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ width: 22, height: 22 }}
+                onClick={() => stepTimelineZoom('out')}
+                title="Zoom Out Timeline (-)"
+                aria-label="Zoom out timeline"
+              >
+                <ZoomOut size={12} />
+              </button>
+              <input
+                type="range"
+                aria-label="Timeline Zoom"
+                min={0}
+                max={100}
+                step={0.5}
+                value={timelineZoomToSlider(pxPerSec)}
+                onChange={(e) => applyTimelineZoom(sliderToTimelineZoom(Number(e.target.value)))}
+                style={{ width: 92 }}
+              />
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ width: 22, height: 22 }}
+                onClick={() => stepTimelineZoom('in')}
+                title="Zoom In Timeline (+)"
+                aria-label="Zoom in timeline"
+              >
+                <ZoomIn size={12} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                style={{
+                  padding: '2px 6px',
+                  fontSize: 10.5,
+                  fontFamily: 'var(--mono)',
+                  color: 'var(--accent)',
+                  minWidth: 44,
+                }}
+                onClick={() => applyTimelineZoom(TIMELINE_DEFAULT_PX_PER_SEC)}
+                title="Reset timeline zoom to 100% (Ctrl+0)"
+              >
+                {Math.round((pxPerSec / TIMELINE_DEFAULT_PX_PER_SEC) * 100)}%
+              </button>
+            </div>
           </div>
         </div>
 
@@ -4701,8 +4719,16 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             cursor: timelineTool === 'razor' ? 'crosshair' : 'default',
           }}
         >
-          {/* Sticky Ruler Row: Live Timecode Corner + Adaptive Sub-Second Precision Time Ruler */}
-          <div style={{ display: 'flex', alignItems: 'flex-end', marginBottom: 5, width: 132 + totalDuration * pxPerSec }}>
+          {/* Sticky Ruler Row: Edge-to-Edge Time Ruler (Zero Right Void!) */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'flex-end',
+              marginBottom: 5,
+              width: 132 + totalDuration * pxPerSec,
+              minWidth: '100%',
+            }}
+          >
             <div
               style={{
                 position: 'sticky',
@@ -4731,20 +4757,25 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
               onMouseDown={startScrubRuler}
               title="Click or drag along ruler to scrub · Ctrl + Wheel to zoom right at your cursor"
               style={{
-                width: totalDuration * pxPerSec,
+                flex: 1,
+                minWidth: totalDuration * pxPerSec,
                 height: 24,
                 position: 'relative',
                 borderBottom: '1px solid var(--border-strong)',
                 cursor: 'ew-resize',
                 userSelect: 'none',
-                flexShrink: 0,
+                overflow: 'hidden',
               }}
             >
               {(() => {
                 const { majorSec, minorSec } = computeRulerStepSec(pxPerSec);
                 const showTenths = majorSec < 1;
                 const majorSteps = Math.max(1, Math.round(majorSec / minorSec));
-                const totalSteps = Math.min(2400, Math.floor(totalDuration / minorSec));
+                const fullSpanSec = Math.max(
+                  totalDuration,
+                  Math.ceil(1900 / Math.max(4, pxPerSec))
+                );
+                const totalSteps = Math.min(2400, Math.floor(fullSpanSec / minorSec));
                 const ticks: Array<{ sec: number; isMajor: boolean }> = [];
                 for (let idx = 0; idx <= totalSteps; idx += 1) {
                   const sec = Number((idx * minorSec).toFixed(2));
@@ -4821,6 +4852,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
               gap: 4,
               position: 'relative',
               width: 132 + totalDuration * pxPerSec,
+              minWidth: '100%',
             }}
           >
             {/* Continuous Mint Playhead Line */}
@@ -4925,9 +4957,10 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                     style={{
                       position: 'relative',
                       height: 27,
-                      width: totalDuration * pxPerSec,
+                      flex: 1,
+                      minWidth: totalDuration * pxPerSec,
                       background: 'rgba(255, 255, 255, 0.03)',
-                      border: '1px solid rgba(255, 255, 255, 0.045)',
+                      border: '1px solid rgba(255, 255, 255, 0.05)',
                       borderRadius: 7,
                       opacity: isMuted || (soloTrack && !isSolo) ? 0.38 : 1,
                     }}

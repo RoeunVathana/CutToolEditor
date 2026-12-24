@@ -407,25 +407,27 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
               <span>CapCut Pro Shortcuts</span>
               <span className="badge" style={{ fontSize: 9.5 }}>Fast Cut</span>
             </div>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr auto',
-                gap: '4px 8px',
-                fontSize: 11,
-                color: 'var(--text-secondary)',
-              }}
-            >
-              <span>Blade / Razor Cut</span>
-              <kbd className="badge" style={{ fontFamily: 'var(--mono)' }}>B</kbd>
-              <span>Split at Playhead</span>
-              <kbd className="badge" style={{ fontFamily: 'var(--mono)' }}>S</kbd>
-              <span>Trim Left / Right</span>
-              <kbd className="badge" style={{ fontFamily: 'var(--mono)' }}>Q / W</kbd>
-              <span>Timeline Zoom</span>
-              <kbd className="badge" style={{ fontFamily: 'var(--mono)' }}>Ctrl+Scroll</kbd>
-              <span>Ripple Delete</span>
-              <kbd className="badge" style={{ fontFamily: 'var(--mono)' }}>⇧Del</kbd>
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
+              <div className="shortcut-row">
+                <span>Blade / Razor Cut</span>
+                <kbd className="studio-kbd-pill">B</kbd>
+              </div>
+              <div className="shortcut-row">
+                <span>Split at Playhead</span>
+                <kbd className="studio-kbd-pill">S</kbd>
+              </div>
+              <div className="shortcut-row">
+                <span>Trim Left / Right</span>
+                <kbd className="studio-kbd-pill">Q / W</kbd>
+              </div>
+              <div className="shortcut-row">
+                <span>Timeline Zoom</span>
+                <kbd className="studio-kbd-pill">Ctrl+Scroll</kbd>
+              </div>
+              <div className="shortcut-row">
+                <span>Ripple Delete</span>
+                <kbd className="studio-kbd-pill">⇧Del</kbd>
+              </div>
             </div>
           </div>
 

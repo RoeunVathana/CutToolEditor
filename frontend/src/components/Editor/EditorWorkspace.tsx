@@ -1730,23 +1730,23 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
       className="editor-shell"
       style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}
     >
-      {/* Top Bar — Obsidian-Aurora v3 Frosted Glass Studio Header */}
+      {/* Top Bar — True 3-Column Symmetrical Grid (Dead-Center Mode Switcher!) */}
       <header
         className="editor-topbar editor-topbar-aurora"
         style={{
           height: 58,
           padding: '0 14px',
-          display: 'flex',
+          display: 'grid',
+          gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
           alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 8,
+          gap: 10,
           flexShrink: 0,
           position: 'relative',
           zIndex: 30,
         }}
       >
         {/* Left: Brand Mark + Back + Editable Title + Status Pill */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0, flexShrink: 1 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0, justifySelf: 'start' }}>
           <button
             type="button"
             onClick={() => {
@@ -1849,8 +1849,8 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           )}
         </div>
 
-        {/* Center: Undo/Redo + Mode Switcher */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+        {/* Center: Undo/Redo + Mode Switcher — Locked Mathematically Dead-Center */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, justifySelf: 'center' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <button
               className="icon-btn"
@@ -1914,7 +1914,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         </div>
 
         {/* Right: Focused Primary Actions + Clean More Menu */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative', flexShrink: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative', flexShrink: 0, justifySelf: 'end' }}>
           <button className="btn btn-ai btn-sm" onClick={() => setShowAITools(true)} title="AI Tools">
             <Sparkles size={14} color="var(--accent)" /> <span className="editor-btn-label">AI Tools</span>
           </button>
@@ -2601,7 +2601,16 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                   overflow: 'hidden',
                 }}
               >
-                <div style={{ padding: '8px 8px 6px', borderBottom: '1px solid var(--border)' }}>
+                <div
+                  style={{
+                    height: 48,
+                    padding: '0 10px',
+                    borderBottom: '1px solid var(--border)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    flexShrink: 0,
+                  }}
+                >
                   <div className="pill-tabs" style={{ width: '100%' }}>
                     <button
                       className={`pill-tab${leftPanelTab === 'layers' ? ' active' : ''}`}
