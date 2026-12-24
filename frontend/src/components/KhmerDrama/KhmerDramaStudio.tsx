@@ -400,11 +400,13 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     }
     if (workMode === 'recap' && activeRecapBeat && lastPlayedBeatRef.current !== activeRecapBeat.segment_id) {
       lastPlayedBeatRef.current = activeRecapBeat.segment_id;
-      if (activeRecapBeat.audioUrl && audioRef.current) {
+      const hasRealMp3 = Boolean(activeRecapBeat.audioUrl && activeRecapBeat.audioUrl.endsWith('.mp3'));
+      if (hasRealMp3 && activeRecapBeat.audioUrl && audioRef.current) {
+        audioRef.current.volume = 1;
         audioRef.current.src = activeRecapBeat.audioUrl;
         void audioRef.current.play().catch(() => {});
-      } else if (!activeRecapBeat.audioUrl) {
-        // Auto-synthesize on-the-fly if user pressed Play before running Generate Recap
+      } else {
+        // Synthesize fresh real Khmer Neural MP3 voice on-the-fly
         const beatId = activeRecapBeat.segment_id;
         const spoken = buildTriTextRepresentation(
           activeRecapBeat.narration_km,
@@ -422,6 +424,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
               prev.map((r) => (r.segment_id === beatId ? { ...r, audioUrl: fullUrl } : r))
             );
             if (audioRef.current && lastPlayedBeatRef.current === beatId) {
+              audioRef.current.volume = 1;
               audioRef.current.src = fullUrl;
               void audioRef.current.play().catch(() => {});
             }
@@ -663,6 +666,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         rate: directorPlan.ratePercent,
       });
       if (res.data?.audioUrl && audioRef.current) {
+        audioRef.current.volume = 1;
         audioRef.current.src = `${API_BASE_URL}${res.data.audioUrl}`;
         void audioRef.current.play().catch(() => {});
         flashToast(`Playing ${voice}${res.data.cached ? ' (cached)' : ''}`);
