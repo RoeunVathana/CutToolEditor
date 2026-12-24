@@ -311,14 +311,7 @@ export const AdminMcpTab: React.FC<AdminMcpTabProps> = ({
 
         {/* Live MCP Execution Trace + Output */}
         {agentResult && (
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'minmax(260px, 360px) minmax(0, 1fr)',
-              gap: 14,
-              alignItems: 'start',
-            }}
-          >
+          <div className="resp-split-admin-narrow" style={{ gap: 14 }}>
             {/* Trace Pipeline */}
             <div
               style={{
@@ -390,14 +383,7 @@ export const AdminMcpTab: React.FC<AdminMcpTabProps> = ({
       </div>
 
       {/* Row 2: Tools & Resources JSON-RPC Playground + Connect External AI Clients */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(0, 1.35fr) minmax(300px, 0.9fr)',
-          gap: 18,
-          alignItems: 'start',
-        }}
-      >
+      <div className="resp-split-mcp">
         {/* Left: MCP Tools & Resources Playground */}
         <div className="panel-section" style={{ padding: 18, borderRadius: 18, gap: 14 }}>
           <div className="panel-title">

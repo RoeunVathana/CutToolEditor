@@ -1055,7 +1055,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         }}
       />
 
-      {/* ==================== LEFT VERTICAL ICON RAIL (74px) ==================== */}
+      {/* ==================== LEFT VERTICAL ICON RAIL (Desktop) / BOTTOM TAB BAR (Mobile) ==================== */}
       <aside className="ct-home-rail" aria-label="Primary studio navigation">
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, marginBottom: 4 }}>
           <button
@@ -1067,7 +1067,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           >
             <Plus size={22} strokeWidth={2.6} />
           </button>
-          <span style={{ fontSize: 10.5, fontWeight: 700, color: '#94A3B8' }}>Create</span>
+          <span className="ct-rail-desktop-only" style={{ fontSize: 10.5, fontWeight: 700, color: '#94A3B8' }}>Create</span>
         </div>
 
         <button
@@ -1127,7 +1127,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
         <button
           type="button"
-          className={`ct-rail-item${railSection === 'brand' ? ' active' : ''}`}
+          className={`ct-rail-item ct-rail-desktop-only${railSection === 'brand' ? ' active' : ''}`}
           onClick={() => setRailSection('brand')}
         >
           <span className="ct-rail-icon-box">
@@ -1138,7 +1138,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
         <button
           type="button"
-          className={`ct-rail-item${railSection === 'magic' ? ' active' : ''}`}
+          className={`ct-rail-item ct-rail-desktop-only${railSection === 'magic' ? ' active' : ''}`}
           onClick={() => setRailSection('magic')}
         >
           <span className="ct-rail-icon-box">
@@ -1147,7 +1147,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           <span>Magic Lab</span>
         </button>
 
-        <div style={{ position: 'relative' }}>
+        <div className="ct-rail-desktop-only" style={{ position: 'relative' }}>
           <button
             type="button"
             className={`ct-rail-item${showMoreRail ? ' active' : ''}`}
@@ -1228,8 +1228,22 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           )}
         </div>
 
-        {/* Bottom Utility Icons */}
+        {/* Mobile-friendly Admin shortcut (hidden on desktop where bottom utility bar renders it) */}
+        <button
+          type="button"
+          className="ct-rail-item ct-rail-mobile-only"
+          onClick={() => onOpenAdmin('projects')}
+          title="Admin PostgreSQL Command Center"
+        >
+          <span className="ct-rail-icon-box">
+            <Shield size={18} color="#9AF2C1" />
+          </span>
+          <span>Admin</span>
+        </button>
+
+        {/* Bottom Utility Icons (Desktop Rail) */}
         <div
+          className="ct-rail-desktop-only"
           style={{
             marginTop: 'auto',
             display: 'flex',

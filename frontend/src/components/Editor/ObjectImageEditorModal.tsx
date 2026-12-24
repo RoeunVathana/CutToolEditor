@@ -506,7 +506,7 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
           </button>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1.25fr 1fr', overflow: 'hidden', flex: 1 }}>
+        <div className="resp-split-modal">
           {/* Left: Interactive Draw-to-Remove Canvas OR Before / After Comparison Stage */}
           <div
             style={{

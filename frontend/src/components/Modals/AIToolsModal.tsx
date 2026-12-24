@@ -202,7 +202,7 @@ export const AIToolsModal: React.FC<AIToolsModalProps> = ({
         </div>
 
         {activeMode === 'mcp' ? (
-          <div style={{ display: 'grid', gridTemplateColumns: '258px 1fr', overflow: 'hidden', flex: 1, minHeight: 430 }}>
+          <div className="resp-split-sidebar">
             {/* Left: Friendly Quick Actions Rail */}
             <div
               style={{
@@ -471,7 +471,7 @@ export const AIToolsModal: React.FC<AIToolsModalProps> = ({
             </div>
           </div>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: '248px 1fr', overflow: 'hidden', flex: 1, minHeight: 430 }}>
+          <div className="resp-split-sidebar">
             <div
               style={{
                 borderRight: '1px solid var(--border)',

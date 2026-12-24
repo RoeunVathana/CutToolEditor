@@ -306,14 +306,7 @@ export const AdminTemplatesTab: React.FC<AdminTemplatesTabProps> = ({
   const categoryChoices = kind === 'slide-deck' ? SLIDE_CATEGORIES : DESIGN_CATEGORIES;
 
   return (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'minmax(360px, 460px) minmax(0, 1fr)',
-        gap: 20,
-        alignItems: 'start',
-      }}
-    >
+    <div className="resp-split-admin" style={{ gap: 20 }}>
       {/* Left: Publish New Template Studio */}
       <form
         onSubmit={(e) => void handlePublish(e)}

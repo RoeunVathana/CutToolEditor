@@ -203,16 +203,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
           </button>
         </div>
 
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 252px',
-            gap: 0,
-            flex: 1,
-            minHeight: 0,
-            overflow: 'hidden',
-          }}
-        >
+        <div className="resp-split-crop">
           {/* Left Interactive Rule-of-Thirds Crop Stage */}
           <div
             className="studio-stage"

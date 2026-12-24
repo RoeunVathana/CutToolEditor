@@ -32,6 +32,7 @@ import {
   createRafCoalescer,
   type SnapBox,
 } from '../../utils/smoothMotion';
+import { computeResponsiveStagePadding } from '../../utils/responsiveLayout';
 
 export type LayerContextAction =
   | 'duplicate'
@@ -158,6 +159,9 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   const [isPanning, setIsPanning] = useState(false);
   const [isDragFileOver, setIsDragFileOver] = useState(false);
   const [isGpuInteracting, setIsGpuInteracting] = useState(false);
+  const [stageViewportW, setStageViewportW] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1280
+  );
   const [livePenPoints, setLivePenPoints] = useState<Array<{ x: number; y: number }>>([]);
   const panOffsetRef = useRef(panOffset);
 
@@ -203,11 +207,14 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     onZoomChangeRef.current = onZoomChange;
   }, [onUpdateLayer, onMoveMultipleLayers, onSelectMultipleLayers, onAltDuplicateDrop, zoom, onZoomChange]);
 
-  // Measure viewport so Fit-to-Screen and Zoom-to-Selection calculate accurately
+  // Measure viewport so Fit-to-Screen, Zoom-to-Selection & responsive padding calculate accurately
   useEffect(() => {
     const el = viewportRef.current;
-    if (!el || !onViewportSizeChange) return;
-    const report = () => onViewportSizeChange(el.clientWidth, el.clientHeight);
+    if (!el) return;
+    const report = () => {
+      setStageViewportW(el.clientWidth || window.innerWidth);
+      onViewportSizeChange?.(el.clientWidth, el.clientHeight);
+    };
     report();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(report);
@@ -253,7 +260,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
 
   const canPanNow = spacePressed || activeTool === 'hand';
 
-  const startPan = (e: React.MouseEvent<HTMLDivElement>) => {
+  const startPan = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!canPanNow && e.button !== 1) return;
     e.preventDefault();
     setIsPanning(true);
@@ -272,7 +279,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       }
     });
 
-    const onMove = (ev: MouseEvent) => {
+    const onMove = (ev: PointerEvent) => {
       latestPan = {
         x: Math.round(origPan.x + (ev.clientX - startX)),
         y: Math.round(origPan.y + (ev.clientY - startY)),
@@ -285,14 +292,16 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       if (stageEl) stageEl.style.willChange = '';
       setIsPanning(false);
       onPanOffsetChange?.(latestPan);
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
-  const startPenDraw = (e: React.MouseEvent<HTMLDivElement>) => {
+  const startPenDraw = (e: React.PointerEvent<HTMLDivElement>) => {
     if (previewMode || activeTool !== 'pen' || e.button !== 0 || !boardRef.current) return;
     e.preventDefault();
     e.stopPropagation();
@@ -307,7 +316,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       setLivePenPoints(snapshot);
     });
 
-    const onMove = (ev: MouseEvent) => {
+    const onMove = (ev: PointerEvent) => {
       const p = toPt(ev);
       const last = pts[pts.length - 1];
       if (Math.hypot(p.x - last.x, p.y - last.y) >= 3) {
@@ -318,8 +327,9 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
 
     const onUp = () => {
       raf.cancel();
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
       setLivePenPoints([]);
       if (pts.length < 2 || !onPenStrokeComplete) return;
       const pad = Math.max(8, penStrokeWidth * 2);
@@ -345,8 +355,9 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       });
     };
 
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
@@ -361,7 +372,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   } | null>(null);
   const suppressBoardClickRef = useRef(false);
 
-  const startMarqueeSelect = (e: React.MouseEvent<HTMLDivElement>) => {
+  const startMarqueeSelect = (e: React.PointerEvent<HTMLDivElement>) => {
     if (previewMode || canPanNow || activeTool !== 'select' || e.button !== 0) return;
     if (e.target !== boardRef.current || !boardRef.current) return;
     e.preventDefault();
@@ -374,7 +385,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       setMarquee(box);
     });
 
-    const onMove = (ev: MouseEvent) => {
+    const onMove = (ev: PointerEvent) => {
       const curX = (ev.clientX - rect.left) / zoom;
       const curY = (ev.clientY - rect.top) / zoom;
       if (Math.abs(curX - startX) > 4 || Math.abs(curY - startY) > 4) moved = true;
@@ -384,8 +395,9 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
 
     const onUp = () => {
       raf.cancel();
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
       setMarquee(null);
       if (!moved) return;
       suppressBoardClickRef.current = true;
@@ -413,11 +425,12 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       }, 0);
     };
 
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
-  const startDrag = (e: React.MouseEvent, layer: CanvasLayer) => {
+  const startDrag = (e: React.PointerEvent, layer: CanvasLayer) => {
     if (previewMode || editingTextId === layer.id || canPanNow || activeTool === 'zoom') return;
     if (layer.locked) {
       e.stopPropagation();
@@ -514,15 +527,16 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       }
     );
 
-    const handleMove = (ev: MouseEvent) => {
+    const handleMove = (ev: PointerEvent) => {
       raf.schedule({ clientX: ev.clientX, clientY: ev.clientY, altKey: ev.altKey });
     };
 
     const handleUp = () => {
       raf.flush();
       raf.cancel();
-      window.removeEventListener('mousemove', handleMove);
-      window.removeEventListener('mouseup', handleUp);
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
       updateGpuGuide(vGuideRef.current, 'x', null);
       updateGpuGuide(hGuideRef.current, 'y', null);
       updateGpuHud(null);
@@ -544,11 +558,12 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       }
     };
 
-    window.addEventListener('mousemove', handleMove);
-    window.addEventListener('mouseup', handleUp);
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
   };
 
-  const startResize = (e: React.MouseEvent, layer: CanvasLayer, handle: ResizeHandle) => {
+  const startResize = (e: React.PointerEvent, layer: CanvasLayer, handle: ResizeHandle) => {
     if (previewMode || layer.locked) return;
     e.preventDefault();
     e.stopPropagation();
@@ -607,15 +622,16 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       }
     );
 
-    const handleMove = (ev: MouseEvent) => {
+    const handleMove = (ev: PointerEvent) => {
       raf.schedule({ clientX: ev.clientX, clientY: ev.clientY, shiftKey: ev.shiftKey });
     };
 
     const handleUp = () => {
       raf.flush();
       raf.cancel();
-      window.removeEventListener('mousemove', handleMove);
-      window.removeEventListener('mouseup', handleUp);
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
       updateGpuHud(null);
       if (targetNode) {
         targetNode.style.transform = origRot ? `rotate(${origRot}deg)` : '';
@@ -629,11 +645,12 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       }
     };
 
-    window.addEventListener('mousemove', handleMove);
-    window.addEventListener('mouseup', handleUp);
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
   };
 
-  const startRotate = (e: React.MouseEvent, layer: CanvasLayer) => {
+  const startRotate = (e: React.PointerEvent, layer: CanvasLayer) => {
     if (previewMode || layer.locked || !boardRef.current) return;
     e.preventDefault();
     e.stopPropagation();
@@ -667,15 +684,16 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       }
     );
 
-    const handleMove = (ev: MouseEvent) => {
+    const handleMove = (ev: PointerEvent) => {
       raf.schedule({ clientX: ev.clientX, clientY: ev.clientY, shiftKey: ev.shiftKey });
     };
 
     const handleUp = () => {
       raf.flush();
       raf.cancel();
-      window.removeEventListener('mousemove', handleMove);
-      window.removeEventListener('mouseup', handleUp);
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
       updateGpuHud(null);
       if (targetNode) {
         targetNode.style.willChange = '';
@@ -686,8 +704,9 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       }
     };
 
-    window.addEventListener('mousemove', handleMove);
-    window.addEventListener('mouseup', handleUp);
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
   };
 
   const handleBoardClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -767,7 +786,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     <div
       ref={viewportRef}
       className="studio-stage"
-      onMouseDown={startPan}
+      onPointerDown={startPan}
       onDragOver={(e) => {
         if ((!onDropExternalFiles && !onDropExternalImageFile) || !e.dataTransfer?.types?.includes('Files')) return;
         e.preventDefault();
@@ -795,9 +814,10 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
         flex: 1,
         overflow: 'auto',
         display: 'flex',
-        padding: showRulers ? 72 : 56,
+        padding: computeResponsiveStagePadding(stageViewportW, showRulers),
         position: 'relative',
         cursor: viewportCursor,
+        touchAction: canPanNow ? 'none' : 'manipulation',
       }}
       onClick={(e) => {
         setContextMenu(null);
@@ -1039,7 +1059,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
 
         <div
           ref={boardRef}
-          onMouseDown={(e) => {
+          onPointerDown={(e) => {
             if (activeTool === 'pen') {
               startPenDraw(e);
             } else {
@@ -1055,6 +1075,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
             ...boardBgStyle,
             position: 'relative',
             overflow: 'hidden',
+            touchAction: 'none',
             cursor:
               activeTool === 'select'
                 ? 'default'
@@ -1180,7 +1201,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                     layerNodesRef.current.delete(layer.id);
                   }
                 }}
-                onMouseDown={(e) => {
+                onPointerDown={(e) => {
                   if (activeTool !== 'select' || canPanNow) return;
                   if (e.button === 0 && !e.shiftKey) startDrag(e, layer);
                 }}
@@ -1229,6 +1250,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                   outlineOffset: 1,
                   boxShadow: isSelected ? '0 0 0 1px rgba(6, 9, 15, 0.35)' : undefined,
                   userSelect: editingTextId === layer.id ? 'text' : 'none',
+                  touchAction: 'none',
                 }}
               >
                 {layer.type === 'shape' &&
@@ -1469,15 +1491,16 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                     {(Object.keys(handlePositions) as ResizeHandle[]).map((handle) => (
                       <div
                         key={handle}
-                        onMouseDown={(e) => startResize(e, layer, handle)}
+                        onPointerDown={(e) => startResize(e, layer, handle)}
                         style={{
                           position: 'absolute',
-                          width: handle.length === 2 ? 10 : 8,
-                          height: handle.length === 2 ? 10 : 8,
+                          width: handle.length === 2 ? 12 : 10,
+                          height: handle.length === 2 ? 12 : 10,
                           background: '#ffffff',
                           border: '2px solid #10B981',
                           borderRadius: handle.length === 2 ? 3 : 99,
                           boxShadow: '0 2px 6px rgba(0,0,0,0.45)',
+                          touchAction: 'none',
                           ...handlePositions[handle],
                         }}
                       />
@@ -1496,16 +1519,17 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                       }}
                     >
                       <div
-                        onMouseDown={(e) => startRotate(e, layer)}
+                        onPointerDown={(e) => startRotate(e, layer)}
                         title="Drag to rotate (hold Shift for 15° snap)"
                         style={{
-                          width: 14,
-                          height: 14,
+                          width: 16,
+                          height: 16,
                           borderRadius: '50%',
                           background: '#9AF2C1',
                           border: '2px solid #090C11',
                           cursor: 'grab',
                           boxShadow: '0 2px 6px rgba(0,0,0,0.4)',
+                          touchAction: 'none',
                         }}
                       />
                       <div style={{ width: 1.5, height: 14, background: '#9AF2C1' }} />

@@ -121,7 +121,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', marginBottom: 10 }}>
               1. What are you creating today?
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 10 }}>
+            <div className="resp-onboarding-grid">
               {GOALS.map((g) => {
                 const active = goal === g.id;
                 return (

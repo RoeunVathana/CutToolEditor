@@ -452,8 +452,8 @@ export const CutoutBrushCanvas: React.FC<CutoutBrushCanvasProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      {/* Single Balanced 5-Tool Pill Strip (Zero awkward 2-row wrapping!) */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 5 }}>
+      {/* Single Balanced 5-Tool Pill Strip (Responsive 3-col on narrow phones) */}
+      <div className="cutout-tool-strip">
         {[
           { id: 'erase' as const, label: 'Erase', key: 'E', icon: <Eraser size={12} />, tip: 'Erase Brush (E) — Paint over background to erase' },
           { id: 'restore' as const, label: 'Restore', key: 'B', icon: <Paintbrush size={12} />, tip: 'Keep / Restore Brush (B) — Paint back original subject' },

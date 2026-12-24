@@ -122,7 +122,7 @@ export const ResizeFrameModal: React.FC<ResizeFrameModalProps> = ({
           {/* Custom Dimensions */}
           <div className="panel-section">
             <div className="panel-title">Custom Dimensions</div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto 92px', gap: 8, alignItems: 'end' }}>
+            <div className="resp-resize-row">
               <div>
                 <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Width</label>
                 <input

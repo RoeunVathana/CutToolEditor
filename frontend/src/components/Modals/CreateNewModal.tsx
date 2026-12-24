@@ -224,14 +224,7 @@ export const CreateNewModal: React.FC<CreateNewModalProps> = ({
                 </div>
               </div>
 
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 1fr auto 100px 120px',
-                  gap: 10,
-                  alignItems: 'end',
-                }}
-              >
+              <div className="resp-dim-row" style={{ gap: 10 }}>
                 <div>
                   <label style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>
                     Width

@@ -158,16 +158,8 @@ export const AISlideGeneratorModal: React.FC<AISlideGeneratorModalProps> = ({
           </button>
         </div>
 
-        {/* Main 2-Column Body */}
-        <div
-          style={{
-            flex: 1,
-            minHeight: 0,
-            overflowY: 'auto',
-            display: 'grid',
-            gridTemplateColumns: 'minmax(320px, 390px) minmax(0, 1fr)',
-          }}
-        >
+        {/* Main 2-Column Body (Stacks cleanly on narrow screens) */}
+        <div className="resp-split-slides">
           {/* Left Column: Prompt + Controls */}
           <div
             style={{

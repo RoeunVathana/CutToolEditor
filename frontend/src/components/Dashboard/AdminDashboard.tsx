@@ -580,6 +580,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     >
       {/* Frosted Glass Command Header */}
       <header
+        className="admin-topbar"
         style={{
           height: 64,
           borderBottom: '1px solid var(--border)',
@@ -659,7 +660,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       </header>
 
-      <main style={{ flex: 1, overflowY: 'auto', padding: '24px 28px 56px' }}>
+      <main className="admin-main" style={{ flex: 1, overflowY: 'auto', padding: '24px 28px 56px' }}>
         <div style={{ maxWidth: 1280, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 22 }}>
           {error && (
             <div
@@ -1110,10 +1111,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
 
                 <div
+                  className="resp-split-admin-narrow"
                   style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'minmax(200px, 240px) 1fr',
-                    gap: 16,
                     alignItems: 'stretch',
                   }}
                 >
@@ -1357,14 +1356,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
               <form
                 onSubmit={(e) => void handleUploadSong(e)}
-                className="studio-card"
+                className="studio-card resp-split-admin-narrow"
                 style={{
                   padding: 22,
                   borderRadius: 18,
-                  display: 'grid',
-                  gridTemplateColumns: 'minmax(250px, 310px) 1fr',
                   gap: 22,
-                  alignItems: 'start',
                 }}
               >
                 {/* Song Dropzone + Optional Cover Art */}

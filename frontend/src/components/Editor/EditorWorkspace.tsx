@@ -43,6 +43,7 @@ import {
   Type,
   Undo2,
   Wand2,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -86,6 +87,10 @@ import {
   type WorkspaceLayoutConfig,
 } from '../../utils/layoutHelpers';
 import { createDebouncedTask, createRafCoalescer } from '../../utils/smoothMotion';
+import {
+  clampResponsiveDrawerWidth,
+  shouldUseCompactDrawers,
+} from '../../utils/responsiveLayout';
 import {
   applyStyleToLayer,
   buildAutoFixPatch,
@@ -347,6 +352,27 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
       window.removeEventListener('offline', onOffline);
     };
   }, [project]);
+
+  const [viewportWidth, setViewportWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1440
+  );
+  const [compactDrawer, setCompactDrawer] = useState<'none' | 'left' | 'right'>('none');
+  const isCompactViewport = shouldUseCompactDrawers(viewportWidth);
+
+  useEffect(() => {
+    const raf = createRafCoalescer<number>((w) => {
+      setViewportWidth(w);
+      if (!shouldUseCompactDrawers(w)) {
+        setCompactDrawer('none');
+      }
+    });
+    const onResize = () => raf.schedule(window.innerWidth);
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => {
+      raf.cancel();
+      window.removeEventListener('resize', onResize);
+    };
+  }, []);
 
   const [workspaceLayout, setWorkspaceLayout] = useState<WorkspaceLayoutConfig>(() => {
     try {
@@ -1976,7 +2002,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         }}
       >
         {/* Left: Brand Mark + Back + Editable Title + Status Pill */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0, justifySelf: 'start' }}>
+        <div className="editor-topbar-left" style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0, justifySelf: 'start' }}>
           <button
             type="button"
             onClick={() => {
@@ -2080,7 +2106,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         </div>
 
         {/* Center: Undo/Redo + Mode Switcher — Locked Mathematically Dead-Center */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, justifySelf: 'center' }}>
+        <div className="editor-topbar-center" style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, justifySelf: 'center' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <button
               className="icon-btn"
@@ -2144,7 +2170,29 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         </div>
 
         {/* Right: Focused Primary Actions + Clean More Menu */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative', flexShrink: 0, justifySelf: 'end' }}>
+        <div className="editor-topbar-right" style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative', flexShrink: 0, justifySelf: 'end' }}>
+          {isCompactViewport && project.mode === 'design' && !previewMode && (
+            <>
+              <button
+                type="button"
+                className={compactDrawer === 'left' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                onClick={() => setCompactDrawer((d) => (d === 'left' ? 'none' : 'left'))}
+                title="Open Layers, Slides & Media drawer"
+                aria-label="Toggle Layers and Media drawer"
+              >
+                <PanelLeft size={14} />
+              </button>
+              <button
+                type="button"
+                className={compactDrawer === 'right' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                onClick={() => setCompactDrawer((d) => (d === 'right' ? 'none' : 'right'))}
+                title="Open Properties Inspector drawer"
+                aria-label="Toggle Properties drawer"
+              >
+                <PanelRight size={14} />
+              </button>
+            </>
+          )}
           <button className="btn btn-ai btn-sm" onClick={() => setShowAITools(true)} title="AI Tools">
             <Sparkles size={14} color="var(--accent)" /> <span className="editor-btn-label">AI Tools</span>
           </button>
@@ -2728,7 +2776,15 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           </div>
         </div>
       ) : (
-        <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
+        <div className="editor-body-shell" style={{ display: 'flex', flex: 1, overflow: 'hidden', position: 'relative' }}>
+          {/* Compact Tablet/Mobile Backdrop for Slide-Over Drawers */}
+          {isCompactViewport && compactDrawer !== 'none' && !previewMode && (
+            <div
+              className="studio-drawer-backdrop"
+              onClick={() => setCompactDrawer('none')}
+              aria-hidden="true"
+            />
+          )}
           {/* Left Labeled Tool Rail — Obsidian-Aurora v3 Glass Rail */}
           {!previewMode && (
             <nav
@@ -2767,6 +2823,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                           setActiveTool('image');
                           updateLayout({ showLeftPanel: true });
                           setLeftPanelTab('media');
+                          if (isCompactViewport) setCompactDrawer('left');
                           showToastMsg('Upload or add an image first to use AI Edit & Cutout Studio.');
                         }
                         return;
@@ -2779,6 +2836,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                         if (imgLayer) {
                           setSelectedLayerId(imgLayer.id);
                           updateLayout({ showRightPanel: true });
+                          if (isCompactViewport) setCompactDrawer('right');
                           setActiveTool('select');
                           showToastMsg(`Selected "${imgLayer.name}" — adjust Color Filters in the right panel.`);
                         } else {
@@ -2803,6 +2861,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                       if (t.id === 'image') {
                         updateLayout({ showLeftPanel: true });
                         setLeftPanelTab('media');
+                        if (isCompactViewport) setCompactDrawer('left');
                         setActiveTool('image');
                         showToastMsg('Image tool active — upload from PC or choose from Icons & Media.');
                         return;
@@ -2826,17 +2885,23 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             </nav>
           )}
 
-          {/* Docked Layers & Media Panel (Resizable & Swappable!) */}
-          {!previewMode && workspaceLayout.showLeftPanel && (
+          {/* Docked Layers & Media Panel (Resizable on Desktop · Slide-Over Drawer on Tablet/Mobile) */}
+          {!previewMode &&
+            (isCompactViewport ? compactDrawer === 'left' : workspaceLayout.showLeftPanel) && (
             <div
-              style={{
-                display: 'flex',
-                order: workspaceLayout.swapped ? 3 : 1,
-                flexShrink: 0,
-                overflow: 'hidden',
-              }}
+              className={isCompactViewport ? 'studio-drawer-panel from-left' : undefined}
+              style={
+                isCompactViewport
+                  ? { width: clampResponsiveDrawerWidth(viewportWidth, 320) }
+                  : {
+                      display: 'flex',
+                      order: workspaceLayout.swapped ? 3 : 1,
+                      flexShrink: 0,
+                      overflow: 'hidden',
+                    }
+              }
             >
-              {workspaceLayout.swapped && (
+              {!isCompactViewport && workspaceLayout.swapped && (
                 <div
                   role="separator"
                   aria-orientation="vertical"
@@ -2863,7 +2928,9 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                 style={{
                   display: 'flex',
                   flexDirection: 'column',
-                  width: workspaceLayout.leftWidth,
+                  width: isCompactViewport ? '100%' : workspaceLayout.leftWidth,
+                  maxWidth: isCompactViewport ? '100%' : undefined,
+                  flex: isCompactViewport ? 1 : undefined,
                   background: 'var(--bg-panel)',
                   flexShrink: 0,
                   overflow: 'hidden',
@@ -2876,10 +2943,11 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                     borderBottom: '1px solid var(--border)',
                     display: 'flex',
                     alignItems: 'center',
+                    gap: 6,
                     flexShrink: 0,
                   }}
                 >
-                  <div className="pill-tabs" style={{ width: '100%' }}>
+                  <div className="pill-tabs" style={{ width: '100%', flex: 1 }}>
                     <button
                       className={`pill-tab${leftPanelTab === 'layers' ? ' active' : ''}`}
                       style={{ flex: 1, fontSize: 11, padding: '6px 4px' }}
@@ -2902,6 +2970,17 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                       Media
                     </button>
                   </div>
+                  {isCompactViewport && (
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={() => setCompactDrawer('none')}
+                      aria-label="Close drawer"
+                      style={{ width: 28, height: 28, flexShrink: 0 }}
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
                 </div>
                 {leftPanelTab === 'slides' ? (
                   <SlideTemplatesDrawer
@@ -3769,17 +3848,41 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             />
           </div>
 
-          {/* Properties Panel — Docked (Resizable & Swappable) OR Freely Draggable Floating Window! */}
-          {!previewMode && workspaceLayout.showRightPanel && !workspaceLayout.floatingInspector && (
+          {/* Properties Panel — Docked on Desktop · Slide-Over Drawer on Tablet/Mobile */}
+          {!previewMode &&
+            (isCompactViewport
+              ? compactDrawer === 'right'
+              : workspaceLayout.showRightPanel && !workspaceLayout.floatingInspector) && (
             <div
-              style={{
-                display: 'flex',
-                order: workspaceLayout.swapped ? 1 : 3,
-                flexShrink: 0,
-                overflow: 'hidden',
-              }}
+              className={isCompactViewport ? 'studio-drawer-panel from-right' : undefined}
+              style={
+                isCompactViewport
+                  ? { width: clampResponsiveDrawerWidth(viewportWidth, 340) }
+                  : {
+                      display: 'flex',
+                      order: workspaceLayout.swapped ? 1 : 3,
+                      flexShrink: 0,
+                      overflow: 'hidden',
+                    }
+              }
             >
-              {!workspaceLayout.swapped && (
+              {isCompactViewport && (
+                <div className="studio-drawer-header">
+                  <span style={{ fontSize: 12.5, fontWeight: 700, color: '#F8FAFC' }}>
+                    Properties &amp; Inspector
+                  </span>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    onClick={() => setCompactDrawer('none')}
+                    aria-label="Close inspector drawer"
+                    style={{ width: 28, height: 28 }}
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              )}
+              {!isCompactViewport && !workspaceLayout.swapped && (
                 <div
                   role="separator"
                   aria-orientation="vertical"
@@ -3804,8 +3907,11 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               <div
                 className="editor-panel-right"
                 style={{
-                  width: workspaceLayout.rightWidth,
-                  height: '100%',
+                  width: isCompactViewport ? '100%' : workspaceLayout.rightWidth,
+                  maxWidth: isCompactViewport ? '100%' : undefined,
+                  minWidth: isCompactViewport ? 0 : undefined,
+                  flex: isCompactViewport ? 1 : undefined,
+                  height: isCompactViewport ? undefined : '100%',
                   display: 'flex',
                   flexDirection: 'column',
                   overflow: 'hidden',
@@ -3882,8 +3988,8 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             </div>
           )}
 
-          {/* Undocked Draggable Floating Properties Panel (Adobe Style!) */}
-          {!previewMode && workspaceLayout.showRightPanel && workspaceLayout.floatingInspector && (
+          {/* Undocked Draggable Floating Properties Panel (Desktop Adobe Style!) */}
+          {!previewMode && !isCompactViewport && workspaceLayout.showRightPanel && workspaceLayout.floatingInspector && (
             <div
               style={{
                 position: 'fixed',

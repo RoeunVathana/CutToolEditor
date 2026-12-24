@@ -108,6 +108,10 @@ import { buildWavMixBuffer, parseSubtitles } from '../../utils/subtitleParser';
 import { isTextInputTarget } from '../../utils/keyboardHelpers';
 import { createRafCoalescer } from '../../utils/smoothMotion';
 import {
+  clampResponsiveDrawerWidth,
+  shouldUseCompactDrawers,
+} from '../../utils/responsiveLayout';
+import {
   buildKeyframePreset,
   clampTimelinePxPerSec,
   clearTrackClips,
@@ -634,6 +638,29 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   const [isMorphingSize, setIsMorphingSize] = useState(false);
   const sizeMorphTimerRef = useRef<number | null>(null);
   const [theaterMode, setTheaterMode] = useState(false);
+  const [viewportWidth, setViewportWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1440
+  );
+  const [compactVideoDrawer, setCompactVideoDrawer] = useState<'none' | 'media' | 'inspector'>(
+    'none'
+  );
+  const isCompactVideo = shouldUseCompactDrawers(viewportWidth);
+
+  useEffect(() => {
+    const raf = createRafCoalescer<number>((w) => {
+      setViewportWidth(w);
+      if (!shouldUseCompactDrawers(w)) {
+        setCompactVideoDrawer('none');
+      }
+    });
+    const onResize = () => raf.schedule(window.innerWidth);
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => {
+      raf.cancel();
+      window.removeEventListener('resize', onResize);
+    };
+  }, []);
+
   const monitorWrapRef = useRef<HTMLDivElement | null>(null);
   const videoStageRef = useRef<HTMLDivElement | null>(null);
   const [monitorBounds, setMonitorBounds] = useState({ w: 860, h: 480 });
@@ -3229,9 +3256,42 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
       />
 
       {/* Upper 3-Column Studio Workspace: Media/Stickers/FX Dock | Cinematic Monitor | Inspector */}
-      <div style={{ display: 'flex', flex: 1, overflow: 'hidden', minHeight: 0 }}>
-        {/* Left Creative Media Hub: Media | Audio | Stickers | Effects | Filters | Animate */}
-        {!theaterMode && (
+      <div style={{ display: 'flex', flex: 1, overflow: 'hidden', minHeight: 0, position: 'relative' }}>
+        {/* Compact Tablet/Mobile Drawer Backdrop */}
+        {isCompactVideo && compactVideoDrawer !== 'none' && (
+          <div
+            className="studio-drawer-backdrop"
+            onClick={() => setCompactVideoDrawer('none')}
+            aria-hidden="true"
+          />
+        )}
+
+        {/* Left Creative Media Hub: Docked on Desktop · Slide-Over Drawer on Tablet/Mobile */}
+        {((!isCompactVideo && !theaterMode) || (isCompactVideo && compactVideoDrawer === 'media')) && (
+          <div
+            className={isCompactVideo ? 'video-drawer-host from-left' : undefined}
+            style={
+              isCompactVideo
+                ? { width: clampResponsiveDrawerWidth(viewportWidth, 352) }
+                : { display: 'flex', flexShrink: 0, overflow: 'hidden' }
+            }
+          >
+            {isCompactVideo && (
+              <div className="studio-drawer-header">
+                <span style={{ fontSize: 12.5, fontWeight: 700, color: '#F8FAFC', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Film size={13} color="var(--accent)" /> Media, Audio &amp; Effects
+                </span>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => setCompactVideoDrawer('none')}
+                  aria-label="Close media drawer"
+                  style={{ width: 28, height: 28 }}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            )}
           <CapCutMediaHub
             initialTab={focusMode === 'audio' ? 'audio' : 'media'}
             mediaBin={mediaBin.map((m) => ({
@@ -3317,6 +3377,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             onResetToLastExport={resetToLastExport}
             onNotice={flashCutNotice}
           />
+          </div>
         )}
 
         {/* Center Cinematic Video Preview Stage — Symmetrical 54px Horizon Header + Centered Monitor */}
@@ -3335,6 +3396,41 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
           {/* Flush 54px Studio Horizon Header (Aligns 1:1 with Left Ribbon & Right Inspector Header!) */}
           <div className="video-monitor-header">
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+              {isCompactVideo && (
+                <>
+                  <button
+                    type="button"
+                    className={
+                      compactVideoDrawer === 'media'
+                        ? 'btn btn-primary btn-sm'
+                        : 'btn btn-secondary btn-sm'
+                    }
+                    style={{ padding: '4px 8px', fontSize: 11 }}
+                    onClick={() =>
+                      setCompactVideoDrawer((d) => (d === 'media' ? 'none' : 'media'))
+                    }
+                    title="Open Media, Audio, Stickers & Effects drawer"
+                  >
+                    <Film size={12} /> Media
+                  </button>
+                  <button
+                    type="button"
+                    className={
+                      compactVideoDrawer === 'inspector'
+                        ? 'btn btn-primary btn-sm'
+                        : 'btn btn-secondary btn-sm'
+                    }
+                    style={{ padding: '4px 8px', fontSize: 11 }}
+                    onClick={() =>
+                      setCompactVideoDrawer((d) => (d === 'inspector' ? 'none' : 'inspector'))
+                    }
+                    title="Open Audio, Captions, Clip & Exports inspector drawer"
+                  >
+                    <Sliders size={12} /> Edit
+                  </button>
+                  <div className="video-dock-divider" />
+                </>
+              )}
               <div className="pill-tabs" style={{ padding: 2 }} title="Switch video size & aspect ratio with smooth animation">
                 {(['9:16', '16:9', '1:1', '4:5'] as VideoAspectRatio[]).map((ratio) => (
                   <button
@@ -4821,17 +4917,37 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
           </div>
         </div>
 
-        {/* Right Inspector: Audio & Sub | Clip | Exports (Exact 352px Symmetrical Pair + 54px Horizon Header) */}
-        {!theaterMode && (
+        {/* Right Inspector: Docked on Desktop · Slide-Over Drawer on Tablet/Mobile */}
+        {((!isCompactVideo && !theaterMode) ||
+          (isCompactVideo && compactVideoDrawer === 'inspector')) && (
         <aside
-          className="video-right-inspector"
+          className={`video-right-inspector${isCompactVideo ? ' video-drawer-host from-right is-drawer-open' : ''}`}
           style={{
             display: 'flex',
             flexDirection: 'column',
             overflow: 'hidden',
             flexShrink: 0,
+            ...(isCompactVideo
+              ? { width: clampResponsiveDrawerWidth(viewportWidth, 352) }
+              : {}),
           }}
         >
+          {isCompactVideo && (
+            <div className="studio-drawer-header">
+              <span style={{ fontSize: 12.5, fontWeight: 700, color: '#F8FAFC', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Sliders size={13} color="var(--accent)" /> Clip, Audio &amp; Captions
+              </span>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setCompactVideoDrawer('none')}
+                aria-label="Close inspector drawer"
+                style={{ width: 28, height: 28 }}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
           <div className="video-inspector-header">
             <div className="pill-tabs" style={{ width: '100%' }}>
               <button
@@ -6604,7 +6720,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
       {/* Bottom CapCut Multi-Track Timeline (Trim Handles + Razor Tool + Snap + All 5 Tracks!) */}
       <div
         style={{
-          height: 274,
+          height: isCompactVideo ? 232 : 274,
           borderTop: '1px solid var(--border-strong)',
           background: 'linear-gradient(180deg, #0E131E 0%, #0A0E16 100%)',
           display: 'flex',
@@ -6614,7 +6730,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
       >
         {/* CapCut Timeline Cutting Action Bar — Balanced Left · Center · Right Symmetrical Bar */}
         <div
-          className="timeline-toolbar-aurora"
+          className="timeline-toolbar-aurora video-tl-toolbar"
           style={{
             padding: '7px 14px',
             display: 'flex',
