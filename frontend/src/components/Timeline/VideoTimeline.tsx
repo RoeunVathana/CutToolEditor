@@ -5287,7 +5287,8 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
           </div>
         </div>
 
-        {/* Scrollable 5-Track Canvas */}
+        {/* Scrollable 5-Track Canvas + Centered Floating Empty Studio Pill */}
+        <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <div
           ref={timelineScrollRef}
           style={{
@@ -6000,42 +6001,73 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                 </div>
               );
             })}
-
-            {/* CapCut Empty Timeline Interactive Drop Prompt (when 0 clips exist) */}
-            {clips.length === 0 && !timelineDropPreview && !draggingBinItem && !isDraggingMedia && (
-              <button
-                type="button"
-                onClick={() => quickImportInputRef.current?.click()}
-                style={{
-                  position: 'absolute',
-                  left: 146,
-                  top: 14,
-                  right: 24,
-                  maxWidth: 660,
-                  height: 112,
-                  borderRadius: 14,
-                  border: '1.5px dashed rgba(154, 242, 193, 0.36)',
-                  background: 'rgba(10, 15, 26, 0.78)',
-                  backdropFilter: 'blur(8px)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 6,
-                  zIndex: 10,
-                  color: '#E2E8F0',
-                  cursor: 'pointer',
-                }}
-              >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13, fontWeight: 700, color: 'var(--accent)' }}>
-                  <Upload size={15} /> Drag material here and start to create
-                </span>
-                <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                  Drag any clip from the Media Bin on the left, drop MP4 / MOV / Photo / MP3 from your PC, or click here to import.
-                </span>
-              </button>
-            )}
           </div>
+        </div>
+
+        {/* Sleek Dead-Center Frosted Empty Timeline Pill (Zero Off-Center Box!) */}
+        {clips.length === 0 && !timelineDropPreview && !draggingBinItem && !isDraggingMedia && (
+          <div
+            style={{
+              position: 'absolute',
+              left: '50%',
+              top: '56%',
+              transform: 'translate(-50%, -50%)',
+              zIndex: 20,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 12,
+              padding: '8px 10px 8px 12px',
+              borderRadius: 999,
+              background: 'linear-gradient(180deg, rgba(18, 25, 39, 0.92) 0%, rgba(10, 14, 24, 0.96) 100%)',
+              backdropFilter: 'blur(20px) saturate(160%)',
+              border: '1px solid rgba(255, 255, 255, 0.13)',
+              boxShadow:
+                'inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 18px 44px rgba(0, 0, 0, 0.68), 0 0 28px rgba(154, 242, 193, 0.1)',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <span
+              style={{
+                width: 28,
+                height: 28,
+                borderRadius: 999,
+                background: 'linear-gradient(135deg, rgba(154,242,193,0.22), rgba(188,166,255,0.22))',
+                border: '1px solid rgba(154,242,193,0.42)',
+                display: 'grid',
+                placeItems: 'center',
+                color: '#9AF2C1',
+                flexShrink: 0,
+              }}
+            >
+              <Film size={14} />
+            </span>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+              <span style={{ fontSize: 12, fontWeight: 700, color: '#F8FAFC', lineHeight: 1.2 }}>
+                Drop clips onto tracks
+              </span>
+              <span style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--mono)' }}>
+                MP4 · MOV · PNG · MP3
+              </span>
+            </div>
+            <div style={{ width: 1, height: 22, background: 'rgba(255,255,255,0.1)' }} />
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              style={{ borderRadius: 999, padding: '5px 12px', fontSize: 11 }}
+              onClick={() => quickImportInputRef.current?.click()}
+            >
+              <Upload size={12} /> Import
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ borderRadius: 999, padding: '5px 11px', fontSize: 11 }}
+              onClick={() => handleAddBinItemToTimeline(CAPCUT_STOCK_LIBRARY[0], 'append')}
+            >
+              <Plus size={12} /> Stock
+            </button>
+          </div>
+        )}
         </div>
       </div>
     </div>
