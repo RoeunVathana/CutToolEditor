@@ -10,6 +10,7 @@ import {
   Loader2,
   Magnet,
   Maximize2,
+  Mic,
   Minimize2,
   MousePointer2,
   Music,
@@ -22,6 +23,7 @@ import {
   SkipBack,
   Snowflake,
   Sparkles,
+  Square,
   Trash2,
   Type,
   Undo2,
@@ -64,6 +66,7 @@ interface VideoTimelineProps {
   projectTitle: string;
   initialEditorState?: EditorState;
   exportHistory?: ExportSnapshot[];
+  onInsertCanvasScene?: () => void;
   onChangeClips: (clips: VideoClip[]) => void;
   onChangeEditorState?: (state: EditorState) => void;
   onAddExportSnapshot?: (snapshot: ExportSnapshot) => void;
@@ -161,6 +164,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   projectTitle,
   initialEditorState,
   exportHistory = [],
+  onInsertCanvasScene,
   onChangeClips,
   onChangeEditorState,
   onAddExportSnapshot,
@@ -273,6 +277,71 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   const [pxPerSec, setPxPerSec] = useState(54);
   const [generatingCaptions, setGeneratingCaptions] = useState(false);
   const [exportingVideoPct, setExportingVideoPct] = useState<number | null>(null);
+  const [isRecordingMic, setIsRecordingMic] = useState(false);
+  const [micRecordSec, setMicRecordSec] = useState(0);
+  const micRecorderRef = useRef<MediaRecorder | null>(null);
+  const micChunksRef = useRef<BlobPart[]>([]);
+  const micTimerRef = useRef<number | null>(null);
+  const micStartTimeRef = useRef<number>(0);
+
+  const handleToggleMicRecord = async () => {
+    if (isRecordingMic) {
+      micRecorderRef.current?.stop();
+      if (micTimerRef.current) window.clearInterval(micTimerRef.current);
+      setIsRecordingMic(false);
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      flashCutNotice('Microphone recording is not supported in this browser.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      micChunksRef.current = [];
+      micStartTimeRef.current = Date.now();
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) micChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(micChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        const url = URL.createObjectURL(blob);
+        const dur = Math.max(
+          0.8,
+          Number(((Date.now() - micStartTimeRef.current) / 1000).toFixed(1))
+        );
+        const newClip: VideoClip = {
+          id: `clip-vo-${Date.now()}`,
+          name: `Voiceover (${dur}s)`,
+          track: 'audio',
+          startSec: Number(playhead.toFixed(1)),
+          durationSec: dur,
+          sourceStartSec: 0,
+          sourceDurationSec: dur,
+          color: '#10b981',
+          label: `Mic Voiceover (${dur}s)`,
+          mediaUrl: url,
+          volume: 100,
+        };
+        commitClips([...clipsRef.current, newClip]);
+        setSelectedClipId(newClip.id);
+        setInspectorTab('clip');
+        setMicRecordSec(0);
+        flashCutNotice(`Recorded ${dur}s Voiceover onto Audio track!`);
+      };
+      micRecorderRef.current = recorder;
+      recorder.start();
+      setIsRecordingMic(true);
+      setMicRecordSec(0);
+      micTimerRef.current = window.setInterval(() => {
+        setMicRecordSec((s) => Number((s + 0.2).toFixed(1)));
+      }, 200);
+      flashCutNotice('Recording voiceover from microphone… Click Stop when done.');
+    } catch {
+      flashCutNotice('Microphone permission denied — allow mic access to record voiceover.');
+    }
+  };
   const [subtitleNotice, setSubtitleNotice] = useState<string | null>(null);
   const [prevFocusMode, setPrevFocusMode] = useState<'video' | 'audio'>(focusMode);
   const [inspectorTab, setInspectorTab] = useState<'audio-captions' | 'clip' | 'exports'>(
@@ -1116,6 +1185,35 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                   />
                 </label>
 
+                <div style={{ display: 'grid', gridTemplateColumns: onInsertCanvasScene ? '1fr 1fr' : '1fr', gap: 6 }}>
+                  <button
+                    className={isRecordingMic ? 'btn btn-danger btn-sm' : 'btn btn-ai btn-sm'}
+                    style={{ fontSize: 11, padding: '7px 6px' }}
+                    onClick={() => void handleToggleMicRecord()}
+                    title="Record real voiceover audio from your microphone onto the Audio track"
+                  >
+                    {isRecordingMic ? (
+                      <>
+                        <Square size={11} fill="currentColor" /> {micRecordSec.toFixed(1)}s
+                      </>
+                    ) : (
+                      <>
+                        <Mic size={12} color="var(--accent)" /> Record Mic
+                      </>
+                    )}
+                  </button>
+                  {onInsertCanvasScene && (
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      style={{ fontSize: 11, padding: '7px 6px' }}
+                      onClick={onInsertCanvasScene}
+                      title="Capture your current Design Mode canvas page and add it as a Video scene"
+                    >
+                      <Plus size={12} color="var(--accent-secondary)" /> Canvas Page
+                    </button>
+                  )}
+                </div>
+
                 <div className="panel-section">
                   <div className="panel-title">Quick Add to Tracks</div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
@@ -1412,7 +1510,11 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                     style={{
                       width: '100%',
                       height: '100%',
-                      objectFit: 'contain',
+                      objectFit: activeVideoClip.videoFit || 'contain',
+                      transform:
+                        activeVideoClip.videoScale && activeVideoClip.videoScale !== 1
+                          ? `scale(${activeVideoClip.videoScale})`
+                          : undefined,
                       filter: activeStageFilterCss,
                     }}
                   />
@@ -1423,9 +1525,13 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                     style={{
                       width: '100%',
                       height: '100%',
-                      objectFit: 'contain',
+                      objectFit: activeVideoClip.videoFit || 'contain',
+                      transform:
+                        activeVideoClip.videoScale && activeVideoClip.videoScale !== 1
+                          ? `scale(${activeVideoClip.videoScale})`
+                          : undefined,
                       filter: activeStageFilterCss,
-                      padding: activeVideoClip.isFrozen ? 0 : 14,
+                      padding: activeVideoClip.isFrozen || activeVideoClip.videoFit === 'cover' ? 0 : 14,
                     }}
                   />
                 ) : (
@@ -2118,31 +2224,77 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                     </div>
 
                     {selectedClip.track === 'video' && (
-                      <div>
-                        <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>In Transition</label>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5, marginTop: 4 }}>
-                          {TRANSITIONS.map((tr) => (
-                            <button
-                              key={tr.id}
-                              className={
-                                (selectedClip.transition || 'none') === tr.id
-                                  ? 'btn btn-primary btn-sm'
-                                  : 'btn btn-secondary btn-sm'
-                              }
-                              style={{ fontSize: 10.5, padding: '4px 3px' }}
-                              onClick={() =>
+                      <>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                          <div>
+                            <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Video Frame</label>
+                            <select
+                              className="input"
+                              value={selectedClip.videoFit || 'contain'}
+                              onChange={(e) =>
                                 commitClips(
                                   clips.map((c) =>
-                                    c.id === selectedClip.id ? { ...c, transition: tr.id } : c
+                                    c.id === selectedClip.id
+                                      ? { ...c, videoFit: e.target.value as 'contain' | 'cover' }
+                                      : c
                                   )
                                 )
                               }
                             >
-                              {tr.label}
-                            </button>
-                          ))}
+                              <option value="contain">Fit Full</option>
+                              <option value="cover">Fill Crop</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                              Zoom Crop ({(selectedClip.videoScale || 1).toFixed(1)}x)
+                            </label>
+                            <input
+                              type="range"
+                              min={1}
+                              max={2.2}
+                              step={0.1}
+                              value={selectedClip.videoScale || 1}
+                              onChange={(e) =>
+                                commitClips(
+                                  clips.map((c) =>
+                                    c.id === selectedClip.id
+                                      ? { ...c, videoScale: Number(e.target.value) }
+                                      : c
+                                  )
+                                )
+                              }
+                              style={{ width: '100%', marginTop: 9 }}
+                            />
+                          </div>
                         </div>
-                      </div>
+
+                        <div>
+                          <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>In Transition</label>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5, marginTop: 4 }}>
+                            {TRANSITIONS.map((tr) => (
+                              <button
+                                key={tr.id}
+                                className={
+                                  (selectedClip.transition || 'none') === tr.id
+                                    ? 'btn btn-primary btn-sm'
+                                    : 'btn btn-secondary btn-sm'
+                                }
+                                style={{ fontSize: 10.5, padding: '4px 3px' }}
+                                onClick={() =>
+                                  commitClips(
+                                    clips.map((c) =>
+                                      c.id === selectedClip.id ? { ...c, transition: tr.id } : c
+                                    )
+                                  )
+                                }
+                              >
+                                {tr.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </>
                     )}
 
                     <div>

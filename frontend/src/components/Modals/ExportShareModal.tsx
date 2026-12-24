@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, Copy, Download, Share2, Sparkles, X } from
 import type { DesignPage, PreflightIssue, StudioProject } from '../../types/studio';
 import { DEFAULT_SCHOOL_PROMO_EDITOR_STATE } from '../../types/editor';
 import { buildFilterCss } from '../../utils/canvasHelpers';
+import { applyCanvasMaskClip, mapBlendModeToCanvasOp } from '../../utils/editorCutterHelpers';
 import { buildWavMixBuffer } from '../../utils/subtitleParser';
 import { exportCutTimelineToWebm } from '../../utils/exportCutVideo';
 
@@ -76,6 +77,7 @@ export const ExportShareModal: React.FC<ExportShareModalProps> = ({
       if (!layer.visible) continue;
       ctx.save();
       ctx.globalAlpha = layer.opacity ?? 1;
+      ctx.globalCompositeOperation = mapBlendModeToCanvasOp(layer.blendMode);
       if (layer.rotation || layer.flipX || layer.flipY) {
         const cx = layer.x + layer.width / 2;
         const cy = layer.y + layer.height / 2;
@@ -207,18 +209,18 @@ export const ExportShareModal: React.FC<ExportShareModalProps> = ({
             img.onerror = () => resolve();
             img.src = layer.src!;
           });
-          ctx.filter = buildFilterCss(layer.filters);
-          if (layer.cornerRadius && layer.cornerRadius > 0) {
-            ctx.beginPath();
-            ctx.roundRect(
-              layer.x,
-              layer.y,
-              layer.width,
-              layer.height,
-              Math.min(layer.cornerRadius, Math.min(layer.width, layer.height) / 2)
-            );
-            ctx.clip();
-          }
+          const baseFilter = buildFilterCss(layer.filters);
+          const blurPart = layer.blurPx && layer.blurPx > 0 ? ` blur(${layer.blurPx}px)` : '';
+          ctx.filter = `${baseFilter === 'none' ? '' : baseFilter}${blurPart}`.trim() || 'none';
+          applyCanvasMaskClip(
+            ctx,
+            layer.maskShape,
+            layer.x,
+            layer.y,
+            layer.width,
+            layer.height,
+            layer.cornerRadius ?? 0
+          );
           ctx.drawImage(img, layer.x, layer.y, layer.width, layer.height);
           if (layer.borderWidth && layer.borderWidth > 0) {
             ctx.strokeStyle = layer.borderColor || '#ffffff';

@@ -104,10 +104,12 @@ import { ExportShareModal } from '../Modals/ExportShareModal';
 import { CommandPalette, type CommandItem } from '../Modals/CommandPalette';
 import { AIToolsModal } from '../Modals/AIToolsModal';
 import { ResizeFrameModal } from '../Modals/ResizeFrameModal';
+import { ImageCropModal } from '../Modals/ImageCropModal';
 import { StudioDialogModal, type StudioDialogConfig } from '../Modals/StudioDialogModal';
 import { StudioAlertToast } from '../Modals/StudioAlertToast';
 import { GuidedTourOverlay } from './GuidedTourOverlay';
 import type { SyncStatus } from '../../utils/projectSyncEngine';
+import { renderDesignPageToDataUrl } from '../../utils/renderPageSnapshot';
 
 interface EditorWorkspaceProps {
   project: StudioProject;
@@ -190,6 +192,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
 
   // Modals
   const [objectEditorLayerId, setObjectEditorLayerId] = useState<string | null>(null);
+  const [cropLayerId, setCropLayerId] = useState<string | null>(null);
   const [objectEditorTarget, setObjectEditorTarget] = useState<'person' | 'product' | 'background' | 'logo'>('person');
   const [objectEditorCutoutEngine, setObjectEditorCutoutEngine] = useState<'studio' | 'ai-neural' | 'manual-draw'>('studio');
   const [exportShareMode, setExportShareMode] = useState<'export' | 'share' | null>(null);
@@ -410,6 +413,60 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
       updatedAt: new Date().toISOString(),
     });
     setTimeout(() => setSaveState('saved'), 350);
+  };
+
+  const handleSendCanvasPageToVideo = async (switchToVideoMode = true) => {
+    if (!activePage) return;
+    showToastMsg('Capturing canvas page for Video Timeline…');
+    const dataUrl = await renderDesignPageToDataUrl(activePage, project.width, project.height, 1);
+    if (!dataUrl) {
+      showToastMsg('Could not capture canvas page.');
+      return;
+    }
+    const existingEnd = project.videoClips
+      .filter((c) => c.track === 'video')
+      .reduce((m, c) => Math.max(m, c.startSec + c.durationSec), 0);
+    const sceneClip = {
+      id: `clip-canvas-${Date.now()}`,
+      name: `${activePage.name} (Design)`,
+      track: 'video' as const,
+      startSec: Number(existingEnd.toFixed(1)),
+      durationSec: 4.0,
+      sourceStartSec: 0,
+      transition: 'fade' as const,
+      color: '#8b5cf6',
+      label: activePage.name,
+      thumbnailSrc: dataUrl,
+      speed: 1,
+      volume: 100,
+    };
+    onUpdateProject({
+      ...project,
+      mode: switchToVideoMode ? 'video' : project.mode,
+      videoClips: [...project.videoClips, sceneClip],
+      updatedAt: new Date().toISOString(),
+    });
+    showToastMsg(`Added "${activePage.name}" to Video Timeline!`);
+  };
+
+  const handleApplyCropToLayer = (layerId: string, croppedDataUrl: string, newAspectRatio: number) => {
+    const target = activePage?.layers.find((l) => l.id === layerId);
+    if (!target) return;
+    const nextHeight = Math.max(
+      40,
+      Math.min(project.height, Math.round(target.width / Math.max(0.2, newAspectRatio)))
+    );
+    handleUpdateLayer(
+      layerId,
+      {
+        originalSrc: target.originalSrc || target.src,
+        src: croppedDataUrl,
+        height: nextHeight,
+        fit: 'cover',
+      },
+      true
+    );
+    showToastMsg(`Cropped "${target.name}" — original photo preserved.`);
   };
 
   const handleAutoFixAllPreflight = () => {
@@ -1756,6 +1813,16 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                 style={{ justifyContent: 'flex-start' }}
                 onClick={() => {
                   setShowMoreMenu(false);
+                  void handleSendCanvasPageToVideo(true);
+                }}
+              >
+                <Film size={14} color="var(--accent-secondary)" /> Send Page to Video
+              </button>
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => {
+                  setShowMoreMenu(false);
                   setShowResizeModal(true);
                 }}
               >
@@ -1911,6 +1978,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           projectTitle={project.name}
           initialEditorState={project.editorState}
           exportHistory={project.exportHistory || []}
+          onInsertCanvasScene={() => void handleSendCanvasPageToVideo(false)}
           onChangeClips={(nextClips) =>
             onUpdateProject({ ...project, videoClips: nextClips, updatedAt: new Date().toISOString() })
           }
@@ -2947,6 +3015,8 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                   setObjectEditorTarget('background');
                   setObjectEditorCutoutEngine('manual-draw');
                   setObjectEditorLayerId(layerId);
+                } else if (action === 'crop-image') {
+                  setCropLayerId(layerId);
                 }
               }}
               onLockedNotice={(name) =>
@@ -3036,6 +3106,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                   onQuickRemoveBackground={handleQuickRemoveBackground}
                   onQuickRemoveBackgroundAI={handleQuickRemoveBackgroundAI}
                   onRestoreOriginalImage={handleRestoreOriginalImage}
+                  onOpenCropImage={(id) => setCropLayerId(id)}
                   onOpenResizeFrame={() => setShowResizeModal(true)}
                   onFitToCanvas={handleFitLayerToCanvas}
                   onZoomToSelection={handleZoomToSelection}
@@ -3144,6 +3215,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                   onQuickRemoveBackground={handleQuickRemoveBackground}
                   onQuickRemoveBackgroundAI={handleQuickRemoveBackgroundAI}
                   onRestoreOriginalImage={handleRestoreOriginalImage}
+                  onOpenCropImage={(id) => setCropLayerId(id)}
                   onOpenResizeFrame={() => setShowResizeModal(true)}
                   onFitToCanvas={handleFitLayerToCanvas}
                   onZoomToSelection={handleZoomToSelection}
@@ -3368,6 +3440,18 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           onRestoreOriginal={handleRestoreOriginalImage}
         />
       )}
+
+      {cropLayerId &&
+        (() => {
+          const cropLayer = activePage?.layers.find((l) => l.id === cropLayerId);
+          return cropLayer ? (
+            <ImageCropModal
+              layer={cropLayer}
+              onClose={() => setCropLayerId(null)}
+              onApplyCrop={(url, ratio) => handleApplyCropToLayer(cropLayer.id, url, ratio)}
+            />
+          ) : null;
+        })()}
 
       {/* Export / Share Modal */}
       {exportShareMode && (

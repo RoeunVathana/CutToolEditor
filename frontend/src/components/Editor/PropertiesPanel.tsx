@@ -5,10 +5,12 @@ import {
   AlignRight,
   AlertTriangle,
   ChevronDown,
+  Crop,
   FlipHorizontal2,
   FlipVertical2,
   Maximize,
   Paintbrush,
+  Pipette,
   RotateCcw,
   RotateCw,
   ScanSearch,
@@ -16,9 +18,10 @@ import {
   Upload,
   Wand2,
 } from 'lucide-react';
-import type { CanvasLayer, ImageFilters, TemplateFieldKey } from '../../types/studio';
+import type { CanvasLayer, ImageFilters, LayerBlendMode, TemplateFieldKey } from '../../types/studio';
 import { DEFAULT_FILTERS } from '../../data/presets';
 import { isTextOverflowing } from '../../utils/canvasHelpers';
+import { BLEND_MODE_OPTIONS, IMAGE_MASK_OPTIONS } from '../../utils/editorCutterHelpers';
 
 interface PropertiesPanelProps {
   layer: CanvasLayer | null;
@@ -37,6 +40,7 @@ interface PropertiesPanelProps {
   onQuickRemoveBackground?: (layerId: string) => void;
   onQuickRemoveBackgroundAI?: (layerId: string) => void;
   onRestoreOriginalImage?: (layerId: string) => void;
+  onOpenCropImage?: (layerId: string) => void;
   onOpenResizeFrame?: () => void;
   onQuickResizeFrame?: (width: number, height: number) => void;
   onFitToCanvas?: (id: string) => void;
@@ -590,6 +594,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   onQuickRemoveBackground,
   onQuickRemoveBackgroundAI,
   onRestoreOriginalImage,
+  onOpenCropImage,
   onOpenResizeFrame,
   onQuickResizeFrame,
   onFitToCanvas,
@@ -1157,6 +1162,25 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 onChange={(e) => onUpdateLayer(layer.id, { color: e.target.value }, true)}
                 style={{ width: 32, height: 30, border: 'none', background: 'transparent', cursor: 'pointer' }}
               />
+              {typeof window !== 'undefined' && 'EyeDropper' in window && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ padding: '6px 7px' }}
+                  title="Pick any color from screen (Eyedropper)"
+                  onClick={() => {
+                    const Ctor = (window as unknown as { EyeDropper: new () => { open: () => Promise<{ sRGBHex: string }> } }).EyeDropper;
+                    void new Ctor()
+                      .open()
+                      .then((res) => {
+                        if (res?.sRGBHex) onUpdateLayer(layer.id, { color: res.sRGBHex }, true);
+                      })
+                      .catch(() => {});
+                  }}
+                >
+                  <Pipette size={13} color="var(--accent)" />
+                </button>
+              )}
             </div>
 
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -1309,6 +1333,16 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               </button>
             )}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+              {onOpenCropImage && (
+                <button
+                  className="btn btn-secondary btn-sm"
+                  style={{ fontSize: 11, padding: '6px 6px' }}
+                  title="Interactive Crop, Straighten & Aspect Ratio Frame"
+                  onClick={() => onOpenCropImage(layer.id)}
+                >
+                  <Crop size={12} color="var(--accent-secondary)" /> Crop Photo
+                </button>
+              )}
               {onQuickRemoveBackground && (
                 <button
                   className="btn btn-secondary btn-sm"
@@ -1326,13 +1360,6 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 onClick={() => onOpenObjectImageEditor(layer.id, 'background', 'manual-draw')}
               >
                 <Paintbrush size={12} color="var(--accent)" /> Draw Brush
-              </button>
-              <button
-                className="btn btn-secondary btn-sm"
-                style={{ fontSize: 11, padding: '6px 6px' }}
-                onClick={() => onOpenObjectImageEditor(layer.id, 'background', 'studio')}
-              >
-                <Sparkles size={12} /> Refine
               </button>
               <button
                 className="btn btn-secondary btn-sm"
@@ -1389,25 +1416,65 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               </div>
             </div>
 
-            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Quick Shape Mask</div>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Shape Mask Cutout</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 5 }}>
-              {[
-                { label: 'Sharp', r: 0 },
-                { label: 'Soft', r: 16 },
-                { label: 'Card', r: 36 },
-                { label: 'Circle', r: 999 },
-              ].map((m) => (
+              {IMAGE_MASK_OPTIONS.map((m) => (
                 <button
-                  key={m.label}
+                  key={m.id}
                   className={
-                    (layer.cornerRadius || 0) === m.r ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'
+                    (layer.maskShape || 'none') === m.id
+                      ? 'btn btn-primary btn-sm'
+                      : 'btn btn-secondary btn-sm'
                   }
-                  style={{ fontSize: 10.5, padding: '4px 3px' }}
-                  onClick={() => onUpdateLayer(layer.id, { cornerRadius: m.r }, true)}
+                  style={{ fontSize: 10, padding: '4px 2px' }}
+                  onClick={() =>
+                    onUpdateLayer(
+                      layer.id,
+                      {
+                        maskShape: m.id,
+                        ...(m.id !== 'none' ? { cornerRadius: 0 } : {}),
+                      },
+                      true
+                    )
+                  }
                 >
                   {m.label}
                 </button>
               ))}
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <div>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Blend Mode</label>
+                <select
+                  className="input"
+                  value={layer.blendMode || 'normal'}
+                  onChange={(e) =>
+                    onUpdateLayer(layer.id, { blendMode: e.target.value as LayerBlendMode }, true)
+                  }
+                >
+                  {BLEND_MODE_OPTIONS.map((bm) => (
+                    <option key={bm.id} value={bm.id}>
+                      {bm.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  Blur ({layer.blurPx || 0}px)
+                </label>
+                <input
+                  type="range"
+                  min={0}
+                  max={24}
+                  value={layer.blurPx || 0}
+                  onChange={(e) =>
+                    onUpdateLayer(layer.id, { blurPx: Number(e.target.value) }, true)
+                  }
+                  style={{ width: '100%', marginTop: 9 }}
+                />
+              </div>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, alignItems: 'end' }}>

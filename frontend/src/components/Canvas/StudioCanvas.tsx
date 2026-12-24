@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Copy,
+  Crop,
   FlipHorizontal2,
   Maximize,
   MessageSquare,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { CanvasLayer, CommentPin, ToolId } from '../../types/studio';
 import { buildFilterCss } from '../../utils/canvasHelpers';
+import { getMaskClipPath } from '../../utils/editorCutterHelpers';
 import { stepZoom } from '../../utils/zoomHelpers';
 import { isTextInputTarget } from '../../utils/keyboardHelpers';
 
@@ -28,6 +30,7 @@ export type LayerContextAction =
   | 'zoom-selection'
   | 'remove-bg'
   | 'draw-remove-bg'
+  | 'crop-image'
   | 'copy-style'
   | 'paste-style'
   | 'save-component'
@@ -844,6 +847,14 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                 >
                   <Paintbrush size={11} color="var(--accent)" /> Draw
                 </button>
+                <button
+                  className="btn btn-secondary btn-sm"
+                  style={{ padding: '3px 8px', fontSize: 10.5, borderRadius: 999 }}
+                  title="Crop & Straighten Photo"
+                  onClick={() => onLayerContextAction(singleSelectedLayer.id, 'crop-image')}
+                >
+                  <Crop size={11} color="var(--accent-secondary)" /> Crop
+                </button>
                 <div style={{ width: 1, height: 16, background: 'rgba(255,255,255,0.12)', margin: '0 2px' }} />
               </>
             )}
@@ -1083,6 +1094,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                   height: curH,
                   transform: `rotate(${curRot}deg)`,
                   opacity: layer.opacity ?? 1,
+                  mixBlendMode: layer.blendMode || 'normal',
                   cursor: previewMode
                     ? 'default'
                     : canPanNow
@@ -1194,7 +1206,8 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                     style={{
                       width: '100%',
                       height: '100%',
-                      borderRadius: layer.cornerRadius ?? 0,
+                      borderRadius: layer.maskShape && layer.maskShape !== 'none' ? 0 : (layer.cornerRadius ?? 0),
+                      clipPath: getMaskClipPath(layer.maskShape),
                       overflow: 'hidden',
                       background: bgOverride || 'transparent',
                       boxShadow,
@@ -1214,7 +1227,10 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                           width: '100%',
                           height: '100%',
                           objectFit: layer.fit || 'cover',
-                          filter: filterCss,
+                          filter:
+                            layer.blurPx && layer.blurPx > 0
+                              ? `${filterCss === 'none' ? '' : filterCss} blur(${layer.blurPx}px)`.trim()
+                              : filterCss,
                           transform: contentFlipTransform,
                           display: 'block',
                         }}

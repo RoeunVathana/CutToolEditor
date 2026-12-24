@@ -66,6 +66,18 @@ export interface ObjectEditRecord {
   enabled: boolean;
 }
 
+export type ImageMaskShape =
+  | 'none'
+  | 'circle'
+  | 'arch'
+  | 'hexagon'
+  | 'star'
+  | 'heart'
+  | 'diamond'
+  | 'pill';
+
+export type LayerBlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'soft-light';
+
 export interface CanvasLayer {
   id: string;
   name: string;
@@ -78,6 +90,8 @@ export interface CanvasLayer {
   flipX?: boolean;
   flipY?: boolean;
   shadow?: 'none' | 'soft' | 'elevated' | 'glow';
+  blendMode?: LayerBlendMode;
+  blurPx?: number;
   borderColor?: string;
   borderWidth?: number;
   opacity: number; // 0-1
@@ -109,6 +123,7 @@ export interface CanvasLayer {
   src?: string;
   originalSrc?: string;
   fit?: 'cover' | 'contain';
+  maskShape?: ImageMaskShape;
   cornerRadius?: number;
   filters?: ImageFilters;
   objectEdits?: ObjectEditRecord[];
@@ -151,6 +166,8 @@ export interface VideoClip {
   solo?: boolean;
   thumbnailSrc?: string;
   mediaUrl?: string;
+  videoFit?: 'contain' | 'cover';
+  videoScale?: number;
 }
 
 export interface MediaAsset {
