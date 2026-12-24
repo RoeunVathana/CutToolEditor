@@ -14,6 +14,7 @@ import {
   fitAspectCropRect,
   type CropRectNormalized,
 } from '../../utils/editorCutterHelpers';
+import { createRafCoalescer } from '../../utils/smoothMotion';
 
 interface ImageCropModalProps {
   layer: CanvasLayer;
@@ -76,13 +77,16 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
     const startX = e.clientX;
     const startY = e.clientY;
     const orig = { ...crop };
+    const raf = createRafCoalescer<CropRectNormalized>((nextCrop) => {
+      setCrop(nextCrop);
+    });
 
     const onMove = (ev: MouseEvent) => {
       const dx = (ev.clientX - startX) / box.width;
       const dy = (ev.clientY - startY) / box.height;
 
       if (mode === 'move') {
-        setCrop(clampCropRect({ x: orig.x + dx, y: orig.y + dy, w: orig.w, h: orig.h }));
+        raf.schedule(clampCropRect({ x: orig.x + dx, y: orig.y + dy, w: orig.w, h: orig.h }));
         return;
       }
 
@@ -111,10 +115,12 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
         nextW = (nextH * activeRatio) / imgAspect;
       }
 
-      setCrop(clampCropRect({ x: nextX, y: nextY, w: nextW, h: nextH }, 0.1));
+      raf.schedule(clampCropRect({ x: nextX, y: nextY, w: nextW, h: nextH }, 0.1));
     };
 
     const onUp = () => {
+      raf.flush();
+      raf.cancel();
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };

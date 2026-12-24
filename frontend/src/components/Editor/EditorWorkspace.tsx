@@ -85,6 +85,7 @@ import {
   reorderById,
   type WorkspaceLayoutConfig,
 } from '../../utils/layoutHelpers';
+import { createDebouncedTask, createRafCoalescer } from '../../utils/smoothMotion';
 import {
   applyStyleToLayer,
   buildAutoFixPatch,
@@ -377,6 +378,9 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
     e.preventDefault();
     const startX = e.clientX;
     const startWidth = panel === 'left' ? workspaceLayout.leftWidth : workspaceLayout.rightWidth;
+    const raf = createRafCoalescer<number>((nextW) => {
+      updateLayout(panel === 'left' ? { leftWidth: nextW } : { rightWidth: nextW });
+    });
     const onMove = (ev: MouseEvent) => {
       const rawDx = ev.clientX - startX;
       const dx = invertDelta ? -rawDx : rawDx;
@@ -385,9 +389,11 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         panel === 'left' ? 190 : 250,
         panel === 'left' ? 420 : 460
       );
-      updateLayout(panel === 'left' ? { leftWidth: nextW } : { rightWidth: nextW });
+      raf.schedule(nextW);
     };
     const onUp = () => {
+      raf.flush();
+      raf.cancel();
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
@@ -400,12 +406,17 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
     const startX = e.clientX;
     const startY = e.clientY;
     const orig = workspaceLayout.floatingPos;
+    const raf = createRafCoalescer<{ x: number; y: number }>((pos) => {
+      updateLayout({ floatingPos: pos });
+    });
     const onMove = (ev: MouseEvent) => {
       const nextX = Math.max(12, Math.min(window.innerWidth - 320, orig.x + (ev.clientX - startX)));
       const nextY = Math.max(64, Math.min(window.innerHeight - 160, orig.y + (ev.clientY - startY)));
-      updateLayout({ floatingPos: { x: Math.round(nextX), y: Math.round(nextY) } });
+      raf.schedule({ x: Math.round(nextX), y: Math.round(nextY) });
     };
     const onUp = () => {
+      raf.flush();
+      raf.cancel();
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
@@ -414,6 +425,37 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   };
 
   const crashDraftKey = `cuttool_crash_draft_${project.id}`;
+  const pendingCrashDraftRef = useRef<DesignPage[] | null>(null);
+  const crashDraftKeyRef = useRef(crashDraftKey);
+  useEffect(() => {
+    crashDraftKeyRef.current = crashDraftKey;
+  }, [crashDraftKey]);
+
+  const crashDraftSaverRef = useRef<ReturnType<typeof createDebouncedTask> | null>(null);
+  const saveIndicatorTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const saver = createDebouncedTask(() => {
+      const pages = pendingCrashDraftRef.current;
+      if (!pages) return;
+      try {
+        localStorage.setItem(crashDraftKeyRef.current, JSON.stringify(pages));
+      } catch {
+        // ignore quota errors
+      }
+    }, 450);
+    crashDraftSaverRef.current = saver;
+    const flushDraft = () => saver.flushNow();
+    window.addEventListener('beforeunload', flushDraft);
+    window.addEventListener('pagehide', flushDraft);
+    return () => {
+      window.removeEventListener('beforeunload', flushDraft);
+      window.removeEventListener('pagehide', flushDraft);
+      saver.flushNow();
+      if (saveIndicatorTimerRef.current) window.clearTimeout(saveIndicatorTimerRef.current);
+    };
+  }, []);
+
   const [foundCrashDraft, setFoundCrashDraft] = useState<DesignPage[] | null>(() => {
     try {
       const raw = localStorage.getItem(crashDraftKey);
@@ -424,6 +466,8 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   });
 
   const clearCrashDraft = () => {
+    pendingCrashDraftRef.current = null;
+    crashDraftSaverRef.current?.cancel();
     try {
       localStorage.removeItem(crashDraftKey);
     } catch {
@@ -481,29 +525,38 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
     toastTimerRef.current = window.setTimeout(() => setToast(null), 2800);
   };
 
+  const snapshotPagesFast = (pages: DesignPage[]): DesignPage[] =>
+    pages.map((p) => ({
+      ...p,
+      layers: p.layers.map((l) => ({
+        ...l,
+        ...(l.filters ? { filters: { ...l.filters } } : {}),
+        ...(l.objectEdits ? { objectEdits: l.objectEdits.map((oe) => ({ ...oe })) } : {}),
+      })),
+    }));
+
   const commitPages = (nextPages: DesignPage[], recordUndo = true) => {
     if (!rolePerms.canEditDesign) {
       showToastMsg(`Read-only for ${rolePerms.label} role. Switch to Owner or Editor on the Dashboard.`);
       return;
     }
+    const latestProj = projectRef.current;
     if (recordUndo) {
-      setHistoryPast((prev) => [...prev.slice(-24), JSON.parse(JSON.stringify(project.pages))]);
+      setHistoryPast((prev) => [...prev.slice(-24), snapshotPagesFast(latestProj.pages)]);
       setHistoryFuture([]);
     }
     setSaveState('saving');
     setHasUnsavedChanges(true);
-    try {
-      localStorage.setItem(crashDraftKey, JSON.stringify(nextPages));
-    } catch {
-      // ignore quota errors
-    }
+    pendingCrashDraftRef.current = nextPages;
+    crashDraftSaverRef.current?.schedule();
     onUpdateProject({
-      ...project,
-      status: !project.status || project.status === 'draft' ? 'editing' : project.status,
+      ...latestProj,
+      status: !latestProj.status || latestProj.status === 'draft' ? 'editing' : latestProj.status,
       pages: nextPages,
       updatedAt: new Date().toISOString(),
     });
-    setTimeout(() => setSaveState('saved'), 350);
+    if (saveIndicatorTimerRef.current) window.clearTimeout(saveIndicatorTimerRef.current);
+    saveIndicatorTimerRef.current = window.setTimeout(() => setSaveState('saved'), 350);
   };
 
   const handleApplyHarmonicTheme = (theme: HarmonicTheme) => {

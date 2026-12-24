@@ -26,6 +26,12 @@ import { buildFilterCss } from '../../utils/canvasHelpers';
 import { getMaskClipPath } from '../../utils/editorCutterHelpers';
 import { stepZoom } from '../../utils/zoomHelpers';
 import { isTextInputTarget } from '../../utils/keyboardHelpers';
+import {
+  composeGpuLayerTransform,
+  computeSmartCanvasSnap,
+  createRafCoalescer,
+  type SnapBox,
+} from '../../utils/smoothMotion';
 
 export type LayerContextAction =
   | 'duplicate'
@@ -90,11 +96,6 @@ interface StudioCanvasProps {
   onAltDuplicateDrop?: (layerId: string, nextX: number, nextY: number) => void;
 }
 
-interface SnapGuide {
-  orientation: 'v' | 'h';
-  pos: number;
-}
-
 type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 
 const SHADOW_CSS: Record<NonNullable<CanvasLayer['shadow']>, string> = {
@@ -140,7 +141,12 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   onAltDuplicateDrop,
 }) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const stageFrameRef = useRef<HTMLDivElement | null>(null);
   const boardRef = useRef<HTMLDivElement | null>(null);
+  const layerNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const vGuideRef = useRef<HTMLDivElement | null>(null);
+  const hGuideRef = useRef<HTMLDivElement | null>(null);
+  const gpuHudRef = useRef<HTMLDivElement | null>(null);
   const updateLayerRef = useRef(onUpdateLayer);
   const moveMultiRef = useRef(onMoveMultipleLayers);
   const selectMultiRef = useRef(onSelectMultipleLayers);
@@ -151,9 +157,38 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   const [altPressed, setAltPressed] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
   const [isDragFileOver, setIsDragFileOver] = useState(false);
-  const [liveHudMode, setLiveHudMode] = useState<'move' | 'resize' | null>(null);
+  const [isGpuInteracting, setIsGpuInteracting] = useState(false);
   const [livePenPoints, setLivePenPoints] = useState<Array<{ x: number; y: number }>>([]);
   const panOffsetRef = useRef(panOffset);
+
+  const updateGpuGuide = (
+    el: HTMLDivElement | null,
+    axis: 'x' | 'y',
+    pos: number | null
+  ) => {
+    if (!el) return;
+    if (pos === null) {
+      el.style.display = 'none';
+      return;
+    }
+    el.style.display = 'block';
+    if (axis === 'x') {
+      el.style.transform = `translate3d(${pos}px, 0, 0)`;
+    } else {
+      el.style.transform = `translate3d(0, ${pos}px, 0)`;
+    }
+  };
+
+  const updateGpuHud = (text: string | null) => {
+    const el = gpuHudRef.current;
+    if (!el) return;
+    if (!text) {
+      el.style.display = 'none';
+      return;
+    }
+    el.textContent = text;
+    el.style.display = 'block';
+  };
 
   useEffect(() => {
     panOffsetRef.current = panOffset;
@@ -225,15 +260,31 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     const startX = e.clientX;
     const startY = e.clientY;
     const origPan = { ...panOffsetRef.current };
+    let latestPan = origPan;
+    const stageEl = stageFrameRef.current;
+    if (stageEl) stageEl.style.willChange = 'transform';
+
+    const raf = createRafCoalescer<{ x: number; y: number }>((next) => {
+      if (stageEl) {
+        stageEl.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
+      } else {
+        onPanOffsetChange?.(next);
+      }
+    });
+
     const onMove = (ev: MouseEvent) => {
-      const next = {
+      latestPan = {
         x: Math.round(origPan.x + (ev.clientX - startX)),
         y: Math.round(origPan.y + (ev.clientY - startY)),
       };
-      onPanOffsetChange?.(next);
+      raf.schedule(latestPan);
     };
     const onUp = () => {
+      raf.flush();
+      raf.cancel();
+      if (stageEl) stageEl.style.willChange = '';
       setIsPanning(false);
+      onPanOffsetChange?.(latestPan);
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
@@ -252,17 +303,21 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     });
     const pts = [toPt(e)];
     setLivePenPoints([...pts]);
+    const raf = createRafCoalescer<Array<{ x: number; y: number }>>((snapshot) => {
+      setLivePenPoints(snapshot);
+    });
 
     const onMove = (ev: MouseEvent) => {
       const p = toPt(ev);
       const last = pts[pts.length - 1];
       if (Math.hypot(p.x - last.x, p.y - last.y) >= 3) {
         pts.push(p);
-        setLivePenPoints([...pts]);
+        raf.schedule([...pts]);
       }
     };
 
     const onUp = () => {
+      raf.cancel();
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
       setLivePenPoints([]);
@@ -295,23 +350,9 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   };
 
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
-  const [guides, setGuides] = useState<SnapGuide[]>([]);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; layerId: string } | null>(
     null
   );
-  const [liveTransform, setLiveTransform] = useState<{
-    id: string;
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-    rotation: number;
-  } | null>(null);
-  const [multiDragDelta, setMultiDragDelta] = useState<{
-    ids: string[];
-    dx: number;
-    dy: number;
-  } | null>(null);
   const [marquee, setMarquee] = useState<{
     x1: number;
     y1: number;
@@ -319,7 +360,6 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     y2: number;
   } | null>(null);
   const suppressBoardClickRef = useRef(false);
-  const [rotatingAngle, setRotatingAngle] = useState<number | null>(null);
 
   const startMarqueeSelect = (e: React.MouseEvent<HTMLDivElement>) => {
     if (previewMode || canPanNow || activeTool !== 'select' || e.button !== 0) return;
@@ -330,16 +370,20 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     const startY = (e.clientY - rect.top) / zoom;
     let currentBox = { x1: startX, y1: startY, x2: startX, y2: startY };
     let moved = false;
+    const raf = createRafCoalescer<{ x1: number; y1: number; x2: number; y2: number }>((box) => {
+      setMarquee(box);
+    });
 
     const onMove = (ev: MouseEvent) => {
       const curX = (ev.clientX - rect.left) / zoom;
       const curY = (ev.clientY - rect.top) / zoom;
       if (Math.abs(curX - startX) > 4 || Math.abs(curY - startY) > 4) moved = true;
       currentBox = { x1: startX, y1: startY, x2: curX, y2: curY };
-      if (moved) setMarquee(currentBox);
+      if (moved) raf.schedule(currentBox);
     };
 
     const onUp = () => {
+      raf.cancel();
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
       setMarquee(null);
@@ -394,69 +438,101 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     const startY = e.clientY;
     const origX = layer.x;
     const origY = layer.y;
+    const origRot = layer.rotation || 0;
     const isAltDuplicate = e.altKey;
     const groupIds = isGroupDrag ? [...selectedLayerIds] : [layer.id];
+    const groupEntries = groupIds
+      .map((id) => {
+        const l = layers.find((item) => item.id === id);
+        return l && !l.locked
+          ? { id, rot: l.rotation || 0, node: layerNodesRef.current.get(id) || null }
+          : null;
+      })
+      .filter((x): x is { id: string; rot: number; node: HTMLDivElement | null } => x !== null);
+
+    // Pre-collect sibling boxes once for ultra-fast magnetic alignment guides
+    const siblingBoxes: SnapBox[] = isGroupDrag
+      ? []
+      : layers
+          .filter((l) => l.visible && l.id !== layer.id)
+          .map((l) => ({ id: l.id, x: l.x, y: l.y, width: l.width, height: l.height }));
+
     let latestPos = { x: origX, y: origY };
     let latestDelta = { dx: 0, dy: 0 };
     let didMove = false;
+    let activatedGpu = false;
+
+    const raf = createRafCoalescer<{ clientX: number; clientY: number; altKey: boolean }>(
+      ({ clientX, clientY, altKey }) => {
+        const dx = (clientX - startX) / zoom;
+        const dy = (clientY - startY) / zoom;
+        if (!didMove && Math.abs(dx) <= 1 && Math.abs(dy) <= 1) return;
+        if (!didMove) {
+          didMove = true;
+          activatedGpu = true;
+          setIsGpuInteracting(true);
+          groupEntries.forEach((entry) => {
+            if (entry.node) entry.node.style.willChange = 'transform';
+          });
+        }
+
+        if (isGroupDrag) {
+          const rdx = Math.round(dx);
+          const rdy = Math.round(dy);
+          latestDelta = { dx: rdx, dy: rdy };
+          groupEntries.forEach((entry) => {
+            if (entry.node) {
+              entry.node.style.transform = composeGpuLayerTransform(rdx, rdy, entry.rot);
+            }
+          });
+          updateGpuHud(`Move ${groupEntries.length} layers · ΔX ${rdx}  ΔY ${rdy}`);
+          return;
+        }
+
+        // Hold Alt/Option to bypass magnetic snap only when not alt-duplicating; otherwise snap smoothly
+        const snap = computeSmartCanvasSnap(
+          origX + dx,
+          origY + dy,
+          layer.width,
+          layer.height,
+          width,
+          height,
+          siblingBoxes,
+          altKey ? 0 : 7
+        );
+        latestPos = { x: snap.x, y: snap.y };
+        const appliedDx = snap.x - origX;
+        const appliedDy = snap.y - origY;
+
+        const targetNode = layerNodesRef.current.get(layer.id);
+        if (targetNode) {
+          targetNode.style.transform = composeGpuLayerTransform(appliedDx, appliedDy, origRot);
+        }
+        updateGpuGuide(vGuideRef.current, 'x', snap.guideX);
+        updateGpuGuide(hGuideRef.current, 'y', snap.guideY);
+        updateGpuHud(`X: ${snap.x}   Y: ${snap.y}`);
+      }
+    );
 
     const handleMove = (ev: MouseEvent) => {
-      const dx = (ev.clientX - startX) / zoom;
-      const dy = (ev.clientY - startY) / zoom;
-      if (Math.abs(dx) > 1 || Math.abs(dy) > 1) didMove = true;
-
-      if (isGroupDrag) {
-        latestDelta = { dx: Math.round(dx), dy: Math.round(dy) };
-        setMultiDragDelta({ ids: groupIds, dx: latestDelta.dx, dy: latestDelta.dy });
-        return;
-      }
-
-      let nextX = Math.round(origX + dx);
-      let nextY = Math.round(origY + dy);
-
-      const newGuides: SnapGuide[] = [];
-      const canvasCenterX = width / 2;
-      const canvasCenterY = height / 2;
-      const layerCenterX = nextX + layer.width / 2;
-      const layerCenterY = nextY + layer.height / 2;
-
-      if (Math.abs(layerCenterX - canvasCenterX) < 8) {
-        nextX = Math.round(canvasCenterX - layer.width / 2);
-        newGuides.push({ orientation: 'v', pos: canvasCenterX });
-      }
-      if (Math.abs(layerCenterY - canvasCenterY) < 8) {
-        nextY = Math.round(canvasCenterY - layer.height / 2);
-        newGuides.push({ orientation: 'h', pos: canvasCenterY });
-      }
-      if (Math.abs(nextX) < 6) {
-        nextX = 0;
-        newGuides.push({ orientation: 'v', pos: 0 });
-      }
-      if (Math.abs(nextY) < 6) {
-        nextY = 0;
-        newGuides.push({ orientation: 'h', pos: 0 });
-      }
-
-      latestPos = { x: nextX, y: nextY };
-      setGuides(newGuides);
-      setLiveHudMode('move');
-      setLiveTransform({
-        id: layer.id,
-        x: nextX,
-        y: nextY,
-        width: layer.width,
-        height: layer.height,
-        rotation: layer.rotation || 0,
-      });
+      raf.schedule({ clientX: ev.clientX, clientY: ev.clientY, altKey: ev.altKey });
     };
 
     const handleUp = () => {
-      setGuides([]);
-      setLiveHudMode(null);
-      setLiveTransform(null);
-      setMultiDragDelta(null);
+      raf.flush();
+      raf.cancel();
       window.removeEventListener('mousemove', handleMove);
       window.removeEventListener('mouseup', handleUp);
+      updateGpuGuide(vGuideRef.current, 'x', null);
+      updateGpuGuide(hGuideRef.current, 'y', null);
+      updateGpuHud(null);
+      groupEntries.forEach((entry) => {
+        if (entry.node) {
+          entry.node.style.transform = entry.rot ? `rotate(${entry.rot}deg)` : '';
+          entry.node.style.willChange = '';
+        }
+      });
+      if (activatedGpu) setIsGpuInteracting(false);
       if (didMove) {
         if (isGroupDrag && moveMultiRef.current) {
           moveMultiRef.current(groupIds, latestDelta.dx, latestDelta.dy);
@@ -479,51 +555,76 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     const startX = e.clientX;
     const startY = e.clientY;
     const orig = { x: layer.x, y: layer.y, w: layer.width, h: layer.height };
+    const origRot = layer.rotation || 0;
     const ratio = orig.w / Math.max(1, orig.h);
     let latestBox = { x: orig.x, y: orig.y, width: orig.w, height: orig.h };
     let didResize = false;
+    const targetNode = layerNodesRef.current.get(layer.id) || null;
+
+    const raf = createRafCoalescer<{ clientX: number; clientY: number; shiftKey: boolean }>(
+      ({ clientX, clientY, shiftKey }) => {
+        const dx = (clientX - startX) / zoom;
+        const dy = (clientY - startY) / zoom;
+        if (!didResize && Math.abs(dx) <= 1 && Math.abs(dy) <= 1) return;
+        if (!didResize) {
+          didResize = true;
+          setIsGpuInteracting(true);
+          if (targetNode) targetNode.style.willChange = 'transform, width, height';
+        }
+
+        let x = orig.x;
+        let y = orig.y;
+        let w = orig.w;
+        let h = orig.h;
+
+        if (handle.includes('e')) w = Math.max(24, Math.round(orig.w + dx));
+        if (handle.includes('s')) h = Math.max(24, Math.round(orig.h + dy));
+        if (handle.includes('w')) {
+          w = Math.max(24, Math.round(orig.w - dx));
+          x = Math.round(orig.x + (orig.w - w));
+        }
+        if (handle.includes('n')) {
+          h = Math.max(24, Math.round(orig.h - dy));
+          y = Math.round(orig.y + (orig.h - h));
+        }
+
+        // Hold Shift on corner handles to maintain exact aspect ratio
+        if (shiftKey && handle.length === 2) {
+          const lockedH = Math.max(24, Math.round(w / ratio));
+          if (handle.includes('n')) {
+            y = Math.round(orig.y + (orig.h - lockedH));
+          }
+          h = lockedH;
+        }
+
+        latestBox = { x, y, width: w, height: h };
+        if (targetNode) {
+          targetNode.style.transform = composeGpuLayerTransform(x - orig.x, y - orig.y, origRot);
+          targetNode.style.width = `${w}px`;
+          targetNode.style.height = `${h}px`;
+        }
+        updateGpuHud(`${w} × ${h} px`);
+      }
+    );
 
     const handleMove = (ev: MouseEvent) => {
-      const dx = (ev.clientX - startX) / zoom;
-      const dy = (ev.clientY - startY) / zoom;
-      if (Math.abs(dx) > 1 || Math.abs(dy) > 1) didResize = true;
-
-      let x = orig.x;
-      let y = orig.y;
-      let w = orig.w;
-      let h = orig.h;
-
-      if (handle.includes('e')) w = Math.max(24, Math.round(orig.w + dx));
-      if (handle.includes('s')) h = Math.max(24, Math.round(orig.h + dy));
-      if (handle.includes('w')) {
-        w = Math.max(24, Math.round(orig.w - dx));
-        x = Math.round(orig.x + (orig.w - w));
-      }
-      if (handle.includes('n')) {
-        h = Math.max(24, Math.round(orig.h - dy));
-        y = Math.round(orig.y + (orig.h - h));
-      }
-
-      // Hold Shift on corner handles to maintain exact aspect ratio
-      if (ev.shiftKey && handle.length === 2) {
-        const lockedH = Math.max(24, Math.round(w / ratio));
-        if (handle.includes('n')) {
-          y = Math.round(orig.y + (orig.h - lockedH));
-        }
-        h = lockedH;
-      }
-
-      latestBox = { x, y, width: w, height: h };
-      setLiveHudMode('resize');
-      setLiveTransform({ id: layer.id, ...latestBox, rotation: layer.rotation || 0 });
+      raf.schedule({ clientX: ev.clientX, clientY: ev.clientY, shiftKey: ev.shiftKey });
     };
 
     const handleUp = () => {
-      setLiveHudMode(null);
-      setLiveTransform(null);
+      raf.flush();
+      raf.cancel();
       window.removeEventListener('mousemove', handleMove);
       window.removeEventListener('mouseup', handleUp);
+      updateGpuHud(null);
+      if (targetNode) {
+        targetNode.style.transform = origRot ? `rotate(${origRot}deg)` : '';
+        targetNode.style.width = `${layer.width}px`;
+        targetNode.style.height = `${layer.height}px`;
+        targetNode.style.willChange = '';
+      }
       if (didResize) {
+        setIsGpuInteracting(false);
         updateLayerRef.current(layer.id, latestBox, true);
       }
     };
@@ -542,34 +643,45 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     const cy = boardRect.top + (layer.y + layer.height / 2) * zoom;
     let latestAngle = layer.rotation || 0;
     let didRotate = false;
+    const targetNode = layerNodesRef.current.get(layer.id) || null;
+
+    const raf = createRafCoalescer<{ clientX: number; clientY: number; shiftKey: boolean }>(
+      ({ clientX, clientY, shiftKey }) => {
+        const radians = Math.atan2(clientY - cy, clientX - cx);
+        let deg = Math.round((radians * 180) / Math.PI + 90);
+        if (shiftKey) {
+          deg = Math.round(deg / 15) * 15;
+        }
+        deg = ((deg % 360) + 360) % 360;
+        if (deg > 180) deg -= 360;
+        if (!didRotate) {
+          didRotate = true;
+          setIsGpuInteracting(true);
+          if (targetNode) targetNode.style.willChange = 'transform';
+        }
+        latestAngle = deg;
+        if (targetNode) {
+          targetNode.style.transform = `rotate(${deg}deg)`;
+        }
+        updateGpuHud(`Rotate ${deg}°${shiftKey ? ' · 15° snap' : ''}`);
+      }
+    );
 
     const handleMove = (ev: MouseEvent) => {
-      const radians = Math.atan2(ev.clientY - cy, ev.clientX - cx);
-      let deg = Math.round((radians * 180) / Math.PI + 90);
-      if (ev.shiftKey) {
-        deg = Math.round(deg / 15) * 15;
-      }
-      deg = ((deg % 360) + 360) % 360;
-      if (deg > 180) deg -= 360;
-      didRotate = true;
-      latestAngle = deg;
-      setRotatingAngle(deg);
-      setLiveTransform({
-        id: layer.id,
-        x: layer.x,
-        y: layer.y,
-        width: layer.width,
-        height: layer.height,
-        rotation: deg,
-      });
+      raf.schedule({ clientX: ev.clientX, clientY: ev.clientY, shiftKey: ev.shiftKey });
     };
 
     const handleUp = () => {
-      setRotatingAngle(null);
-      setLiveTransform(null);
+      raf.flush();
+      raf.cancel();
       window.removeEventListener('mousemove', handleMove);
       window.removeEventListener('mouseup', handleUp);
+      updateGpuHud(null);
+      if (targetNode) {
+        targetNode.style.willChange = '';
+      }
       if (didRotate) {
+        setIsGpuInteracting(false);
         updateLayerRef.current(layer.id, { rotation: latestAngle }, true);
       }
     };
@@ -699,12 +811,13 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       }}
     >
       <div
+        ref={stageFrameRef}
         className="artboard-stage-frame"
         style={{
           margin: 'auto',
           width: width * zoom,
           height: height * zoom,
-          transform: `translate(${panOffset.x}px, ${panOffset.y}px)`,
+          transform: `translate3d(${panOffset.x}px, ${panOffset.y}px, 0)`,
           position: 'relative',
           flexShrink: 0,
         }}
@@ -822,7 +935,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
         )}
 
         {/* Floating Quick-Action Pill above Selected Element (Centered & Clear of Rotate Knob!) */}
-        {singleSelectedLayer && !liveTransform && onLayerContextAction && activeTool === 'select' && (
+        {singleSelectedLayer && !isGpuInteracting && onLayerContextAction && activeTool === 'select' && (
           <div
             className="floating-action-pill"
             onClick={(e) => e.stopPropagation()}
@@ -1050,23 +1163,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
               .join(' ');
             const bgOverride = activeObjectEdits.find((oe) => oe.backgroundOverride)?.backgroundOverride;
             const filterCss = buildFilterCss(layer.filters, extraFilter);
-            const inMultiMove =
-              !layer.locked && multiDragDelta && multiDragDelta.ids.includes(layer.id);
-            const curX =
-              liveTransform?.id === layer.id
-                ? liveTransform.x
-                : inMultiMove
-                  ? layer.x + multiDragDelta.dx
-                  : layer.x;
-            const curY =
-              liveTransform?.id === layer.id
-                ? liveTransform.y
-                : inMultiMove
-                  ? layer.y + multiDragDelta.dy
-                  : layer.y;
-            const curW = liveTransform?.id === layer.id ? liveTransform.width : layer.width;
-            const curH = liveTransform?.id === layer.id ? liveTransform.height : layer.height;
-            const curRot = liveTransform?.id === layer.id ? liveTransform.rotation : layer.rotation || 0;
+            const curRot = layer.rotation || 0;
             const contentFlipTransform =
               layer.flipX || layer.flipY
                 ? `scale(${layer.flipX ? -1 : 1}, ${layer.flipY ? -1 : 1})`
@@ -1076,6 +1173,13 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
             return (
               <div
                 key={layer.id}
+                ref={(el) => {
+                  if (el) {
+                    layerNodesRef.current.set(layer.id, el);
+                  } else {
+                    layerNodesRef.current.delete(layer.id);
+                  }
+                }}
                 onMouseDown={(e) => {
                   if (activeTool !== 'select' || canPanNow) return;
                   if (e.button === 0 && !e.shiftKey) startDrag(e, layer);
@@ -1103,11 +1207,11 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                 }}
                 style={{
                   position: 'absolute',
-                  left: curX,
-                  top: curY,
-                  width: curW,
-                  height: curH,
-                  transform: `rotate(${curRot}deg)`,
+                  left: layer.x,
+                  top: layer.y,
+                  width: layer.width,
+                  height: layer.height,
+                  transform: curRot ? `rotate(${curRot}deg)` : undefined,
                   opacity: layer.opacity ?? 1,
                   mixBlendMode: layer.blendMode || 'normal',
                   cursor: previewMode
@@ -1406,28 +1510,6 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                       />
                       <div style={{ width: 1.5, height: 14, background: '#9AF2C1' }} />
                     </div>
-
-                    {rotatingAngle !== null && liveTransform?.id === layer.id && (
-                      <div
-                        style={{
-                          position: 'absolute',
-                          top: -54,
-                          left: '50%',
-                          transform: 'translateX(-50%)',
-                          background: '#090C11',
-                          color: '#9AF2C1',
-                          border: '1px solid #9AF2C1',
-                          padding: '2px 7px',
-                          borderRadius: 999,
-                          fontSize: 11,
-                          fontFamily: 'var(--mono)',
-                          fontWeight: 700,
-                          pointerEvents: 'none',
-                        }}
-                      >
-                        {rotatingAngle}°
-                      </div>
-                    )}
                   </>
                 )}
               </div>
@@ -1470,36 +1552,39 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
             />
           )}
 
-          {/* Alignment Snapping Guides */}
-          {guides.map((g, idx) =>
-            g.orientation === 'v' ? (
-              <div
-                key={idx}
-                style={{
-                  position: 'absolute',
-                  left: g.pos,
-                  top: 0,
-                  bottom: 0,
-                  width: 1,
-                  background: '#ec4899',
-                  pointerEvents: 'none',
-                }}
-              />
-            ) : (
-              <div
-                key={idx}
-                style={{
-                  position: 'absolute',
-                  top: g.pos,
-                  left: 0,
-                  right: 0,
-                  height: 1,
-                  background: '#ec4899',
-                  pointerEvents: 'none',
-                }}
-              />
-            )
-          )}
+          {/* Direct-DOM GPU Alignment Snapping Guides (Zero React re-renders during drag) */}
+          <div
+            ref={vGuideRef}
+            aria-hidden="true"
+            style={{
+              display: 'none',
+              position: 'absolute',
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 1.5,
+              background: '#ec4899',
+              boxShadow: '0 0 6px rgba(236, 72, 153, 0.7)',
+              pointerEvents: 'none',
+              zIndex: 64,
+            }}
+          />
+          <div
+            ref={hGuideRef}
+            aria-hidden="true"
+            style={{
+              display: 'none',
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              height: 1.5,
+              background: '#ec4899',
+              boxShadow: '0 0 6px rgba(236, 72, 153, 0.7)',
+              pointerEvents: 'none',
+              zIndex: 64,
+            }}
+          />
 
           {/* Comment Pins (Clickable to inspect/resolve!) */}
           {!previewMode &&
@@ -1558,32 +1643,28 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
         </div>
       )}
 
-      {/* Live Drag / Resize Coordinates & Size HUD Badge (Figma Style!) */}
-      {liveTransform && liveHudMode && (
-        <div
-          aria-hidden="true"
-          style={{
-            position: 'fixed',
-            bottom: 54,
-            right: 24,
-            zIndex: 85,
-            padding: '5px 11px',
-            borderRadius: 999,
-            background: 'rgba(9, 13, 21, 0.94)',
-            border: '1px solid rgba(154, 242, 193, 0.5)',
-            color: '#9AF2C1',
-            fontFamily: 'var(--mono)',
-            fontSize: 11.5,
-            fontWeight: 700,
-            boxShadow: '0 8px 24px rgba(0,0,0,0.55)',
-            pointerEvents: 'none',
-          }}
-        >
-          {liveHudMode === 'resize'
-            ? `${liveTransform.width} × ${liveTransform.height} px`
-            : `X: ${liveTransform.x}   Y: ${liveTransform.y}`}
-        </div>
-      )}
+      {/* Direct-DOM Live Drag / Resize / Rotate Coordinates HUD Badge (0 React re-renders!) */}
+      <div
+        ref={gpuHudRef}
+        aria-hidden="true"
+        style={{
+          display: 'none',
+          position: 'fixed',
+          bottom: 54,
+          right: 24,
+          zIndex: 85,
+          padding: '5px 11px',
+          borderRadius: 999,
+          background: 'rgba(9, 13, 21, 0.94)',
+          border: '1px solid rgba(154, 242, 193, 0.5)',
+          color: '#9AF2C1',
+          fontFamily: 'var(--mono)',
+          fontSize: 11.5,
+          fontWeight: 700,
+          boxShadow: '0 8px 24px rgba(0,0,0,0.55)',
+          pointerEvents: 'none',
+        }}
+      />
 
       {/* Flagship Grouped Frosted-Glass Context Menu */}
       {contextMenu && onLayerContextAction && (() => {

@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeftRight,
@@ -106,6 +106,7 @@ import {
 } from '../../utils/studioProTools';
 import { buildWavMixBuffer, parseSubtitles } from '../../utils/subtitleParser';
 import { isTextInputTarget } from '../../utils/keyboardHelpers';
+import { createRafCoalescer } from '../../utils/smoothMotion';
 import {
   buildKeyframePreset,
   clampTimelinePxPerSec,
@@ -342,7 +343,7 @@ function probeAudioFile(url: string): Promise<number> {
 
 export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   focusMode = 'video',
-  clips,
+  clips: propClips,
   projectTitle,
   targetDurationSec,
   initialEditorState,
@@ -355,6 +356,16 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   onChangeEditorState,
   onAddExportSnapshot,
 }) => {
+  const [liveClipPatches, setLiveClipPatches] = useState<Record<string, Partial<VideoClip>> | null>(
+    null
+  );
+  const clips = useMemo(
+    () =>
+      liveClipPatches
+        ? propClips.map((c) => (liveClipPatches[c.id] ? { ...c, ...liveClipPatches[c.id] } : c))
+        : propClips,
+    [propClips, liveClipPatches]
+  );
   const latestExport = exportHistory[0] ?? null;
   const {
     history,
@@ -390,10 +401,10 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   // Dedicated CapCut Timeline Clip Undo / Redo Stack
   const [clipPast, setClipPast] = useState<VideoClip[][]>([]);
   const [clipFuture, setClipFuture] = useState<VideoClip[][]>([]);
-  const clipsRef = useRef(clips);
+  const clipsRef = useRef(propClips);
   useEffect(() => {
-    clipsRef.current = clips;
-  }, [clips]);
+    clipsRef.current = propClips;
+  }, [propClips]);
 
   // Persistent CapCut Local Media Bin + Drag-to-Timeline Drop Ghost State (Deduplicated!)
   const [mediaBin, setMediaBin] = useState<MediaBinItem[]>(() => {
@@ -652,9 +663,9 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     let latestX = origin.xPct;
     let latestY = origin.yPct;
 
-    const onMove = (ev: MouseEvent) => {
-      const dx = ev.clientX - startX;
-      const dy = ev.clientY - startY;
+    const raf = createRafCoalescer<{ clientX: number; clientY: number }>(({ clientX, clientY }) => {
+      const dx = clientX - startX;
+      const dy = clientY - startY;
       if (!moved && Math.hypot(dx, dy) < 3) return;
       moved = true;
       const rawX = origin.xPct + (dx / Math.max(1, rect.width)) * 100;
@@ -666,18 +677,19 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
       setDragHudText(
         `Pos ${Math.round(latestX)}% × ${Math.round(latestY)}%${snapped.snappedX && snapped.snappedY ? ' · Centered' : ''}`
       );
-      onChangeClips(
-        clipsRef.current.map((c) =>
-          c.id === clip.id ? { ...c, overlayXPercent: latestX, overlayYPercent: latestY } : c
-        )
-      );
-    };
+      setLiveClipPatches({ [clip.id]: { overlayXPercent: latestX, overlayYPercent: latestY } });
+    });
+
+    const onMove = (ev: MouseEvent) => raf.schedule({ clientX: ev.clientX, clientY: ev.clientY });
 
     const onUp = () => {
+      raf.flush();
+      raf.cancel();
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
       setStageSnapGuides({ x: false, y: false });
       setDragHudText(null);
+      setLiveClipPatches(null);
       if (moved) {
         commitClips(
           clipsRef.current.map((c) =>
@@ -705,19 +717,22 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     const startScale = clip.overlayScale || 1;
     let latestScale = startScale;
 
-    const onMove = (ev: MouseEvent) => {
-      const curDist = Math.hypot(ev.clientX - cx, ev.clientY - cy);
+    const raf = createRafCoalescer<{ clientX: number; clientY: number }>(({ clientX, clientY }) => {
+      const curDist = Math.hypot(clientX - cx, clientY - cy);
       latestScale = computeScaleFromCornerDrag(startScale, startDist, curDist, 0.25, 3.5);
       setDragHudText(`Scale ${Math.round(latestScale * 100)}%`);
-      onChangeClips(
-        clipsRef.current.map((c) => (c.id === clip.id ? { ...c, overlayScale: latestScale } : c))
-      );
-    };
+      setLiveClipPatches({ [clip.id]: { overlayScale: latestScale } });
+    });
+
+    const onMove = (ev: MouseEvent) => raf.schedule({ clientX: ev.clientX, clientY: ev.clientY });
 
     const onUp = () => {
+      raf.flush();
+      raf.cancel();
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
       setDragHudText(null);
+      setLiveClipPatches(null);
       commitClips(
         clipsRef.current.map((c) => (c.id === clip.id ? { ...c, overlayScale: latestScale } : c))
       );
@@ -741,20 +756,23 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     const startDeg = clip.rotateDeg || 0;
     let latestDeg = startDeg;
 
-    const onMove = (ev: MouseEvent) => {
-      const curAngle = (Math.atan2(ev.clientY - cy, ev.clientX - cx) * 180) / Math.PI;
+    const raf = createRafCoalescer<{ clientX: number; clientY: number }>(({ clientX, clientY }) => {
+      const curAngle = (Math.atan2(clientY - cy, clientX - cx) * 180) / Math.PI;
       const snapped = snapAngleDegrees(startDeg + (curAngle - startPointerAngle));
       latestDeg = snapped.deg;
       setDragHudText(`Rotate ${latestDeg}°${snapped.snapped ? ' · Snapped' : ''}`);
-      onChangeClips(
-        clipsRef.current.map((c) => (c.id === clip.id ? { ...c, rotateDeg: latestDeg } : c))
-      );
-    };
+      setLiveClipPatches({ [clip.id]: { rotateDeg: latestDeg } });
+    });
+
+    const onMove = (ev: MouseEvent) => raf.schedule({ clientX: ev.clientX, clientY: ev.clientY });
 
     const onUp = () => {
+      raf.flush();
+      raf.cancel();
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
       setDragHudText(null);
+      setLiveClipPatches(null);
       commitClips(
         clipsRef.current.map((c) => (c.id === clip.id ? { ...c, rotateDeg: latestDeg } : c))
       );
@@ -783,9 +801,9 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     let latestX = origX;
     let latestY = origY;
 
-    const onMove = (ev: MouseEvent) => {
-      const dx = ev.clientX - startX;
-      const dy = ev.clientY - startY;
+    const raf = createRafCoalescer<{ clientX: number; clientY: number }>(({ clientX, clientY }) => {
+      const dx = clientX - startX;
+      const dy = clientY - startY;
       if (!moved && Math.hypot(dx, dy) < 4) return;
       moved = true;
       const rawX = origX + (dx / Math.max(1, rect.width)) * 100;
@@ -797,20 +815,21 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
       setDragHudText(
         `Video Pos ${latestX >= 0 ? '+' : ''}${Math.round(latestX)}% · ${latestY >= 0 ? '+' : ''}${Math.round(latestY)}%`
       );
-      onChangeClips(
-        clipsRef.current.map((c) =>
-          c.id === clip.id
-            ? { ...c, videoOffsetXPercent: latestX, videoOffsetYPercent: latestY }
-            : c
-        )
-      );
-    };
+      setLiveClipPatches({
+        [clip.id]: { videoOffsetXPercent: latestX, videoOffsetYPercent: latestY },
+      });
+    });
+
+    const onMove = (ev: MouseEvent) => raf.schedule({ clientX: ev.clientX, clientY: ev.clientY });
 
     const onUp = () => {
+      raf.flush();
+      raf.cancel();
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
       setStageSnapGuides({ x: false, y: false });
       setDragHudText(null);
+      setLiveClipPatches(null);
       if (moved) {
         commitClips(
           clipsRef.current.map((c) =>
@@ -839,19 +858,22 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     const startScale = clip.videoScale || 1;
     let latestScale = startScale;
 
-    const onMove = (ev: MouseEvent) => {
-      const curDist = Math.hypot(ev.clientX - cx, ev.clientY - cy);
+    const raf = createRafCoalescer<{ clientX: number; clientY: number }>(({ clientX, clientY }) => {
+      const curDist = Math.hypot(clientX - cx, clientY - cy);
       latestScale = computeScaleFromCornerDrag(startScale, startDist, curDist, 0.35, 3.0);
       setDragHudText(`Video Scale ${Math.round(latestScale * 100)}%`);
-      onChangeClips(
-        clipsRef.current.map((c) => (c.id === clip.id ? { ...c, videoScale: latestScale } : c))
-      );
-    };
+      setLiveClipPatches({ [clip.id]: { videoScale: latestScale } });
+    });
+
+    const onMove = (ev: MouseEvent) => raf.schedule({ clientX: ev.clientX, clientY: ev.clientY });
 
     const onUp = () => {
+      raf.flush();
+      raf.cancel();
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
       setDragHudText(null);
+      setLiveClipPatches(null);
       commitClips(
         clipsRef.current.map((c) => (c.id === clip.id ? { ...c, videoScale: latestScale } : c))
       );
@@ -875,16 +897,20 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     let moved = false;
     let targetPos: CaptionPosition = liveDraft.captionPosition;
 
-    const onMove = (ev: MouseEvent) => {
-      if (!moved && Math.abs(ev.clientY - startY) < 5) return;
+    const raf = createRafCoalescer<number>((clientY) => {
+      if (!moved && Math.abs(clientY - startY) < 5) return;
       moved = true;
-      const yPct = ((ev.clientY - rect.top) / Math.max(1, rect.height)) * 100;
+      const yPct = ((clientY - rect.top) / Math.max(1, rect.height)) * 100;
       targetPos = resolveCaptionPositionFromYPercent(yPct);
       setDragHudText(`Caption Position: ${targetPos.toUpperCase()}`);
       setSliderOverride({ captionPosition: targetPos });
-    };
+    });
+
+    const onMove = (ev: MouseEvent) => raf.schedule(ev.clientY);
 
     const onUp = () => {
+      raf.flush();
+      raf.cancel();
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
       setDragHudText(null);
@@ -1252,14 +1278,17 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     const startX = e.clientX;
     const startY = e.clientY;
     const orig = { ...monitorPan };
+    const maxOffset = Math.round(280 * (monitorZoom - 1));
+    const raf = createRafCoalescer<{ x: number; y: number }>((next) => setMonitorPan(next));
     const onMove = (ev: MouseEvent) => {
-      const maxOffset = Math.round(280 * (monitorZoom - 1));
-      setMonitorPan({
+      raf.schedule({
         x: Math.max(-maxOffset, Math.min(maxOffset, orig.x + (ev.clientX - startX))),
         y: Math.max(-maxOffset, Math.min(maxOffset, orig.y + (ev.clientY - startY))),
       });
     };
     const onUp = () => {
+      raf.flush();
+      raf.cancel();
       setIsPanningMonitor(false);
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
@@ -2653,43 +2682,46 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     if (e.button !== 0) return;
 
     const startX = e.clientX;
-    const snapshotBefore = structuredClone(clipsRef.current);
+    const baseKeyframes = clip.keyframes || [];
+    let latestKeyframes = baseKeyframes;
     let moved = false;
 
-    const onMove = (ev: MouseEvent) => {
-      const deltaSec = (ev.clientX - startX) / pxPerSecRef.current;
-      if (Math.abs(deltaSec) < 0.03) return;
+    const raf = createRafCoalescer<number>((clientX) => {
+      const deltaSec = (clientX - startX) / pxPerSecRef.current;
+      if (!moved && Math.abs(deltaSec) < 0.03) return;
       moved = true;
-      const nextLocal = Number(Math.max(0, Math.min(clip.durationSec, origLocalTime + deltaSec)).toFixed(2));
+      const nextLocal = Number(
+        Math.max(0, Math.min(clip.durationSec, origLocalTime + deltaSec)).toFixed(2)
+      );
       setPlayhead(Number((clip.startSec + nextLocal).toFixed(2)));
       setSelectedKeyframe({
         clipId: clip.id,
         kfId,
-        anchorX: ev.clientX,
+        anchorX: clientX,
         anchorY: diamondRect.top,
       });
       setDragHudText(`Keyframe ◆ · ${formatTimecode(clip.startSec + nextLocal)}`);
-      onChangeClips(
-        clipsRef.current.map((c) =>
-          c.id === clip.id
-            ? {
-                ...c,
-                keyframes: (c.keyframes || [])
-                  .map((k) => (k.id === kfId ? { ...k, timeSec: nextLocal } : k))
-                  .sort((a, b) => a.timeSec - b.timeSec),
-              }
-            : c
-        )
-      );
-    };
+      latestKeyframes = baseKeyframes
+        .map((k) => (k.id === kfId ? { ...k, timeSec: nextLocal } : k))
+        .sort((a, b) => a.timeSec - b.timeSec);
+      setLiveClipPatches({ [clip.id]: { keyframes: latestKeyframes } });
+    });
+
+    const onMove = (ev: MouseEvent) => raf.schedule(ev.clientX);
 
     const onUp = () => {
+      raf.flush();
+      raf.cancel();
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
       setDragHudText(null);
+      setLiveClipPatches(null);
       if (moved) {
-        setClipPast((prev) => [...prev.slice(-39), snapshotBefore]);
-        setClipFuture([]);
+        commitClips(
+          clipsRef.current.map((c) =>
+            c.id === clip.id ? { ...c, keyframes: latestKeyframes } : c
+          )
+        );
       }
     };
     window.addEventListener('mousemove', onMove);
@@ -2889,8 +2921,11 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
       setPlayhead(Number(sec.toFixed(1)));
     };
     updateFromClientX(e.clientX);
-    const onMove = (ev: MouseEvent) => updateFromClientX(ev.clientX);
+    const raf = createRafCoalescer<number>(updateFromClientX);
+    const onMove = (ev: MouseEvent) => raf.schedule(ev.clientX);
     const onUp = () => {
+      raf.flush();
+      raf.cancel();
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
@@ -2915,16 +2950,16 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     setInspectorTab('clip');
     const startX = e.clientX;
     const origStart = clip.startSec;
-    const snapshotBefore = structuredClone(clipsRef.current);
     const snapTargets = collectSnapTargets(clip.id);
     let moved = false;
+    let latestStart = origStart;
 
-    const onMove = (ev: MouseEvent) => {
-      const deltaSec = (ev.clientX - startX) / pxPerSec;
-      if (Math.abs(deltaSec) < 0.06) return;
+    const raf = createRafCoalescer<number>((clientX) => {
+      const deltaSec = (clientX - startX) / pxPerSec;
+      if (!moved && Math.abs(deltaSec) < 0.06) return;
       moved = true;
       const rawStart = Math.max(0, origStart + deltaSec);
-      let nextStart = Number(rawStart.toFixed(1));
+      let nextStart = Number(rawStart.toFixed(2));
 
       if (snapEnabled) {
         const startSnap = snapTimeToTargets(rawStart, snapTargets, 0.25);
@@ -2942,20 +2977,25 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
         setSnapGuideSec(null);
       }
 
+      latestStart = nextStart;
       setDragHudText(`Move · ${formatTimecode(nextStart)}`);
-      onChangeClips(
-        clipsRef.current.map((c) => (c.id === clip.id ? { ...c, startSec: nextStart } : c))
-      );
-    };
+      setLiveClipPatches({ [clip.id]: { startSec: nextStart } });
+    });
+
+    const onMove = (ev: MouseEvent) => raf.schedule(ev.clientX);
 
     const onUp = () => {
+      raf.flush();
+      raf.cancel();
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
       setSnapGuideSec(null);
       setDragHudText(null);
+      setLiveClipPatches(null);
       if (moved) {
-        setClipPast((prev) => [...prev.slice(-39), snapshotBefore]);
-        setClipFuture([]);
+        commitClips(
+          clipsRef.current.map((c) => (c.id === clip.id ? { ...c, startSec: latestStart } : c))
+        );
       }
     };
     window.addEventListener('mousemove', onMove);
@@ -2971,47 +3011,64 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     const startX = e.clientX;
     const origStart = clip.startSec;
     const origDur = clip.durationSec;
-    const snapshotBefore = structuredClone(clipsRef.current);
+    const baseClips = clipsRef.current;
     const snapTargets = collectSnapTargets(clip.id);
     let trimmed = false;
+    let latestUpdatedClips: VideoClip[] | null = null;
 
-    const onMove = (ev: MouseEvent) => {
-      const deltaSec = (ev.clientX - startX) / pxPerSec;
-      if (Math.abs(deltaSec) < 0.04) return;
+    const raf = createRafCoalescer<number>((clientX) => {
+      const deltaSec = (clientX - startX) / pxPerSec;
+      if (!trimmed && Math.abs(deltaSec) < 0.04) return;
       trimmed = true;
 
       if (edge === 'left') {
         const rawStart = origStart + deltaSec;
-        const snap = snapEnabled ? snapTimeToTargets(rawStart, snapTargets, 0.22) : { snappedSec: rawStart, snappedTo: null };
+        const snap = snapEnabled
+          ? snapTimeToTargets(rawStart, snapTargets, 0.22)
+          : { snappedSec: rawStart, snappedTo: null };
         setSnapGuideSec(snap.snappedTo);
-        const updated = trimClipLeft(snapshotBefore, clip.id, snap.snappedSec);
+        const updated = trimClipLeft(baseClips, clip.id, snap.snappedSec);
+        latestUpdatedClips = updated;
         const nextClip = updated.find((c) => c.id === clip.id);
         if (nextClip) {
           setDragHudText(`Trim In · ${formatTimecode(nextClip.startSec)} (${nextClip.durationSec}s)`);
+          setLiveClipPatches({
+            [clip.id]: {
+              startSec: nextClip.startSec,
+              durationSec: nextClip.durationSec,
+              sourceStartSec: nextClip.sourceStartSec,
+            },
+          });
         }
-        onChangeClips(updated);
       } else {
         const rawEnd = origStart + origDur + deltaSec;
-        const snap = snapEnabled ? snapTimeToTargets(rawEnd, snapTargets, 0.22) : { snappedSec: rawEnd, snappedTo: null };
+        const snap = snapEnabled
+          ? snapTimeToTargets(rawEnd, snapTargets, 0.22)
+          : { snappedSec: rawEnd, snappedTo: null };
         setSnapGuideSec(snap.snappedTo);
         const desiredDur = snap.snappedSec - origStart;
-        const updated = trimClipRight(snapshotBefore, clip.id, desiredDur);
+        const updated = trimClipRight(baseClips, clip.id, desiredDur);
+        latestUpdatedClips = updated;
         const nextClip = updated.find((c) => c.id === clip.id);
         if (nextClip) {
           setDragHudText(`Trim Out · ${nextClip.durationSec}s`);
+          setLiveClipPatches({ [clip.id]: { durationSec: nextClip.durationSec } });
         }
-        onChangeClips(updated);
       }
-    };
+    });
+
+    const onMove = (ev: MouseEvent) => raf.schedule(ev.clientX);
 
     const onUp = () => {
+      raf.flush();
+      raf.cancel();
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
       setSnapGuideSec(null);
       setDragHudText(null);
-      if (trimmed) {
-        setClipPast((prev) => [...prev.slice(-39), snapshotBefore]);
-        setClipFuture([]);
+      setLiveClipPatches(null);
+      if (trimmed && latestUpdatedClips) {
+        commitClips(latestUpdatedClips);
       }
     };
     window.addEventListener('mousemove', onMove);

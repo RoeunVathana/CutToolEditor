@@ -31,6 +31,7 @@ import {
   syncProjectToDb,
 } from './services/apiClient';
 import { ProjectSyncQueue, type SyncStatus } from './utils/projectSyncEngine';
+import { createDebouncedTask } from './utils/smoothMotion';
 
 const STORAGE_PROJECTS_KEY = 'cuttool_studio_projects_v1';
 const STORAGE_FAVS_KEY = 'cuttool_studio_favs_v1';
@@ -216,12 +217,34 @@ export function App() {
     }
   };
 
+  const latestProjectsForStorageRef = useRef(projects);
+  const projectStorageSaverRef = useRef<ReturnType<typeof createDebouncedTask> | null>(null);
+
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_PROJECTS_KEY, JSON.stringify(projects));
-    } catch {
-      // Ignore storage quota errors
-    }
+    const saver = createDebouncedTask(() => {
+      try {
+        localStorage.setItem(
+          STORAGE_PROJECTS_KEY,
+          JSON.stringify(latestProjectsForStorageRef.current)
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
+    }, 350);
+    projectStorageSaverRef.current = saver;
+    const flushStorage = () => saver.flushNow();
+    window.addEventListener('beforeunload', flushStorage);
+    window.addEventListener('pagehide', flushStorage);
+    return () => {
+      window.removeEventListener('beforeunload', flushStorage);
+      window.removeEventListener('pagehide', flushStorage);
+      saver.flushNow();
+    };
+  }, []);
+
+  useEffect(() => {
+    latestProjectsForStorageRef.current = projects;
+    projectStorageSaverRef.current?.schedule();
   }, [projects]);
 
   useEffect(() => {
