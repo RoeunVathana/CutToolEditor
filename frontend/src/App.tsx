@@ -1,6 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { StudioProject, TemplateItem, UserRole } from './types/studio';
 import { getRolePermissions } from './services/roleService';
+import {
+  DEFAULT_STUDIO_ROUTE,
+  loadInitialRoute,
+  parseStudioHash,
+  persistStudioRoute,
+  type AppView,
+  type DashboardTab,
+  type StudioEditorMode,
+} from './utils/routeHelpers';
 import {
   TEMPLATE_GALLERY,
   createBlankProject,
@@ -51,8 +60,17 @@ export function App() {
       return [];
     }
   });
-  const [view, setView] = useState<'dashboard' | 'gallery' | 'editor' | 'admin'>('dashboard');
-  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [initialRoute] = useState(loadInitialRoute);
+  const [view, setView] = useState<AppView>(initialRoute.view);
+  const [dashboardTab, setDashboardTab] = useState<DashboardTab>(initialRoute.dashboardTab);
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(initialRoute.projectId);
+  const [activeEditorPageId, setActiveEditorPageId] = useState<string | null>(
+    initialRoute.pageId ?? null
+  );
+  const [pendingUrlMode, setPendingUrlMode] = useState<StudioEditorMode | null>(
+    initialRoute.editorMode ?? null
+  );
+  const [dbLoaded, setDbLoaded] = useState(false);
   const [createModalTab, setCreateModalTab] = useState<'template' | 'blank' | 'import' | 'campaign' | null>(null);
   const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
     try {
@@ -92,15 +110,28 @@ export function App() {
   // Load projects from PostgreSQL on startup if backend DB is connected
   useEffect(() => {
     let active = true;
-    void fetchProjectsFromDb().then((dbProjects) => {
-      if (!active || !dbProjects) return;
-      if (dbProjects.length > 0) {
-        setProjects(dbProjects);
-      } else {
-        // Seed initial projects into PostgreSQL so pgAdmin immediately shows rows
-        projects.forEach((p) => void syncProjectToDb(p));
-      }
-    });
+    void fetchProjectsFromDb()
+      .then((dbProjects) => {
+        if (!active || !dbProjects) return;
+        if (dbProjects.length > 0) {
+          const currentHash = parseStudioHash(window.location.hash);
+          const merged = dbProjects.map((p) =>
+            currentHash?.view === 'editor' &&
+            currentHash.projectId === p.id &&
+            currentHash.editorMode &&
+            p.mode !== currentHash.editorMode
+              ? { ...p, mode: currentHash.editorMode }
+              : p
+          );
+          setProjects(merged);
+        } else {
+          // Seed initial projects into PostgreSQL so pgAdmin immediately shows rows
+          projects.forEach((p) => void syncProjectToDb(p));
+        }
+      })
+      .finally(() => {
+        if (active) setDbLoaded(true);
+      });
     return () => {
       active = false;
     };
@@ -134,6 +165,66 @@ export function App() {
   }, [favoriteTemplateIds]);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) || null;
+  const effectiveActiveProject =
+    activeProject && pendingUrlMode && activeProject.mode !== pendingUrlMode
+      ? { ...activeProject, mode: pendingUrlMode }
+      : activeProject;
+  const activeProjectMode = effectiveActiveProject?.mode;
+  const isMissingEditorProject =
+    dbLoaded && view === 'editor' && Boolean(activeProjectId) && !activeProject;
+  const effectiveView: AppView = isMissingEditorProject ? 'dashboard' : view;
+
+  // Keep URL hash & sessionStorage synchronized so F5 refresh stays on the exact current page
+  const prevTopNavRef = useRef<string>(`${initialRoute.view}:${initialRoute.projectId ?? ''}`);
+  useEffect(() => {
+    // Do not overwrite an editor URL while waiting for PostgreSQL projects to load
+    if (view === 'editor' && activeProjectId && !activeProject && !dbLoaded) return;
+
+    const topNavKey = `${effectiveView}:${effectiveView === 'editor' ? (activeProjectId ?? '') : ''}`;
+    const shouldPush = prevTopNavRef.current !== topNavKey;
+    prevTopNavRef.current = topNavKey;
+
+    persistStudioRoute(
+      {
+        view: effectiveView,
+        dashboardTab,
+        projectId: effectiveView === 'editor' ? activeProjectId : null,
+        editorMode:
+          effectiveView === 'editor' ? activeProjectMode || pendingUrlMode || 'design' : undefined,
+        pageId: effectiveView === 'editor' ? activeEditorPageId : null,
+      },
+      shouldPush
+    );
+  }, [
+    view,
+    effectiveView,
+    dashboardTab,
+    activeProjectId,
+    activeProject,
+    activeProjectMode,
+    activeEditorPageId,
+    pendingUrlMode,
+    dbLoaded,
+  ]);
+
+  // Support browser Back / Forward buttons cleanly via hashchange / popstate
+  useEffect(() => {
+    const syncFromBrowserHash = () => {
+      const parsed = parseStudioHash(window.location.hash) ?? DEFAULT_STUDIO_ROUTE;
+      prevTopNavRef.current = `${parsed.view}:${parsed.projectId ?? ''}`;
+      setView(parsed.view);
+      setDashboardTab(parsed.dashboardTab);
+      setActiveProjectId(parsed.projectId);
+      setActiveEditorPageId(parsed.pageId ?? null);
+      setPendingUrlMode(parsed.editorMode ?? null);
+    };
+    window.addEventListener('popstate', syncFromBrowserHash);
+    window.addEventListener('hashchange', syncFromBrowserHash);
+    return () => {
+      window.removeEventListener('popstate', syncFromBrowserHash);
+      window.removeEventListener('hashchange', syncFromBrowserHash);
+    };
+  }, []);
 
   const openProject = (proj: StudioProject) => {
     setProjects((prev) => {
@@ -142,6 +233,8 @@ export function App() {
     });
     void syncProjectToDb(proj);
     setActiveProjectId(proj.id);
+    setActiveEditorPageId(proj.pages[0]?.id || null);
+    setPendingUrlMode(null);
     setView('editor');
     setCreateModalTab(null);
   };
@@ -299,19 +392,64 @@ export function App() {
     }
   };
 
-  if (view === 'editor' && activeProject) {
+  if (view === 'editor' && activeProjectId && !activeProject && !dbLoaded) {
+    return (
+      <div
+        style={{
+          height: '100vh',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 12,
+          background: 'var(--bg-app)',
+          color: 'var(--text-secondary)',
+        }}
+      >
+        <div
+          style={{
+            width: 34,
+            height: 34,
+            borderRadius: 10,
+            background: 'linear-gradient(135deg, var(--accent), var(--accent-secondary))',
+            color: '#06080D',
+            fontFamily: 'var(--display)',
+            fontWeight: 900,
+            display: 'grid',
+            placeItems: 'center',
+          }}
+        >
+          C
+        </div>
+        <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+          Restoring your studio workspace…
+        </div>
+      </div>
+    );
+  }
+
+  if (effectiveView === 'editor' && effectiveActiveProject) {
     return (
       <EditorWorkspace
-        project={activeProject}
+        key={effectiveActiveProject.id}
+        project={effectiveActiveProject}
         userRole={userRole}
         favoriteTemplateIds={favoriteTemplateIds}
         initialShowTour={showTourOnOpen}
+        initialPageId={activeEditorPageId}
+        onActivePageChange={(pageId) => setActiveEditorPageId(pageId)}
         onTourClosed={() => setShowTourOnOpen(false)}
         onUpdateProject={(updated) => {
+          setPendingUrlMode(null);
           setProjects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
           void syncProjectToDb(updated);
         }}
-        onBackToDashboard={() => setView('dashboard')}
+        onBackToDashboard={() => {
+          setActiveProjectId(null);
+          setActiveEditorPageId(null);
+          setPendingUrlMode(null);
+          setView('dashboard');
+        }}
         onSaveAsTemplate={handleSaveProjectAsTemplate}
         onToggleFavoriteTemplate={handleToggleFav}
         onUseTemplateInNewProject={(tpl) => handleUseTemplate(tpl)}
@@ -320,14 +458,17 @@ export function App() {
     );
   }
 
-  if (view === 'admin') {
+  if (effectiveView === 'admin') {
     return (
       <>
         <AdminDashboard
           localProjects={projects}
           onBack={() => setView('dashboard')}
           onOpenProject={(id) => {
+            const target = projects.find((p) => p.id === id);
             setActiveProjectId(id);
+            setActiveEditorPageId(target?.pages[0]?.id || null);
+            setPendingUrlMode(null);
             setView('editor');
           }}
           onRestoreProject={handleRestoreProject}
@@ -364,7 +505,7 @@ export function App() {
 
   return (
     <>
-      {view === 'gallery' ? (
+      {effectiveView === 'gallery' ? (
         <TemplateGallery
           favoriteTemplateIds={favoriteTemplateIds}
           onBack={() => setView('dashboard')}
@@ -376,6 +517,8 @@ export function App() {
           projects={projects}
           userRole={userRole}
           favoriteTemplateIds={favoriteTemplateIds}
+          activeTab={dashboardTab}
+          onChangeTab={(nextTab) => setDashboardTab(nextTab)}
           onChangeRole={handleChangeRole}
           onOpenCreateNew={(tab = 'template') => setCreateModalTab(tab)}
           onOpenGallery={() => setView('gallery')}
@@ -387,7 +530,10 @@ export function App() {
             setView('admin');
           }}
           onOpenProject={(id) => {
+            const target = projects.find((p) => p.id === id);
             setActiveProjectId(id);
+            setActiveEditorPageId(target?.pages[0]?.id || null);
+            setPendingUrlMode(null);
             setView('editor');
           }}
           onDuplicateProject={handleDuplicateProject}

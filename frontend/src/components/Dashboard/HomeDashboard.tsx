@@ -33,6 +33,8 @@ interface HomeDashboardProps {
   projects: StudioProject[];
   userRole: UserRole;
   favoriteTemplateIds: string[];
+  activeTab?: 'active' | 'favorites' | 'templates' | 'trash';
+  onChangeTab?: (tab: 'active' | 'favorites' | 'templates' | 'trash') => void;
   onChangeRole: (role: UserRole) => void;
   onOpenCreateNew: (initialTab?: 'template' | 'blank' | 'import' | 'campaign') => void;
   onOpenGallery: () => void;
@@ -55,6 +57,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   projects,
   userRole,
   favoriteTemplateIds,
+  activeTab,
+  onChangeTab,
   onChangeRole,
   onOpenCreateNew,
   onOpenGallery,
@@ -76,9 +80,14 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
   const [showHelp, setShowHelp] = useState(false);
   const [showNotifs, setShowNotifs] = useState(false);
-  const [projectTab, setProjectTab] = useState<'active' | 'favorites' | 'templates' | 'trash'>(
-    'active'
+  const [internalTab, setInternalTab] = useState<'active' | 'favorites' | 'templates' | 'trash'>(
+    activeTab || 'active'
   );
+  const projectTab = activeTab ?? internalTab;
+  const setProjectTab = (next: 'active' | 'favorites' | 'templates' | 'trash') => {
+    setInternalTab(next);
+    onChangeTab?.(next);
+  };
   const [folders, setFolders] = useState<string[]>(['Campaigns', 'Social']);
   const [selectedFolder, setSelectedFolder] = useState<string>('All');
   const [sortBy, setSortBy] = useState<'updated' | 'name' | 'status'>('updated');

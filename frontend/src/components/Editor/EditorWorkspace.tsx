@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -112,6 +112,8 @@ interface EditorWorkspaceProps {
   userRole?: UserRole;
   favoriteTemplateIds?: string[];
   initialShowTour?: boolean;
+  initialPageId?: string | null;
+  onActivePageChange?: (pageId: string) => void;
   onTourClosed?: () => void;
   onUpdateProject: (updated: StudioProject) => void;
   onBackToDashboard: () => void;
@@ -126,6 +128,8 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   userRole = 'owner',
   favoriteTemplateIds = [],
   initialShowTour = false,
+  initialPageId = null,
+  onActivePageChange,
   onTourClosed,
   onUpdateProject,
   onBackToDashboard,
@@ -137,10 +141,25 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   const rolePerms = getRolePermissions(userRole);
   const [templateSearch, setTemplateSearch] = useState('');
   const [templateCat, setTemplateCat] = useState<string>('All');
-  const [activePageId, setActivePageId] = useState(project.pages[0]?.id || 'page-1');
-  const [selectedLayerId, setSelectedLayerId] = useState<string | null>(
-    project.pages[0]?.layers[0]?.id || null
-  );
+  const [activePageId, setActivePageId] = useState(() => {
+    if (initialPageId && project.pages.some((p) => p.id === initialPageId)) {
+      return initialPageId;
+    }
+    return project.pages[0]?.id || 'page-1';
+  });
+  const onActivePageChangeRef = useRef(onActivePageChange);
+  useEffect(() => {
+    onActivePageChangeRef.current = onActivePageChange;
+  }, [onActivePageChange]);
+  useEffect(() => {
+    onActivePageChangeRef.current?.(activePageId);
+  }, [activePageId]);
+
+  const [selectedLayerId, setSelectedLayerId] = useState<string | null>(() => {
+    const startPage =
+      (initialPageId && project.pages.find((p) => p.id === initialPageId)) || project.pages[0];
+    return startPage?.layers[0]?.id || null;
+  });
   const [selectedLayerIds, setSelectedLayerIds] = useState<string[]>([]);
   const [leftPanelTab, setLeftPanelTab] = useState<'layers' | 'media'>('layers');
   const [activeTool, setActiveTool] = useState<ToolId>('select');
