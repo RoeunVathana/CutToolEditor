@@ -376,7 +376,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       setAiOutput(
         `${cleanPrompt.charAt(0).toUpperCase()}${cleanPrompt.slice(1)}\n• Bold visual hierarchy built for social, print, or video.\n• Customize colors, typography, and cutouts in one click.`
       );
-      setAiError('Offline creative preview generated — add GEMINI_API_KEY in backend/.env for live Gemini output.');
+      setAiError('Offline creative preview generated — configure your server AI key in backend/.env for live Gemini output.');
     } finally {
       setAiLoading(false);
     }
