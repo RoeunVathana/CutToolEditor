@@ -48,7 +48,7 @@ export const DEFAULT_SCHOOL_PROMO_EDITOR_STATE: EditorState = {
   audioTrimStart: 0,
   audioTrimEnd: 20,
   captionsEnabled: true,
-  captionText: 'Welcome to Oakridge Academy — Fall Admissions Open!',
+  captionText: '',
   captionColor: '#ffffff',
   captionPosition: 'bottom',
   captionFontSize: 22,

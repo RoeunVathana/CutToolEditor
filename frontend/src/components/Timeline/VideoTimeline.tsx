@@ -3257,51 +3257,64 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                 );
               })}
 
-              {liveDraft.captionsEnabled && (
-                <div
-                  className="subtitle-stage-pill"
-                  style={{
-                    position: 'absolute',
-                    left: 18,
-                    right: 18,
-                    ...captionPositionStyle,
-                    display: 'flex',
-                    justifyContent: 'center',
-                    pointerEvents: 'none',
-                  }}
-                >
-                  <span
+              {(() => {
+                const hasCaptionTrackClips = clips.some((c) => c.track === 'caption');
+                const customManualCaption = liveDraft.captionText.trim();
+                const isLegacyOakridgePlaceholder = customManualCaption.startsWith(
+                  'Welcome to Oakridge Academy'
+                );
+                const visibleCaptionText = activeCaption?.label?.trim()
+                  ? activeCaption.label
+                  : !hasCaptionTrackClips && customManualCaption && !isLegacyOakridgePlaceholder
+                    ? customManualCaption
+                    : '';
+                if (!liveDraft.captionsEnabled || !visibleCaptionText) return null;
+                return (
+                  <div
+                    className="subtitle-stage-pill"
                     style={{
-                      display: 'inline-block',
-                      maxWidth: '100%',
-                      textAlign: 'center',
-                      background: liveDraft.captionBackground,
-                      color: liveDraft.captionColor,
-                      fontFamily: liveDraft.captionFontFamily,
-                      padding:
-                        liveDraft.captionBackground === 'transparent' ? '4px 10px' : '8px 16px',
-                      borderRadius: 12,
-                      border:
-                        liveDraft.captionBackground === 'transparent'
-                          ? 'none'
-                          : '1px solid rgba(255,255,255,0.14)',
-                      boxShadow:
-                        liveDraft.captionBackground === 'transparent'
-                          ? 'none'
-                          : '0 8px 24px rgba(0,0,0,0.42)',
-                      textShadow:
-                        liveDraft.captionBackground === 'transparent'
-                          ? '0 2px 10px rgba(0,0,0,0.92)'
-                          : '0 1px 3px rgba(0,0,0,0.28)',
-                      fontSize: Math.max(13, Math.min(28, liveDraft.captionFontSize * 0.72)),
-                      fontWeight: 600,
-                      lineHeight: 1.4,
+                      position: 'absolute',
+                      left: 18,
+                      right: 18,
+                      ...captionPositionStyle,
+                      display: 'flex',
+                      justifyContent: 'center',
+                      pointerEvents: 'none',
                     }}
                   >
-                    {activeCaption?.label || liveDraft.captionText}
-                  </span>
-                </div>
-              )}
+                    <span
+                      style={{
+                        display: 'inline-block',
+                        maxWidth: '100%',
+                        textAlign: 'center',
+                        background: liveDraft.captionBackground,
+                        color: liveDraft.captionColor,
+                        fontFamily: liveDraft.captionFontFamily,
+                        padding:
+                          liveDraft.captionBackground === 'transparent' ? '4px 10px' : '8px 16px',
+                        borderRadius: 12,
+                        border:
+                          liveDraft.captionBackground === 'transparent'
+                            ? 'none'
+                            : '1px solid rgba(255,255,255,0.14)',
+                        boxShadow:
+                          liveDraft.captionBackground === 'transparent'
+                            ? 'none'
+                            : '0 8px 24px rgba(0,0,0,0.42)',
+                        textShadow:
+                          liveDraft.captionBackground === 'transparent'
+                            ? '0 2px 10px rgba(0,0,0,0.92)'
+                            : '0 1px 3px rgba(0,0,0,0.28)',
+                        fontSize: Math.max(13, Math.min(28, liveDraft.captionFontSize * 0.72)),
+                        fontWeight: 600,
+                        lineHeight: 1.4,
+                      }}
+                    >
+                      {visibleCaptionText}
+                    </span>
+                  </div>
+                );
+              })()}
             </div>
           </div>
 
@@ -3533,7 +3546,12 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                   <textarea
                     className="input"
                     rows={2}
-                    value={liveDraft.captionText}
+                    placeholder="Type subtitle text or click AI Sub to generate captions..."
+                    value={
+                      liveDraft.captionText.trim().startsWith('Welcome to Oakridge Academy')
+                        ? ''
+                        : liveDraft.captionText
+                    }
                     onChange={(e) => setSliderOverride({ captionText: e.target.value })}
                     onBlur={() => commitPatch({ captionText: liveDraft.captionText })}
                   />

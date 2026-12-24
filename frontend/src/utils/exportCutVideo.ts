@@ -509,7 +509,15 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
     }
 
     if (editorState.captionsEnabled) {
-      const capText = activeCaption?.label || editorState.captionText;
+      const hasAnyCaptionClips = clips.some((c) => c.track === 'caption');
+      const fallbackCaption = (editorState.captionText || '').trim();
+      const capText = activeCaption?.label?.trim()
+        ? activeCaption.label
+        : !hasAnyCaptionClips &&
+            fallbackCaption &&
+            !fallbackCaption.startsWith('Welcome to Oakridge Academy')
+          ? fallbackCaption
+          : '';
       if (capText) {
         ctx.save();
         const fontPx = Math.max(18, Math.min(36, editorState.captionFontSize));
