@@ -72,6 +72,10 @@ import {
 } from '../../data/videoCreativeLibrary';
 import { CapCutMediaHub, type HoverPreviewPayload } from './CapCutMediaHub';
 import {
+  CapCutTransitionPopover,
+  type ActiveJunctionPopoverState,
+} from './CapCutTransitionPopover';
+import {
   batchAppendMediaItemsToTimeline,
   buildClipFromMediaBinItem,
   CAPCUT_STOCK_LIBRARY,
@@ -375,6 +379,8 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   } | null>(null);
   const [canvasBgPresetId, setCanvasBgPresetId] = useState<string>('default');
   const [timelineMarkers, setTimelineMarkers] = useState<TimelineMarker[]>([]);
+  const [activeJunctionPopover, setActiveJunctionPopover] =
+    useState<ActiveJunctionPopoverState | null>(null);
   const quickImportInputRef = useRef<HTMLInputElement | null>(null);
   const activeCanvasBgPreset =
     VIDEO_CANVAS_BG_PRESETS.find((b) => b.id === canvasBgPresetId) || VIDEO_CANVAS_BG_PRESETS[0];
@@ -2208,6 +2214,12 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
 
   return (
     <div
+      onClick={() => {
+        if (activeJunctionPopover) {
+          setActiveJunctionPopover(null);
+          setHoverPreview(null);
+        }
+      }}
       onDragOver={(e) => {
         if (!e.dataTransfer?.types?.includes('Files')) return;
         e.preventDefault();
@@ -5966,49 +5978,63 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                     {tr.id === 'video' &&
                       videoCutJunctions.map((j) => {
                         const hasAnim = j.transition !== 'none';
+                        const isPopoverOpen = activeJunctionPopover?.nextClipId === j.nextClipId;
                         return (
                           <button
                             key={`junc-${j.prevClipId}-${j.nextClipId}`}
                             type="button"
                             title={
                               hasAnim
-                                ? `Cut Animation: ${j.transition.toUpperCase()} (${j.transitionDurationSec}s) — Click to change`
-                                : 'Add Cut / Scene Animation between clips'
+                                ? `Cut Animation: ${j.transition.toUpperCase()} (${j.transitionDurationSec}s) — Click to pick transition`
+                                : 'Click to add CapCut Transition Animation between clips'
                             }
                             onClick={(e) => {
                               e.stopPropagation();
+                              const rect = e.currentTarget.getBoundingClientRect();
                               setSelectedClipId(j.nextClipId);
                               setInspectorTab('clip');
-                              setPlayhead(Math.max(0, Number((j.cutSec - 0.3).toFixed(2))));
-                              flashCutNotice(
-                                hasAnim
-                                  ? `Editing "${j.transition}" cut animation at ${formatRulerMark(j.cutSec)}`
-                                  : `Select a Cut Animation on the right for cut at ${formatRulerMark(j.cutSec)}`
+                              setPlayhead(Math.max(0, Number((j.cutSec - 0.35).toFixed(2))));
+                              setActiveJunctionPopover((prev) =>
+                                prev?.nextClipId === j.nextClipId
+                                  ? null
+                                  : {
+                                      prevClipId: j.prevClipId,
+                                      nextClipId: j.nextClipId,
+                                      cutSec: j.cutSec,
+                                      anchorX: rect.left + rect.width / 2,
+                                      anchorY: rect.top,
+                                    }
                               );
                             }}
                             style={{
                               position: 'absolute',
-                              left: Math.max(0, j.cutSec * pxPerSec - 10),
-                              top: 3,
-                              width: 20,
-                              height: 20,
+                              left: Math.max(0, j.cutSec * pxPerSec - 11),
+                              top: 2,
+                              width: 22,
+                              height: 22,
                               borderRadius: 6,
-                              border: hasAnim
-                                ? '1.5px solid #9AF2C1'
-                                : '1px solid rgba(255,255,255,0.42)',
-                              background: hasAnim
+                              border: isPopoverOpen
+                                ? '2px solid #FFFFFF'
+                                : hasAnim
+                                  ? '1.5px solid #9AF2C1'
+                                  : '1px solid rgba(255,255,255,0.48)',
+                              background: hasAnim || isPopoverOpen
                                 ? 'linear-gradient(135deg, #10B981, #0EA5E9)'
-                                : 'rgba(13, 18, 28, 0.92)',
+                                : 'rgba(13, 18, 28, 0.94)',
                               color: '#FFFFFF',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'center',
                               cursor: 'pointer',
-                              zIndex: 8,
+                              zIndex: 14,
                               padding: 0,
-                              boxShadow: hasAnim
-                                ? '0 0 12px rgba(154, 242, 193, 0.7)'
-                                : '0 2px 8px rgba(0,0,0,0.55)',
+                              transform: isPopoverOpen ? 'scale(1.14)' : undefined,
+                              transition: 'transform 0.14s ease, box-shadow 0.14s ease',
+                              boxShadow: isPopoverOpen
+                                ? '0 0 0 3px rgba(154,242,193,0.45), 0 0 18px rgba(154, 242, 193, 0.85)'
+                                : hasAnim
+                                  ? '0 0 12px rgba(154, 242, 193, 0.7)'
+                                  : '0 2px 8px rgba(0,0,0,0.55)',
                             }}
                           >
                             <ArrowLeftRight size={11} />
@@ -6088,6 +6114,60 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
         )}
         </div>
       </div>
+
+      {/* CapCut Floating Transition Animation Picker anchored directly over clicked `[⇄]` Cut Junction! */}
+      {activeJunctionPopover && (() => {
+        const targetClip = clips.find((c) => c.id === activeJunctionPopover.nextClipId);
+        if (!targetClip) return null;
+        return (
+          <CapCutTransitionPopover
+            junction={activeJunctionPopover}
+            currentTransition={targetClip.transition || 'none'}
+            currentDurationSec={targetClip.transitionDurationSec ?? 0.6}
+            currentEasing={targetClip.transitionEasing ?? 'smooth'}
+            totalJunctionCount={Math.max(1, videoCutJunctions.length)}
+            previewThumbSrc={
+              targetClip.thumbnailSrc ||
+              clips.find((c) => c.id === activeJunctionPopover.prevClipId)?.thumbnailSrc
+            }
+            onHoverPreview={setHoverPreview}
+            onSelectTransition={(trId) => {
+              const updated: VideoClip = {
+                ...targetClip,
+                transition: trId,
+                transitionDurationSec: targetClip.transitionDurationSec ?? 0.65,
+                transitionEasing: targetClip.transitionEasing ?? 'smooth',
+              };
+              commitClips(clips.map((c) => (c.id === targetClip.id ? updated : c)));
+              if (trId === 'none') {
+                flashCutNotice('Removed cut animation (clean hard cut).');
+              } else {
+                handlePreviewClipAnimation(updated);
+              }
+            }}
+            onChangeDuration={(dur) => {
+              commitClips(
+                clips.map((c) =>
+                  c.id === targetClip.id ? { ...c, transitionDurationSec: dur } : c
+                )
+              );
+            }}
+            onChangeEasing={(easing) => {
+              commitClips(
+                clips.map((c) =>
+                  c.id === targetClip.id ? { ...c, transitionEasing: easing } : c
+                )
+              );
+            }}
+            onPreviewCut={() => handlePreviewClipAnimation(targetClip)}
+            onApplyToAll={() => handleApplyTransitionToAllCuts(targetClip)}
+            onClose={() => {
+              setActiveJunctionPopover(null);
+              setHoverPreview(null);
+            }}
+          />
+        );
+      })()}
     </div>
   );
 };
