@@ -1175,13 +1175,13 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-      {/* Top Bar — Clean, Breathable Studio Header */}
+      {/* Top Bar — Sleek Frosted Glass Studio Header */}
       <header
         style={{
-          height: 58,
+          height: 60,
           borderBottom: '1px solid var(--border)',
-          background: 'rgba(16, 21, 30, 0.94)',
-          backdropFilter: 'blur(12px)',
+          background: 'rgba(10, 14, 22, 0.92)',
+          backdropFilter: 'blur(16px)',
           padding: '0 16px',
           display: 'flex',
           alignItems: 'center',
@@ -1190,30 +1190,31 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           flexShrink: 0,
           position: 'relative',
           zIndex: 30,
+          boxShadow: '0 8px 28px rgba(0, 0, 0, 0.35)',
         }}
       >
         {/* Left: Back + Editable Title + Status Pill */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
           <button
-            className="btn btn-ghost btn-sm"
+            className="btn btn-secondary btn-sm"
             onClick={() => {
               if (hasUnsavedChanges) setShowExitGuard(true);
               else onBackToDashboard();
             }}
             title="Back to projects"
           >
-            <ArrowLeft size={15} /> Projects
+            <ArrowLeft size={14} /> Projects
           </button>
           <div style={{ width: 1, height: 22, background: 'var(--border)' }} />
           <input
-            className="input"
+            className="input display-title"
             value={project.name}
             onChange={(e) => onUpdateProject({ ...project, name: e.target.value })}
             aria-label="Document name"
             style={{
-              width: 190,
+              width: 196,
               fontWeight: 700,
-              fontSize: 13.5,
+              fontSize: 14.5,
               background: 'transparent',
               borderColor: 'transparent',
               padding: '5px 8px',

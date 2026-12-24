@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  ArrowRight,
   Bell,
   Bookmark,
   Copy,
@@ -74,7 +75,9 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
   const [showHelp, setShowHelp] = useState(false);
   const [showNotifs, setShowNotifs] = useState(false);
-  const [projectTab, setProjectTab] = useState<'active' | 'favorites' | 'templates' | 'trash'>('active');
+  const [projectTab, setProjectTab] = useState<'active' | 'favorites' | 'templates' | 'trash'>(
+    'active'
+  );
   const [folders, setFolders] = useState<string[]>(['Campaigns', 'Social']);
   const [selectedFolder, setSelectedFolder] = useState<string>('All');
   const [sortBy, setSortBy] = useState<'updated' | 'name' | 'status'>('updated');
@@ -95,7 +98,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
   const filteredProjects = sourceList
     .filter((p) => {
-      if (projectTab === 'active' && selectedFolder !== 'All' && (p.folder || '') !== selectedFolder) {
+      if (
+        projectTab === 'active' &&
+        selectedFolder !== 'All' &&
+        (p.folder || '') !== selectedFolder
+      ) {
         return false;
       }
       return (
@@ -112,159 +119,232 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const featuredTemplates = TEMPLATE_GALLERY.slice(0, 4);
 
   return (
-    <div style={{ display: 'flex', height: '100%', overflow: 'hidden', background: 'var(--bg-app)' }}>
-      {/* Studio Left Sidebar */}
+    <div
+      style={{
+        display: 'flex',
+        height: '100%',
+        overflow: 'hidden',
+        background:
+          'radial-gradient(900px circle at 85% -10%, rgba(188, 166, 255, 0.06), transparent 55%), radial-gradient(800px circle at 15% 110%, rgba(154, 242, 193, 0.05), transparent 55%), var(--bg-app)',
+      }}
+    >
+      {/* Flagship Studio Sidebar */}
       <aside
         style={{
-          width: 224,
+          width: 244,
           borderRight: '1px solid var(--border)',
-          background: 'var(--bg-panel)',
+          background: 'linear-gradient(180deg, rgba(14, 18, 28, 0.98) 0%, rgba(10, 13, 21, 0.99) 100%)',
           display: 'flex',
           flexDirection: 'column',
-          padding: '16px 12px',
-          gap: 18,
+          padding: '18px 14px 14px',
+          gap: 16,
           flexShrink: 0,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '0 6px' }}>
+        {/* Brand Wordmark */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '2px 4px' }}>
           <div
             style={{
-              width: 34,
-              height: 34,
-              borderRadius: 9,
-              background: 'linear-gradient(135deg, #9AF2C1 0%, #BCA6FF 100%)',
+              width: 38,
+              height: 38,
+              borderRadius: 11,
+              background: 'linear-gradient(135deg, #9AF2C1 0%, #5EEAD4 48%, #BCA6FF 100%)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: '#090B0F',
-              fontWeight: 900,
-              fontSize: 16,
-              boxShadow: '0 4px 14px rgba(154, 242, 193, 0.22)',
+              color: '#06110B',
+              fontFamily: 'var(--display)',
+              fontWeight: 800,
+              fontSize: 18,
+              boxShadow:
+                '0 6px 20px rgba(154, 242, 193, 0.28), inset 0 1px 0 rgba(255,255,255,0.55)',
             }}
           >
             C
           </div>
-          <div>
-            <div style={{ fontWeight: 800, fontSize: 14, letterSpacing: '-0.02em' }}>
-              CutTool Studio
+          <div style={{ minWidth: 0 }}>
+            <div
+              className="display-title"
+              style={{
+                fontWeight: 800,
+                fontSize: 15.5,
+                lineHeight: 1.15,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+              }}
+            >
+              <span>CutTool</span>
+              <span
+                style={{
+                  fontSize: 9,
+                  fontWeight: 800,
+                  letterSpacing: '0.08em',
+                  padding: '2px 5px',
+                  borderRadius: 5,
+                  background: 'linear-gradient(135deg, rgba(154,242,193,0.18), rgba(188,166,255,0.22))',
+                  border: '1px solid rgba(154,242,193,0.32)',
+                  color: 'var(--accent)',
+                }}
+              >
+                STUDIO
+              </span>
             </div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Creative Suite</div>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+              Design • AI Cutout • Video
+            </div>
           </div>
         </div>
 
+        {/* Primary CTA */}
         <button
           className="btn btn-primary"
-          style={{ width: '100%', padding: '9px 12px' }}
+          style={{ width: '100%', padding: '10px 14px', borderRadius: 11, fontSize: 13.5 }}
           onClick={() => onOpenCreateNew('template')}
         >
-          <Plus size={16} />
-          Create new
+          <Plus size={16} strokeWidth={2.5} />
+          Create New
         </button>
 
-        <nav style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        {/* Navigation Groups */}
+        <nav style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1, overflowY: 'auto' }}>
+          <div className="nav-section-label">Workspace</div>
+
           <button
-            className="btn"
+            className={`nav-item${projectTab === 'active' ? ' active' : ''}`}
             onClick={() => setProjectTab('active')}
-            style={{
-              justifyContent: 'flex-start',
-              background: projectTab === 'active' ? 'var(--accent-soft)' : 'transparent',
-              color: projectTab === 'active' ? 'var(--accent)' : 'var(--text-secondary)',
-            }}
           >
-            <Home size={15} /> Home &amp; Projects
-            <span className="badge" style={{ marginLeft: 'auto' }}>{activeProjects.length}</span>
+            <Home size={15} color={projectTab === 'active' ? 'var(--accent)' : undefined} />
+            <span>Home &amp; Projects</span>
+            <span className="badge" style={{ marginLeft: 'auto', fontFamily: 'var(--mono)' }}>
+              {activeProjects.length}
+            </span>
           </button>
 
           <button
-            className="btn"
+            className={`nav-item${projectTab === 'favorites' ? ' active' : ''}`}
             onClick={() => setProjectTab('favorites')}
-            style={{
-              justifyContent: 'flex-start',
-              background: projectTab === 'favorites' ? 'rgba(244, 197, 107, 0.14)' : 'transparent',
-              color: projectTab === 'favorites' ? 'var(--warning)' : 'var(--text-secondary)',
-            }}
           >
-            <Star size={15} /> Favorites
-            <span className="badge" style={{ marginLeft: 'auto' }}>{favoriteProjects.length}</span>
+            <Star
+              size={15}
+              color={projectTab === 'favorites' ? 'var(--warning)' : undefined}
+              fill={projectTab === 'favorites' ? 'var(--warning)' : 'none'}
+            />
+            <span>Favorites</span>
+            <span className="badge" style={{ marginLeft: 'auto', fontFamily: 'var(--mono)' }}>
+              {favoriteProjects.length}
+            </span>
           </button>
 
           <button
-            className="btn"
+            className={`nav-item${projectTab === 'templates' ? ' active' : ''}`}
             onClick={() => setProjectTab('templates')}
-            style={{
-              justifyContent: 'flex-start',
-              background: projectTab === 'templates' ? 'rgba(188, 166, 255, 0.14)' : 'transparent',
-              color: projectTab === 'templates' ? 'var(--accent-secondary)' : 'var(--text-secondary)',
-            }}
           >
-            <Bookmark size={15} /> My Templates
-            <span className="badge" style={{ marginLeft: 'auto' }}>{savedTemplateProjects.length}</span>
+            <Bookmark
+              size={15}
+              color={projectTab === 'templates' ? 'var(--accent-secondary)' : undefined}
+            />
+            <span>My Templates</span>
+            <span className="badge" style={{ marginLeft: 'auto', fontFamily: 'var(--mono)' }}>
+              {savedTemplateProjects.length}
+            </span>
+          </button>
+
+          <div className="nav-section-label" style={{ marginTop: 8 }}>
+            Library
+          </div>
+
+          <button className="nav-item" onClick={onOpenGallery}>
+            <Layers size={15} />
+            <span>Template Gallery</span>
+          </button>
+
+          <button className="nav-item" onClick={() => onOpenCreateNew('import')}>
+            <FolderOpen size={15} />
+            <span>Import Design</span>
           </button>
 
           <button
-            className="btn btn-ghost"
-            onClick={onOpenGallery}
-            style={{ justifyContent: 'flex-start' }}
-          >
-            <Layers size={15} /> Template Gallery
-          </button>
-
-          <button
-            className="btn btn-ghost"
-            onClick={() => onOpenCreateNew('import')}
-            style={{ justifyContent: 'flex-start' }}
-          >
-            <FolderOpen size={15} /> Import Design
-          </button>
-
-          <button
-            className="btn"
+            className={`nav-item${projectTab === 'trash' ? ' active-danger' : ''}`}
             onClick={() => setProjectTab('trash')}
-            style={{
-              justifyContent: 'flex-start',
-              background: projectTab === 'trash' ? 'rgba(243, 140, 140, 0.14)' : 'transparent',
-              color: projectTab === 'trash' ? 'var(--danger)' : 'var(--text-secondary)',
-            }}
           >
-            <Trash2 size={15} /> Trash
+            <Trash2 size={15} />
+            <span>Trash</span>
             {trashedProjects.length > 0 && (
-              <span className="badge" style={{ marginLeft: 'auto', color: 'var(--danger)' }}>
+              <span
+                className="badge"
+                style={{ marginLeft: 'auto', color: 'var(--danger)', fontFamily: 'var(--mono)' }}
+              >
                 {trashedProjects.length}
               </span>
             )}
           </button>
 
-          <div style={{ height: 1, background: 'var(--border)', margin: '6px 4px' }} />
+          <div className="nav-section-label" style={{ marginTop: 8 }}>
+            System
+          </div>
 
           <button
             className="btn btn-ai"
             onClick={onOpenAdmin}
-            style={{ justifyContent: 'flex-start' }}
+            style={{ justifyContent: 'flex-start', padding: '9px 11px', borderRadius: 10 }}
           >
-            <Shield size={15} color="var(--accent)" /> Admin Dashboard
-            <span className="badge" style={{ marginLeft: 'auto', color: 'var(--accent)', fontSize: 9.5 }}>
+            <Shield size={15} color="var(--accent)" />
+            <span>Admin Dashboard</span>
+            <span
+              className="badge"
+              style={{
+                marginLeft: 'auto',
+                color: 'var(--accent)',
+                fontSize: 9.5,
+                fontFamily: 'var(--mono)',
+              }}
+            >
               PG
             </span>
           </button>
         </nav>
 
+        {/* Sleek Compact Role Switcher */}
         <div
           style={{
-            marginTop: 'auto',
-            padding: 11,
-            borderRadius: 10,
-            background: 'var(--bg-surface)',
-            border: '1px solid var(--border)',
-            fontSize: 11,
-            color: 'var(--text-secondary)',
+            padding: '10px 11px',
+            borderRadius: 12,
+            background: 'linear-gradient(180deg, rgba(22, 29, 43, 0.85), rgba(14, 19, 30, 0.95))',
+            border: '1px solid var(--border-strong)',
             display: 'flex',
             flexDirection: 'column',
-            gap: 6,
+            gap: 7,
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>Workspace Role</span>
-            <span className="badge" style={{ color: rolePerms.badgeColor, fontSize: 10 }}>
+            <span
+              style={{
+                fontSize: 10.5,
+                fontWeight: 700,
+                textTransform: 'uppercase',
+                letterSpacing: '0.08em',
+                color: 'var(--text-muted)',
+              }}
+            >
+              Access Role
+            </span>
+            <span
+              className="badge"
+              style={{
+                color: rolePerms.badgeColor,
+                borderColor: `${rolePerms.badgeColor}44`,
+                fontSize: 10,
+              }}
+            >
+              <span
+                style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: '50%',
+                  background: rolePerms.badgeColor,
+                }}
+              />
               {rolePerms.label}
             </span>
           </div>
@@ -273,43 +353,41 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             aria-label="Active workspace role"
             value={userRole}
             onChange={(e) => onChangeRole(e.target.value as UserRole)}
-            style={{ padding: '4px 8px', fontSize: 11.5 }}
+            style={{ padding: '5px 9px', fontSize: 12, fontWeight: 600 }}
           >
             {(Object.keys(ROLE_MATRIX) as UserRole[]).map((r) => (
               <option key={r} value={r}>
-                {ROLE_MATRIX[r].label}
+                {ROLE_MATRIX[r].label} Mode
               </option>
             ))}
           </select>
-          <div style={{ fontSize: 10.5, color: 'var(--text-muted)', lineHeight: 1.35 }}>
-            {rolePerms.description}
-          </div>
         </div>
       </aside>
 
-      {/* Main Column */}
+      {/* Main Content Area */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-        {/* Top Bar */}
+        {/* Frosted Top Navigation */}
         <header
           style={{
-            height: 60,
+            height: 64,
             borderBottom: '1px solid var(--border)',
-            background: 'rgba(16, 20, 27, 0.85)',
-            backdropFilter: 'blur(10px)',
-            padding: '0 28px',
+            background: 'rgba(10, 13, 21, 0.78)',
+            backdropFilter: 'blur(16px)',
+            padding: '0 32px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 16,
             flexShrink: 0,
+            zIndex: 20,
           }}
         >
-          <div style={{ position: 'relative', flex: '0 1 440px', width: '100%' }}>
+          <div style={{ position: 'relative', flex: '0 1 460px', width: '100%' }}>
             <Search
               size={15}
               style={{
                 position: 'absolute',
-                left: 12,
+                left: 14,
                 top: '50%',
                 transform: 'translateY(-50%)',
                 color: 'var(--text-muted)',
@@ -319,42 +397,87 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               className="input"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search projects, formats, or templates..."
+              placeholder="Search projects, templates, or formats..."
               aria-label="Search projects"
-              style={{ paddingLeft: 36, background: 'var(--bg-surface)', borderRadius: 999 }}
+              style={{
+                paddingLeft: 38,
+                paddingRight: 54,
+                background: 'rgba(18, 24, 37, 0.85)',
+                borderRadius: 999,
+                height: 38,
+              }}
             />
+            <span
+              style={{
+                position: 'absolute',
+                right: 10,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                fontSize: 10,
+                fontFamily: 'var(--mono)',
+                color: 'var(--text-muted)',
+                padding: '2px 6px',
+                borderRadius: 6,
+                background: 'rgba(255,255,255,0.05)',
+                border: '1px solid var(--border)',
+                pointerEvents: 'none',
+              }}
+            >
+              Ctrl+K
+            </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, position: 'relative' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative' }}>
             <button
-              className="btn btn-ghost"
-              onClick={() => setShowHelp((v) => !v)}
-              title="Help & shortcuts"
+              className="icon-btn"
+              onClick={() => {
+                setShowHelp((v) => !v);
+                setShowNotifs(false);
+              }}
+              title="Help & studio shortcuts"
               aria-label="Help"
             >
               <HelpCircle size={17} />
             </button>
             <button
-              className="btn btn-ghost"
-              onClick={() => setShowNotifs((v) => !v)}
+              className="icon-btn"
+              style={{ position: 'relative' }}
+              onClick={() => {
+                setShowNotifs((v) => !v);
+                setShowHelp(false);
+              }}
               title="Notifications"
               aria-label="Notifications"
             >
               <Bell size={17} />
+              <span
+                style={{
+                  position: 'absolute',
+                  top: 7,
+                  right: 7,
+                  width: 7,
+                  height: 7,
+                  borderRadius: '50%',
+                  background: 'var(--accent)',
+                  boxShadow: '0 0 8px var(--accent)',
+                }}
+              />
             </button>
             <div
-              title="Studio Profile"
+              title={`Signed in (${rolePerms.label})`}
               style={{
-                width: 34,
-                height: 34,
+                width: 36,
+                height: 36,
                 borderRadius: '50%',
-                background: 'linear-gradient(135deg, rgba(154,242,193,0.2), rgba(188,166,255,0.2))',
-                border: '1px solid var(--border-strong)',
+                background:
+                  'linear-gradient(135deg, rgba(154,242,193,0.28), rgba(188,166,255,0.32))',
+                border: '1.5px solid rgba(154,242,193,0.45)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: 'var(--text-primary)',
-                marginLeft: 4,
+                color: '#FFFFFF',
+                marginLeft: 6,
+                boxShadow: '0 4px 14px rgba(154,242,193,0.16)',
               }}
             >
               <User size={15} />
@@ -362,212 +485,263 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
             {showNotifs && (
               <div
+                className="dropdown-menu"
                 style={{
                   position: 'absolute',
                   top: 46,
                   right: 36,
-                  width: 290,
-                  background: 'var(--bg-panel)',
-                  border: '1px solid var(--border-strong)',
-                  borderRadius: 12,
+                  width: 300,
                   padding: 14,
-                  boxShadow: '0 18px 44px rgba(0,0,0,0.55)',
-                  zIndex: 50,
                 }}
               >
-                <div style={{ fontWeight: 700, marginBottom: 8 }}>Notifications</div>
-                <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-                  • Autosave is enabled locally for all projects.<br />
-                  • Configure your Gemini API key in <code>backend/.env</code> for live AI generation.
+                <div className="display-title" style={{ fontWeight: 700, marginBottom: 8 }}>
+                  Studio Status
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+                  • PostgreSQL sync &amp; local autosave are active.<br />
+                  • AI Neural HD Cutout &amp; Draw Brush are ready in Editor.<br />
+                  • Add your Gemini key in <code>backend/.env</code> for live AI generation.
                 </div>
               </div>
             )}
 
             {showHelp && (
               <div
+                className="dropdown-menu"
                 style={{
                   position: 'absolute',
                   top: 46,
-                  right: 84,
-                  width: 310,
-                  background: 'var(--bg-panel)',
-                  border: '1px solid var(--border-strong)',
-                  borderRadius: 12,
+                  right: 80,
+                  width: 320,
                   padding: 14,
-                  boxShadow: '0 18px 44px rgba(0,0,0,0.55)',
-                  zIndex: 50,
                 }}
               >
-                <div style={{ fontWeight: 700, marginBottom: 6 }}>Quick Tips</div>
-                <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-                  • Start from a template or a blank canvas.<br />
-                  • Double-click text on the canvas to edit inline.<br />
-                  • Select any image and click <strong>Edit image</strong> for Face, Product, or Background edits.<br />
-                  • Switch between <strong>Design</strong> and <strong>Video</strong> modes anytime in the editor.
+                <div className="display-title" style={{ fontWeight: 700, marginBottom: 8 }}>
+                  Studio Pro Shortcuts
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.65 }}>
+                  • <strong>Ctrl + Scroll</strong> to zoom 10%–500%, <strong>Shift + 2</strong> to focus selection.<br />
+                  • Click <strong>Draw Cutout</strong> on any image to erase/keep with brush or lasso.<br />
+                  • Use <strong>Layout</strong> in the editor to swap, resize, or float panels.<br />
+                  • Press <strong>?</strong> inside the editor for the complete shortcut map.
                 </div>
               </div>
             )}
           </div>
         </header>
 
-        {/* Main Scroll Area */}
-        <main style={{ flex: 1, overflowY: 'auto', padding: '26px 32px 52px' }}>
-          <div style={{ maxWidth: 1220, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 30 }}>
-            {/* Studio Hero Banner */}
-            <section
-              style={{
-                borderRadius: 16,
-                padding: '22px 24px',
-                border: '1px solid var(--border)',
-                background:
-                  'radial-gradient(circle at 0% 0%, rgba(154, 242, 193, 0.12), transparent 45%), radial-gradient(circle at 100% 100%, rgba(188, 166, 255, 0.12), transparent 45%), var(--bg-panel)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 18,
-              }}
-            >
+        {/* Main Scroll Workspace */}
+        <main style={{ flex: 1, overflowY: 'auto', padding: '28px 34px 56px' }}>
+          <div style={{ maxWidth: 1240, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 34 }}>
+            {/* Flagship Aurora Hero */}
+            <section className="hero-aurora">
               <div
                 style={{
                   display: 'flex',
-                  alignItems: 'center',
+                  alignItems: 'flex-end',
                   justifyContent: 'space-between',
                   flexWrap: 'wrap',
-                  gap: 12,
+                  gap: 18,
+                  marginBottom: 22,
                 }}
               >
-                <div>
-                  <h1 style={{ margin: 0, fontSize: 24, fontWeight: 800, letterSpacing: '-0.025em' }}>
-                    Create designs your way.
+                <div style={{ maxWidth: 640 }}>
+                  <div
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 7,
+                      padding: '4px 11px',
+                      borderRadius: 999,
+                      background: 'rgba(154, 242, 193, 0.1)',
+                      border: '1px solid rgba(154, 242, 193, 0.28)',
+                      color: 'var(--accent)',
+                      fontSize: 11,
+                      fontWeight: 700,
+                      letterSpacing: '0.03em',
+                      marginBottom: 12,
+                    }}
+                  >
+                    <Sparkles size={12} />
+                    ALL-IN-ONE CREATIVE SUITE
+                  </div>
+                  <h1
+                    style={{
+                      margin: 0,
+                      fontSize: 34,
+                      fontWeight: 800,
+                      lineHeight: 1.12,
+                      letterSpacing: '-0.035em',
+                    }}
+                  >
+                    Create anything.{' '}
+                    <span className="gradient-text">Edit everything.</span>
                   </h1>
-                  <p style={{ margin: '4px 0 0', color: 'var(--text-secondary)', fontSize: 13 }}>
-                    Start with a template or a blank canvas. Edit layers, audio, and captions in one studio.
+                  <p
+                    style={{
+                      margin: '9px 0 0',
+                      color: 'var(--text-secondary)',
+                      fontSize: 14,
+                      lineHeight: 1.55,
+                    }}
+                  >
+                    Craft product cards, AI background cutouts, short videos, audio mixes, and reusable templates in one sleek workspace.
                   </p>
                 </div>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button className="btn btn-secondary" onClick={onOpenGallery}>
+
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  <button
+                    className="btn btn-secondary"
+                    style={{ padding: '10px 16px', borderRadius: 11 }}
+                    onClick={onOpenGallery}
+                  >
                     <Layers size={15} />
-                    Browse templates
+                    Browse Templates
                   </button>
-                  <button className="btn btn-primary" onClick={() => onOpenCreateNew('blank')}>
+                  <button
+                    className="btn btn-primary"
+                    style={{ padding: '10px 18px', borderRadius: 11 }}
+                    onClick={() => onOpenCreateNew('blank')}
+                  >
                     <FilePlus2 size={15} />
-                    Create blank design
+                    Start Blank Canvas
                   </button>
                 </div>
               </div>
 
+              {/* Bento Quick-Launch Cards */}
               <div
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
-                  gap: 10,
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
+                  gap: 12,
                 }}
               >
                 {[
                   {
                     id: 'design' as const,
-                    title: 'Create a design',
+                    title: 'Graphic Design',
                     desc: 'Product cards, flyers & ads',
-                    icon: <Layers size={17} color="#9AF2C1" />,
-                    tint: 'rgba(154, 242, 193, 0.13)',
+                    icon: <Layers size={18} color="#9AF2C1" />,
+                    glow: 'rgba(154, 242, 193, 0.16)',
+                    ring: 'rgba(154, 242, 193, 0.3)',
                   },
                   {
                     id: 'product' as const,
-                    title: 'Edit a product image',
-                    desc: 'Isolate & clean up shots',
-                    icon: <ImageIcon size={17} color="#8DE9B8" />,
-                    tint: 'rgba(141, 233, 184, 0.13)',
+                    title: 'Product Shot',
+                    desc: 'Isolate & polish catalog items',
+                    icon: <ImageIcon size={18} color="#5EEAD4" />,
+                    glow: 'rgba(94, 234, 212, 0.16)',
+                    ring: 'rgba(94, 234, 212, 0.3)',
                   },
                   {
                     id: 'face' as const,
-                    title: 'Retouch a face',
-                    desc: 'Guided portrait & masks',
-                    icon: <Wand2 size={17} color="#BCA6FF" />,
-                    tint: 'rgba(188, 166, 255, 0.14)',
+                    title: 'Portrait & Retouch',
+                    desc: 'Guided masks & lighting',
+                    icon: <Wand2 size={18} color="#BCA6FF" />,
+                    glow: 'rgba(188, 166, 255, 0.18)',
+                    ring: 'rgba(188, 166, 255, 0.32)',
                   },
                   {
                     id: 'background' as const,
-                    title: 'Change a background',
-                    desc: 'Replace studio scenes',
-                    icon: <Sparkles size={17} color="#F4C56B" />,
-                    tint: 'rgba(244, 197, 107, 0.14)',
+                    title: 'AI Remove BG',
+                    desc: 'Neural HD & draw-to-erase',
+                    icon: <Sparkles size={18} color="#F4C56B" />,
+                    glow: 'rgba(244, 197, 107, 0.16)',
+                    ring: 'rgba(244, 197, 107, 0.3)',
                   },
                   {
                     id: 'video' as const,
-                    title: 'Edit a video',
-                    desc: 'Timeline, audio & captions',
-                    icon: <Film size={17} color="#60A5FA" />,
-                    tint: 'rgba(96, 165, 250, 0.14)',
+                    title: 'Video & Audio',
+                    desc: 'Multi-track timeline & captions',
+                    icon: <Film size={18} color="#60A5FA" />,
+                    glow: 'rgba(96, 165, 250, 0.16)',
+                    ring: 'rgba(96, 165, 250, 0.3)',
                   },
                 ].map((task) => (
                   <button
                     key={task.id}
-                    className="studio-card"
+                    className="quick-tile"
                     onClick={() => onQuickTask(task.id)}
-                    style={{
-                      textAlign: 'left',
-                      padding: '13px 14px',
-                      background: 'rgba(22, 28, 36, 0.82)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 8,
-                    }}
                   >
-                    <div
-                      style={{
-                        width: 34,
-                        height: 34,
-                        borderRadius: 9,
-                        background: task.tint,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      {task.icon}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                      <div
+                        style={{
+                          width: 38,
+                          height: 38,
+                          borderRadius: 10,
+                          background: task.glow,
+                          border: `1px solid ${task.ring}`,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        {task.icon}
+                      </div>
+                      <ArrowRight size={15} className="quick-arrow" />
                     </div>
-                    <div style={{ fontWeight: 600, fontSize: 13 }}>{task.title}</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>{task.desc}</div>
+                    <div>
+                      <div
+                        className="display-title"
+                        style={{ fontWeight: 700, fontSize: 14, color: '#F8FAFC' }}
+                      >
+                        {task.title}
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+                        {task.desc}
+                      </div>
+                    </div>
                   </button>
                 ))}
               </div>
             </section>
 
-            {/* Recent Projects / Trash */}
+            {/* Recent Projects / Favorites / Saved Templates / Trash */}
             <section>
               <div
                 style={{
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  marginBottom: 14,
-                  gap: 10,
+                  marginBottom: 16,
+                  gap: 12,
+                  flexWrap: 'wrap',
                 }}
               >
-                <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>
-                  {projectTab === 'trash'
-                    ? `Trash (${trashedProjects.length})`
-                    : projectTab === 'favorites'
-                      ? `Favorite projects (${filteredProjects.length})`
-                      : projectTab === 'templates'
-                        ? `My saved templates (${filteredProjects.length})`
-                        : `Recent projects (${filteredProjects.length})`}
-                </h2>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>
+                    {projectTab === 'trash'
+                      ? 'Trash'
+                      : projectTab === 'favorites'
+                        ? 'Favorite Projects'
+                        : projectTab === 'templates'
+                          ? 'My Saved Templates'
+                          : 'Recent Projects'}
+                  </h2>
+                  <span
+                    className="badge"
+                    style={{ fontFamily: 'var(--mono)', color: 'var(--accent)' }}
+                  >
+                    {filteredProjects.length}
+                  </span>
+                </div>
 
                 {projectTab === 'active' && (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     {['All', ...folders].map((f) => (
                       <button
                         key={f}
-                        className={selectedFolder === f ? 'btn btn-primary' : 'btn btn-secondary'}
-                        style={{ padding: '4px 10px', fontSize: 11.5 }}
+                        className={selectedFolder === f ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                        style={{ borderRadius: 999, padding: '5px 12px' }}
                         onClick={() => setSelectedFolder(f)}
                       >
                         {f}
                       </button>
                     ))}
                     <button
-                      className="btn btn-ghost"
-                      style={{ padding: '4px 8px', fontSize: 11.5 }}
+                      className="btn btn-ghost btn-sm"
+                      style={{ borderRadius: 999 }}
                       onClick={() => {
                         const name = window.prompt('New folder name:');
                         if (name && name.trim() && !folders.includes(name.trim())) {
@@ -582,7 +756,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                       aria-label="Sort projects"
                       value={sortBy}
                       onChange={(e) => setSortBy(e.target.value as 'updated' | 'name' | 'status')}
-                      style={{ width: 136, padding: '4px 8px', fontSize: 11.5 }}
+                      style={{ width: 152, padding: '5px 10px', fontSize: 12, borderRadius: 999 }}
                     >
                       <option value="updated">Sort: Last edited</option>
                       <option value="name">Sort: Name (A–Z)</option>
@@ -595,32 +769,38 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               {filteredProjects.length === 0 ? (
                 <div
                   style={{
-                    border: '1px dashed var(--border-strong)',
-                    borderRadius: 'var(--radius-lg)',
-                    padding: '44px 24px',
+                    border: '1px dashed rgba(154, 242, 193, 0.22)',
+                    borderRadius: 18,
+                    padding: '48px 24px',
                     textAlign: 'center',
-                    background: 'var(--bg-panel)',
+                    background: 'rgba(15, 20, 31, 0.65)',
                   }}
                 >
-                  <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 6 }}>
+                  <div className="display-title" style={{ fontSize: 18, fontWeight: 700, marginBottom: 6 }}>
                     {projectTab === 'trash'
                       ? 'Trash is empty'
-                      : projects.length === 0
-                        ? 'Create designs your way.'
-                        : 'No matching projects'}
+                      : projectTab === 'favorites'
+                        ? 'No favorite projects yet'
+                        : projectTab === 'templates'
+                          ? 'No saved templates yet'
+                          : projects.length === 0
+                            ? 'Create designs your way.'
+                            : 'No matching projects'}
                   </div>
                   <p style={{ color: 'var(--text-secondary)', maxWidth: 440, margin: '0 auto 18px' }}>
                     {projectTab === 'trash'
                       ? 'Deleted projects appear here so you can restore them anytime.'
-                      : 'Start with a template or a blank canvas. Customize every detail and save your work for next time.'}
+                      : projectTab === 'favorites'
+                        ? 'Click the star icon on any project card to pin it here.'
+                        : 'Start with a studio template or a blank canvas and customize every pixel.'}
                   </p>
                   {projectTab === 'active' && (
                     <div style={{ display: 'flex', justifyContent: 'center', gap: 10 }}>
                       <button className="btn btn-secondary" onClick={onOpenGallery}>
-                        Browse templates
+                        Browse Templates
                       </button>
                       <button className="btn btn-primary" onClick={() => onOpenCreateNew('blank')}>
-                        Create blank design
+                        Create Blank Design
                       </button>
                     </div>
                   )}
@@ -629,13 +809,14 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 <div
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
-                    gap: 16,
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(264px, 1fr))',
+                    gap: 18,
                   }}
                 >
                   {filteredProjects.map((project) => {
                     const firstPage = project.pages[0];
                     const firstImg = firstPage?.layers.find((l) => l.type === 'image' && l.src);
+                    const statusColor = STATUS_META[project.status || 'draft'].color;
                     return (
                       <div
                         key={project.id}
@@ -647,42 +828,81 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                           flexDirection: 'column',
                         }}
                       >
+                        {/* Gallery-Framed Thumbnail Stage */}
                         <button
                           onClick={() => onOpenProject(project.id)}
+                          className="project-thumb-wrap"
                           style={{
-                            height: 152,
+                            height: 168,
                             width: '100%',
-                            background: firstPage?.background || '#1E2530',
-                            borderTopLeftRadius: 'var(--radius-md)',
-                            borderTopRightRadius: 'var(--radius-md)',
+                            background:
+                              'radial-gradient(circle at 50% 0%, rgba(255,255,255,0.06), transparent 70%), #0A0E16',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            overflow: 'hidden',
-                            position: 'relative',
                             padding: 14,
                           }}
                         >
-                          {firstImg?.src ? (
-                            <img
-                              src={firstImg.src}
-                              alt={project.name}
-                              style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', borderRadius: 6 }}
-                            />
-                          ) : (
-                            <div style={{ color: '#64748b', fontSize: 12 }}>
-                              {project.pages[0]?.layers.length || 0} layers • {project.formatLabel}
-                            </div>
-                          )}
-                          <span
-                            className="badge"
+                          {/* Floating Mini Artboard inside Dark Mat */}
+                          <div
                             style={{
-                              position: 'absolute',
-                              top: 8,
-                              left: 8,
-                              background: 'rgba(9, 11, 15, 0.8)',
-                              color: '#F4F6F8',
+                              width: '100%',
+                              height: '100%',
+                              borderRadius: 10,
+                              background:
+                                firstPage?.background === 'transparent'
+                                  ? 'repeating-conic-gradient(#1f2735 0% 25%, #131924 0% 50%) 50% / 14px 14px'
+                                  : firstPage?.background || '#1E2530',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              overflow: 'hidden',
+                              padding: 10,
+                              boxShadow:
+                                '0 10px 26px rgba(0,0,0,0.45), 0 0 0 1px rgba(255,255,255,0.08)',
                             }}
+                          >
+                            {firstImg?.src ? (
+                              <img
+                                src={firstImg.src}
+                                alt={project.name}
+                                style={{
+                                  maxWidth: '100%',
+                                  maxHeight: '100%',
+                                  objectFit: 'contain',
+                                  borderRadius: 6,
+                                }}
+                              />
+                            ) : (
+                              <div
+                                style={{
+                                  color: '#64748b',
+                                  fontSize: 12,
+                                  fontFamily: 'var(--mono)',
+                                }}
+                              >
+                                {project.pages[0]?.layers.length || 0} layers
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Frosted Hover Overlay */}
+                          <div className="project-open-overlay">
+                            <span
+                              className="glass-pill"
+                              style={{
+                                borderColor: 'rgba(154, 242, 193, 0.48)',
+                                color: 'var(--accent)',
+                                padding: '5px 12px',
+                              }}
+                            >
+                              Open in Studio <ArrowRight size={12} />
+                            </span>
+                          </div>
+
+                          <span
+                            className="glass-pill"
+                            style={{ position: 'absolute', top: 10, left: 10 }}
                           >
                             {project.mode === 'video'
                               ? 'Video'
@@ -691,15 +911,17 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                                 : 'Design'}
                           </span>
                           <span
-                            className="badge"
-                            style={{
-                              position: 'absolute',
-                              top: 8,
-                              right: 8,
-                              background: 'rgba(9, 11, 15, 0.85)',
-                              color: STATUS_META[project.status || 'draft'].color,
-                            }}
+                            className="glass-pill"
+                            style={{ position: 'absolute', top: 10, right: 10, color: statusColor }}
                           >
+                            <span
+                              style={{
+                                width: 6,
+                                height: 6,
+                                borderRadius: '50%',
+                                background: statusColor,
+                              }}
+                            />
                             {STATUS_META[project.status || 'draft'].label}
                           </span>
                         </button>
@@ -710,20 +932,23 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                               e.stopPropagation();
                               onToggleFavoriteProject(project.id);
                             }}
-                            title={project.isFavorite ? 'Remove favorite' : 'Add to favorites'}
+                            title={project.isFavorite ? 'Remove favorite' : 'Pin to favorites'}
                             aria-label={`Favorite ${project.name}`}
                             style={{
                               position: 'absolute',
-                              top: 118,
-                              right: 8,
-                              width: 26,
-                              height: 26,
+                              top: 132,
+                              right: 12,
+                              width: 28,
+                              height: 28,
                               borderRadius: '50%',
-                              background: 'rgba(9, 11, 15, 0.78)',
+                              background: 'rgba(7, 10, 16, 0.78)',
+                              backdropFilter: 'blur(8px)',
+                              border: '1px solid rgba(255,255,255,0.14)',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'center',
                               color: project.isFavorite ? '#F4C56B' : '#CBD5E1',
+                              zIndex: 5,
                             }}
                           >
                             <Star size={13} fill={project.isFavorite ? '#F4C56B' : 'none'} />
@@ -731,17 +956,17 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                         )}
 
                         {projectTab === 'trash' && (
-                          <div style={{ display: 'flex', gap: 6, padding: '8px 12px 0' }}>
+                          <div style={{ display: 'flex', gap: 6, padding: '10px 14px 0' }}>
                             <button
-                              className="btn btn-primary"
-                              style={{ flex: 1, fontSize: 11, padding: '5px 8px' }}
+                              className="btn btn-primary btn-sm"
+                              style={{ flex: 1 }}
                               onClick={() => onRestoreProject(project.id)}
                             >
                               Restore
                             </button>
                             <button
-                              className="btn btn-danger"
-                              style={{ flex: 1, fontSize: 11, padding: '5px 8px' }}
+                              className="btn btn-danger btn-sm"
+                              style={{ flex: 1 }}
                               onClick={() => onPermanentDeleteProject(project.id)}
                             >
                               Delete forever
@@ -751,17 +976,23 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
                         <div
                           style={{
-                            padding: '11px 12px',
+                            padding: '13px 14px 14px',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'space-between',
                             gap: 8,
                           }}
                         >
-                          <div style={{ minWidth: 0, cursor: 'pointer' }} onClick={() => onOpenProject(project.id)}>
+                          <div
+                            style={{ minWidth: 0, cursor: 'pointer' }}
+                            onClick={() => onOpenProject(project.id)}
+                          >
                             <div
+                              className="display-title"
                               style={{
-                                fontWeight: 600,
+                                fontWeight: 700,
+                                fontSize: 14.5,
+                                color: '#F8FAFC',
                                 whiteSpace: 'nowrap',
                                 overflow: 'hidden',
                                 textOverflow: 'ellipsis',
@@ -769,16 +1000,33 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                             >
                               {project.name}
                             </div>
-                            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 1 }}>
-                              Edited {formatRelativeTime(project.updatedAt)} • {project.pages.length}p •{' '}
-                              {project.exportHistory?.length || 0} exp
+                            <div
+                              style={{
+                                fontSize: 11.5,
+                                color: 'var(--text-muted)',
+                                marginTop: 4,
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 6,
+                              }}
+                            >
+                              <span>{formatRelativeTime(project.updatedAt)}</span>
+                              <span>•</span>
+                              <span style={{ fontFamily: 'var(--mono)', fontSize: 10.5 }}>
+                                {project.width}×{project.height}
+                              </span>
+                              <span>•</span>
+                              <span>
+                                {project.pages.length}{' '}
+                                {project.pages.length === 1 ? 'page' : 'pages'}
+                              </span>
                             </div>
                           </div>
 
                           <div style={{ position: 'relative' }}>
                             <button
-                              className="btn btn-ghost"
-                              style={{ padding: 5 }}
+                              className="icon-btn"
+                              style={{ width: 30, height: 30 }}
                               aria-label={`Actions for ${project.name}`}
                               onClick={() =>
                                 setMenuOpenId((prev) => (prev === project.id ? null : project.id))
@@ -789,31 +1037,29 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
                             {menuOpenId === project.id && (
                               <div
+                                className="dropdown-menu"
                                 style={{
                                   position: 'absolute',
                                   right: 0,
-                                  bottom: 34,
-                                  width: 168,
-                                  background: 'var(--bg-elevated)',
-                                  border: '1px solid var(--border-strong)',
-                                  borderRadius: 10,
-                                  padding: 4,
-                                  zIndex: 40,
-                                  boxShadow: '0 14px 32px rgba(0,0,0,0.55)',
+                                  bottom: 36,
+                                  width: 184,
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: 2,
                                 }}
                               >
                                 <button
-                                  className="btn btn-ghost"
+                                  className="btn btn-ghost btn-sm"
                                   style={{ width: '100%', justifyContent: 'flex-start' }}
                                   onClick={() => {
                                     setMenuOpenId(null);
                                     onOpenProject(project.id);
                                   }}
                                 >
-                                  <Download size={14} /> Open in editor
+                                  <Download size={14} /> Open in Studio
                                 </button>
                                 <button
-                                  className="btn btn-ghost"
+                                  className="btn btn-ghost btn-sm"
                                   style={{ width: '100%', justifyContent: 'flex-start' }}
                                   onClick={() => {
                                     setMenuOpenId(null);
@@ -824,7 +1070,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                                   <FilePlus2 size={14} /> Rename
                                 </button>
                                 <button
-                                  className="btn btn-ghost"
+                                  className="btn btn-ghost btn-sm"
                                   style={{ width: '100%', justifyContent: 'flex-start' }}
                                   onClick={() => {
                                     setMenuOpenId(null);
@@ -834,7 +1080,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                                   <Copy size={14} /> Duplicate
                                 </button>
                                 <button
-                                  className="btn btn-ghost"
+                                  className="btn btn-ghost btn-sm"
                                   style={{ width: '100%', justifyContent: 'flex-start' }}
                                   onClick={() => {
                                     setMenuOpenId(null);
@@ -851,20 +1097,21 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                                     }
                                   }}
                                 >
-                                  <FolderOpen size={14} /> Move to folder
+                                  <FolderOpen size={14} /> Move to Folder
                                 </button>
                                 <button
-                                  className="btn btn-ghost"
+                                  className="btn btn-ghost btn-sm"
                                   style={{ width: '100%', justifyContent: 'flex-start' }}
                                   onClick={() => {
                                     setMenuOpenId(null);
                                     onSaveAsTemplate(project.id);
                                   }}
                                 >
-                                  <Bookmark size={14} /> Save as template
+                                  <Bookmark size={14} /> Save as Template
                                 </button>
+                                <div style={{ height: 1, background: 'var(--border)', margin: '2px 4px' }} />
                                 <button
-                                  className="btn btn-ghost"
+                                  className="btn btn-ghost btn-sm"
                                   disabled={!rolePerms.canDeleteProject}
                                   style={{
                                     width: '100%',
@@ -897,20 +1144,25 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  marginBottom: 14,
+                  marginBottom: 16,
                 }}
               >
-                <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Featured templates</h2>
-                <button className="btn btn-ghost" onClick={onOpenGallery}>
-                  View full template gallery →
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>Featured Templates</h2>
+                  <span className="badge" style={{ color: 'var(--accent-secondary)' }}>
+                    Ready to customize
+                  </span>
+                </div>
+                <button className="btn btn-ghost btn-sm" onClick={onOpenGallery}>
+                  View full gallery <ArrowRight size={14} />
                 </button>
               </div>
 
               <div
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(245px, 1fr))',
-                  gap: 16,
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(264px, 1fr))',
+                  gap: 18,
                 }}
               >
                 {featuredTemplates.map((tpl) => {
@@ -927,34 +1179,51 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                       }}
                     >
                       <div
+                        className="project-thumb-wrap"
                         style={{
-                          height: 152,
-                          background: tpl.pages[0]?.background || '#f8fafc',
+                          height: 164,
+                          background:
+                            'radial-gradient(circle at 50% 0%, rgba(255,255,255,0.06), transparent 70%), #0A0E16',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          position: 'relative',
                           padding: 14,
                         }}
                       >
-                        {firstImg?.src && (
-                          <img
-                            src={firstImg.src}
-                            alt={tpl.name}
-                            style={{ maxHeight: '100%', maxWidth: '100%', objectFit: 'contain' }}
-                          />
-                        )}
+                        <div
+                          style={{
+                            width: '100%',
+                            height: '100%',
+                            borderRadius: 10,
+                            background: tpl.pages[0]?.background || '#f8fafc',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            padding: 10,
+                            boxShadow: '0 10px 26px rgba(0,0,0,0.42)',
+                          }}
+                        >
+                          {firstImg?.src && (
+                            <img
+                              src={firstImg.src}
+                              alt={tpl.name}
+                              style={{ maxHeight: '100%', maxWidth: '100%', objectFit: 'contain' }}
+                            />
+                          )}
+                        </div>
                         <button
                           onClick={() => onToggleFavoriteTemplate(tpl.id)}
                           title={isFav ? 'Remove from favorites' : 'Save template'}
                           style={{
                             position: 'absolute',
-                            top: 8,
-                            right: 8,
-                            width: 28,
-                            height: 28,
+                            top: 10,
+                            right: 10,
+                            width: 30,
+                            height: 30,
                             borderRadius: '50%',
-                            background: 'rgba(9, 11, 15, 0.78)',
+                            background: 'rgba(7, 10, 16, 0.78)',
+                            backdropFilter: 'blur(8px)',
+                            border: '1px solid rgba(255,255,255,0.14)',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
@@ -964,22 +1233,60 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                           <Star size={14} fill={isFav ? '#F4C56B' : 'none'} />
                         </button>
                       </div>
-                      <div style={{ padding: 13, display: 'flex', flexDirection: 'column', gap: 8, flex: 1 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                          <div style={{ fontWeight: 600 }}>{tpl.name}</div>
+                      <div
+                        style={{
+                          padding: '14px 15px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 8,
+                          flex: 1,
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: 8,
+                          }}
+                        >
+                          <div className="display-title" style={{ fontWeight: 700, fontSize: 14.5 }}>
+                            {tpl.name}
+                          </div>
                           <span className="badge">{tpl.category}</span>
                         </div>
-                        <div style={{ fontSize: 12, color: 'var(--text-secondary)', flex: 1 }}>
+                        <div
+                          style={{
+                            fontSize: 12,
+                            color: 'var(--text-secondary)',
+                            lineHeight: 1.5,
+                            flex: 1,
+                          }}
+                        >
                           {tpl.description}
                         </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
-                          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{tpl.formatLabel}</span>
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            marginTop: 6,
+                          }}
+                        >
+                          <span
+                            style={{
+                              fontSize: 11,
+                              color: 'var(--text-muted)',
+                              fontFamily: 'var(--mono)',
+                            }}
+                          >
+                            {tpl.formatLabel}
+                          </span>
                           <button
-                            className="btn btn-primary"
-                            style={{ padding: '5px 11px', fontSize: 12 }}
+                            className="btn btn-primary btn-sm"
                             onClick={() => onUseTemplate(tpl)}
                           >
-                            Use template
+                            Use Template
                           </button>
                         </div>
                       </div>

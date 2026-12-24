@@ -45,32 +45,45 @@ export const TemplateGallery: React.FC<TemplateGalleryProps> = ({
   }, [category, style, sortBy, query, favoriteTemplateIds]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        height: '100%',
+        background:
+          'radial-gradient(800px circle at 90% 0%, rgba(188,166,255,0.07), transparent 50%), var(--bg-app)',
+      }}
+    >
       <header
         style={{
-          height: 58,
+          height: 64,
           borderBottom: '1px solid var(--border)',
-          background: 'var(--bg-panel)',
-          padding: '0 24px',
+          background: 'rgba(10, 13, 21, 0.82)',
+          backdropFilter: 'blur(16px)',
+          padding: '0 28px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 16,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <button className="btn btn-ghost" onClick={onBack}>
-            <ArrowLeft size={16} /> Back to projects
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <button className="btn btn-secondary btn-sm" onClick={onBack}>
+            <ArrowLeft size={15} /> Dashboard
           </button>
-          <div style={{ fontWeight: 700, fontSize: 15 }}>Template Gallery</div>
+          <div>
+            <div className="display-title" style={{ fontWeight: 800, fontSize: 17 }}>
+              Template <span className="gradient-text">Gallery</span>
+            </div>
+          </div>
         </div>
 
-        <div style={{ position: 'relative', width: 320 }}>
+        <div style={{ position: 'relative', width: 340 }}>
           <Search
             size={15}
             style={{
               position: 'absolute',
-              left: 10,
+              left: 13,
               top: '50%',
               transform: 'translateY(-50%)',
               color: 'var(--text-muted)',
@@ -80,8 +93,8 @@ export const TemplateGallery: React.FC<TemplateGalleryProps> = ({
             className="input"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search templates..."
-            style={{ paddingLeft: 32, background: 'var(--bg-surface)' }}
+            placeholder="Search studio templates..."
+            style={{ paddingLeft: 36, borderRadius: 999, background: 'rgba(18, 24, 37, 0.88)' }}
           />
         </div>
       </header>
@@ -162,40 +175,58 @@ export const TemplateGallery: React.FC<TemplateGalleryProps> = ({
                 }}
               >
                 <div
+                  className="project-thumb-wrap"
                   style={{
-                    height: 170,
-                    background: tpl.pages[0]?.background || '#f8fafc',
+                    height: 176,
+                    background:
+                      'radial-gradient(circle at 50% 0%, rgba(255,255,255,0.06), transparent 70%), #0A0E16',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     position: 'relative',
-                    padding: 16,
+                    padding: 14,
                   }}
                 >
-                  {firstImg?.src && (
-                    <img
-                      src={firstImg.src}
-                      alt={tpl.name}
-                      style={{ maxHeight: '100%', maxWidth: '100%', objectFit: 'contain' }}
-                    />
-                  )}
+                  <div
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      borderRadius: 10,
+                      background: tpl.pages[0]?.background || '#f8fafc',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      padding: 12,
+                      boxShadow: '0 10px 24px rgba(0,0,0,0.42)',
+                    }}
+                  >
+                    {firstImg?.src && (
+                      <img
+                        src={firstImg.src}
+                        alt={tpl.name}
+                        style={{ maxHeight: '100%', maxWidth: '100%', objectFit: 'contain' }}
+                      />
+                    )}
+                  </div>
                   <button
                     onClick={() => onToggleFavorite(tpl.id)}
                     style={{
                       position: 'absolute',
-                      top: 8,
-                      right: 8,
-                      width: 28,
-                      height: 28,
+                      top: 10,
+                      right: 10,
+                      width: 30,
+                      height: 30,
                       borderRadius: '50%',
-                      background: 'rgba(17, 19, 24, 0.72)',
+                      background: 'rgba(7, 10, 16, 0.78)',
+                      backdropFilter: 'blur(8px)',
+                      border: '1px solid rgba(255,255,255,0.14)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      color: isFav ? '#fbbf24' : '#e5e7eb',
+                      color: isFav ? '#F4C56B' : '#e5e7eb',
                     }}
                   >
-                    <Star size={14} fill={isFav ? '#fbbf24' : 'none'} />
+                    <Star size={14} fill={isFav ? '#F4C56B' : 'none'} />
                   </button>
                 </div>
 
