@@ -52,6 +52,7 @@ import { formatRelativeTime } from '../../utils/canvasHelpers';
 import { getRolePermissions, ROLE_MATRIX } from '../../services/roleService';
 import {
   apiPost,
+  persistMediaFile,
   searchStudioAssets,
   searchStudioSongs,
   type StudioLibraryAsset,
@@ -327,30 +328,31 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
     if (file.type.startsWith('video/') || file.type.startsWith('audio/')) {
       const isAudio = file.type.startsWith('audio/');
-      const mediaUrl = URL.createObjectURL(file);
-      const base = createBlankProject({
-        name: file.name.replace(/\.[^.]+$/, ''),
-        width: 1280,
-        height: 720,
-        unit: 'px',
-        mode: isAudio ? 'audio' : 'video',
-        formatLabel: isAudio ? 'Audio Studio' : '1280 × 720 px · Video',
+      void persistMediaFile(file).then((persisted) => {
+        const base = createBlankProject({
+          name: file.name.replace(/\.[^.]+$/, ''),
+          width: 1280,
+          height: 720,
+          unit: 'px',
+          mode: isAudio ? 'audio' : 'video',
+          formatLabel: isAudio ? 'Audio Studio' : '1280 × 720 px · Video',
+        });
+        base.videoClips = [
+          {
+            id: `clip-upload-${Date.now()}`,
+            name: file.name,
+            track: isAudio ? 'audio' : 'video',
+            startSec: 0,
+            durationSec: 8,
+            color: isAudio ? '#10b981' : '#6366f1',
+            label: file.name.replace(/\.[^.]+$/, ''),
+            mediaUrl: persisted.persistentUrl,
+            speed: 1,
+            volume: 100,
+          },
+        ];
+        onCreateProject(base);
       });
-      base.videoClips = [
-        {
-          id: `clip-upload-${Date.now()}`,
-          name: file.name,
-          track: isAudio ? 'audio' : 'video',
-          startSec: 0,
-          durationSec: 8,
-          color: isAudio ? '#10b981' : '#6366f1',
-          label: file.name.replace(/\.[^.]+$/, ''),
-          mediaUrl,
-          speed: 1,
-          volume: 100,
-        },
-      ];
-      onCreateProject(base);
       return;
     }
 

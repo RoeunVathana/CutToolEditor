@@ -6,6 +6,7 @@ import projectRoutes from './routes/projectRoutes';
 import adminRoutes from './routes/adminRoutes';
 import assetRoutes from './routes/assetRoutes';
 import songRoutes from './routes/songRoutes';
+import mediaRoutes, { getMediaUploadDir } from './routes/mediaRoutes';
 import { getAudioUploadDir } from './data/starterSongs';
 import { isGeminiConfigured } from './services/geminiService';
 import { getDbStatus, initDatabase } from './db/postgres';
@@ -19,11 +20,21 @@ const FRONTEND_ORIGIN =
 app.use(
   cors({
     origin: FRONTEND_ORIGIN,
-    methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'X-File-Name'],
   })
 );
 app.use(express.json({ limit: '32mb' }));
 app.use('/uploads/audio', express.static(getAudioUploadDir()));
+app.use(
+  '/uploads/media',
+  express.static(getMediaUploadDir(), {
+    setHeaders: (res) => {
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    },
+  })
+);
 
 app.get('/api/health', (_req, res) => {
   res.json({
@@ -39,6 +50,7 @@ app.use('/api/projects', projectRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/assets', assetRoutes);
 app.use('/api/songs', songRoutes);
+app.use('/api/media', mediaRoutes);
 app.use(errorHandler);
 
 void initDatabase().finally(() => {

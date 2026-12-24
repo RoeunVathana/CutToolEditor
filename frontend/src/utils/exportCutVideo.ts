@@ -8,6 +8,16 @@ import {
 } from './videoCutEngine';
 import { computeKenBurnsTransform } from './designerToolkit';
 import { buildClipColorAdjustCss, combineCssFilters } from './studioProTools';
+import { resolveStudioMediaUrl } from '../services/apiClient';
+import { extractVaultKey, isVaultMediaUrl, loadBlobFromMediaVault } from './localMediaVault';
+
+async function resolveExportMediaUrl(rawUrl: string): Promise<string> {
+  if (isVaultMediaUrl(rawUrl)) {
+    const blob = await loadBlobFromMediaVault(extractVaultKey(rawUrl));
+    return blob ? URL.createObjectURL(blob) : '';
+  }
+  return resolveStudioMediaUrl(rawUrl);
+}
 
 export interface ExportCutVideoOptions {
   clips: VideoClip[];
@@ -119,11 +129,13 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
 
   for (const c of videoTrackClips) {
     if (c.mediaUrl && !videoMap.has(c.mediaUrl)) {
-      const vid = await loadVideo(c.mediaUrl);
+      const resolved = await resolveExportMediaUrl(c.mediaUrl);
+      const vid = resolved ? await loadVideo(resolved) : null;
       if (vid) videoMap.set(c.mediaUrl, vid);
     }
     if (c.thumbnailSrc && !imageMap.has(c.thumbnailSrc)) {
-      const img = await loadImage(c.thumbnailSrc);
+      const resolvedImg = await resolveExportMediaUrl(c.thumbnailSrc);
+      const img = resolvedImg ? await loadImage(resolvedImg) : null;
       if (img) imageMap.set(c.thumbnailSrc, img);
     }
   }

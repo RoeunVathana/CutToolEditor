@@ -96,7 +96,7 @@ import {
   type ReusableComponentItem,
 } from '../../utils/processHelpers';
 import { isTextInputTarget } from '../../utils/keyboardHelpers';
-import { syncProjectToDb } from '../../services/apiClient';
+import { persistMediaFile, syncProjectToDb } from '../../services/apiClient';
 import { STATUS_META, validateStatusTransition } from '../../services/lifecycleService';
 import { getRolePermissions } from '../../services/roleService';
 import { createImmutableExportSnapshot } from '../../services/exportService';
@@ -1472,14 +1472,9 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
     if (mediaFiles.length > 0) {
       const probed = await Promise.all(
         mediaFiles.map(async ({ file, kind }, idx) => {
-          let mediaUrl = '';
-          if (kind === 'audio' && file.size <= 4 * 1024 * 1024) {
-            mediaUrl = (await readFileAsDataUrlSafe(file)) || URL.createObjectURL(file);
-          } else {
-            mediaUrl = URL.createObjectURL(file);
-          }
-          const durationSec = await probeMediaDurationSec(mediaUrl, kind);
-          return { file, kind, mediaUrl, durationSec, idx };
+          const persisted = await persistMediaFile(file);
+          const durationSec = await probeMediaDurationSec(persisted.playbackUrl, kind);
+          return { file, kind, mediaUrl: persisted.persistentUrl, durationSec, idx };
         })
       );
 

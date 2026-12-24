@@ -61,9 +61,16 @@ import { useEditorHistory } from '../../hooks/useEditorHistory';
 import { createImmutableExportSnapshot } from '../../services/exportService';
 import {
   apiPost,
+  persistMediaFile,
   resolveSongAudioUrl,
+  resolveStudioMediaUrl,
   type StudioSongItem,
 } from '../../services/apiClient';
+import {
+  extractVaultKey,
+  isVaultMediaUrl,
+  loadBlobFromMediaVault,
+} from '../../utils/localMediaVault';
 import {
   combineStageFilterAndEffect,
   formatSongDuration,
@@ -228,13 +235,17 @@ function probeVideoFile(
 ): Promise<{ durationSec: number; thumbnailSrc?: string; width?: number; height?: number }> {
   return new Promise((resolve) => {
     const vid = document.createElement('video');
-    vid.preload = 'metadata';
+    vid.crossOrigin = 'anonymous';
+    vid.preload = 'auto';
     vid.muted = true;
     vid.playsInline = true;
     let settled = false;
     const finish = (durationSec: number, thumbnailSrc?: string, width?: number, height?: number) => {
       if (settled) return;
       settled = true;
+      vid.onloadeddata = null;
+      vid.onseeked = null;
+      vid.onerror = null;
       resolve({
         durationSec: Number.isFinite(durationSec) && durationSec > 0.3 ? Number(durationSec.toFixed(1)) : 6,
         thumbnailSrc,
@@ -242,7 +253,7 @@ function probeVideoFile(
         height: height && height > 0 ? height : undefined,
       });
     };
-    vid.onloadeddata = () => {
+    const captureFrame = () => {
       try {
         const c = document.createElement('canvas');
         c.width = 280;
@@ -250,7 +261,7 @@ function probeVideoFile(
         const ctx = c.getContext('2d');
         if (ctx && vid.videoWidth > 0) {
           ctx.drawImage(vid, 0, 0, c.width, c.height);
-          finish(vid.duration, c.toDataURL('image/jpeg', 0.76), vid.videoWidth, vid.videoHeight);
+          finish(vid.duration, c.toDataURL('image/jpeg', 0.78), vid.videoWidth, vid.videoHeight);
           return;
         }
       } catch {
@@ -258,9 +269,25 @@ function probeVideoFile(
       }
       finish(vid.duration, undefined, vid.videoWidth, vid.videoHeight);
     };
+    vid.onloadeddata = () => {
+      const targetSeek =
+        Number.isFinite(vid.duration) && vid.duration > 1.2
+          ? Math.min(1.0, Number((vid.duration * 0.12).toFixed(2)))
+          : 0;
+      if (targetSeek > 0.08) {
+        vid.onseeked = captureFrame;
+        try {
+          vid.currentTime = targetSeek;
+          return;
+        } catch {
+          // fall through
+        }
+      }
+      captureFrame();
+    };
     vid.onerror = () => finish(6);
     vid.src = url;
-    setTimeout(() => finish(vid.duration || 6, undefined, vid.videoWidth, vid.videoHeight), 2600);
+    setTimeout(() => captureFrame(), 3200);
   });
 }
 
@@ -344,11 +371,15 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     clipsRef.current = clips;
   }, [clips]);
 
-  // Persistent CapCut Local Media Bin + Drag-to-Timeline Drop Ghost State
+  // Persistent CapCut Local Media Bin + Drag-to-Timeline Drop Ghost State (Deduplicated!)
   const [mediaBin, setMediaBin] = useState<MediaBinItem[]>(() => {
     const seeded: MediaBinItem[] = [];
+    const seenKeys = new Set<string>();
     for (const c of clips) {
+      const dedupeKey = `${c.track}:${c.mediaUrl || c.name}`;
+      if (seenKeys.has(dedupeKey)) continue;
       if (c.track === 'video' && (c.mediaUrl || c.thumbnailSrc)) {
+        seenKeys.add(dedupeKey);
         seeded.push({
           id: `bin-seed-${c.id}`,
           name: c.name,
@@ -358,6 +389,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
           durationSec: c.sourceDurationSec || c.durationSec || 5,
         });
       } else if (c.track === 'audio' && c.mediaUrl) {
+        seenKeys.add(dedupeKey);
         seeded.push({
           id: `bin-seed-${c.id}`,
           name: c.name,
@@ -369,6 +401,47 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     }
     return seeded;
   });
+  // Hydrated IndexedDB vault blob URLs for offline-saved videos/audio (`idb://...`)
+  const [vaultBlobUrls, setVaultBlobUrls] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const needed = new Set<string>();
+    clips.forEach((c) => {
+      if (isVaultMediaUrl(c.mediaUrl) && c.mediaUrl && !vaultBlobUrls[c.mediaUrl]) {
+        needed.add(c.mediaUrl);
+      }
+    });
+    mediaBin.forEach((m) => {
+      if (isVaultMediaUrl(m.mediaUrl) && m.mediaUrl && !vaultBlobUrls[m.mediaUrl]) {
+        needed.add(m.mediaUrl);
+      }
+    });
+    if (needed.size === 0) return;
+    let active = true;
+    void Promise.all(
+      Array.from(needed).map(async (refUrl) => {
+        const blob = await loadBlobFromMediaVault(extractVaultKey(refUrl));
+        return blob ? ([refUrl, URL.createObjectURL(blob)] as const) : null;
+      })
+    ).then((pairs) => {
+      if (!active) return;
+      const patch: Record<string, string> = {};
+      pairs.forEach((p) => {
+        if (p) patch[p[0]] = p[1];
+      });
+      if (Object.keys(patch).length > 0) {
+        setVaultBlobUrls((prev) => ({ ...prev, ...patch }));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [clips, mediaBin, vaultBlobUrls]);
+
+  const resolveLiveMediaSrc = (rawUrl?: string): string => {
+    if (!rawUrl) return '';
+    if (isVaultMediaUrl(rawUrl)) return vaultBlobUrls[rawUrl] || '';
+    return resolveStudioMediaUrl(rawUrl);
+  };
   const [isImportingMedia, setIsImportingMedia] = useState(false);
   const [draggingBinItem, setDraggingBinItem] = useState<MediaBinItem | null>(null);
   const [timelineDropPreview, setTimelineDropPreview] = useState<{
@@ -1266,33 +1339,39 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
         const isImage = file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(file.name);
         if (!isVideo && !isAudio && !isImage) continue;
 
-        const url = URL.createObjectURL(file);
+        // Permanently persist to local Express /uploads/media/ (or IndexedDB fallback) so F5 refresh NEVER breaks video!
+        const persisted = await persistMediaFile(file);
+        if (isVaultMediaUrl(persisted.persistentUrl)) {
+          setVaultBlobUrls((prev) => ({ ...prev, [persisted.persistentUrl]: persisted.playbackUrl }));
+        }
+
         let durationSec = isImage ? 4.5 : 6;
-        let thumbnailSrc: string | undefined = isImage ? url : undefined;
-        let finalMediaUrl: string | undefined = isVideo || isAudio ? url : undefined;
+        let thumbnailSrc: string | undefined = isImage ? persisted.persistentUrl : undefined;
+        let finalMediaUrl: string | undefined =
+          isVideo || isAudio ? persisted.persistentUrl : undefined;
         let width: number | undefined;
         let height: number | undefined;
 
         if (isVideo) {
-          const probed = await probeVideoFile(url);
+          const probed = await probeVideoFile(persisted.playbackUrl);
           durationSec = probed.durationSec;
           thumbnailSrc = probed.thumbnailSrc;
           width = probed.width;
           height = probed.height;
         } else if (isImage) {
-          const dims = await probeImageDimensions(url);
+          const dims = await probeImageDimensions(persisted.playbackUrl);
           width = dims.width;
           height = dims.height;
-        } else if (isAudio) {
-          durationSec = await probeAudioFile(url);
-          if (file.size < 4 * 1024 * 1024) {
-            finalMediaUrl = await new Promise<string>((resolve) => {
+          if (persisted.storedIn !== 'server' && file.size < 4 * 1024 * 1024) {
+            thumbnailSrc = await new Promise<string>((resolve) => {
               const r = new FileReader();
-              r.onload = () => resolve(String(r.result || url));
-              r.onerror = () => resolve(url);
+              r.onload = () => resolve(String(r.result || persisted.playbackUrl));
+              r.onerror = () => resolve(persisted.playbackUrl);
               r.readAsDataURL(file);
             });
           }
+        } else if (isAudio) {
+          durationSec = await probeAudioFile(persisted.playbackUrl);
         }
 
         importedItems.push({
@@ -2292,7 +2371,10 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
         {!theaterMode && (
           <CapCutMediaHub
             initialTab={focusMode === 'audio' ? 'audio' : 'media'}
-            mediaBin={mediaBin}
+            mediaBin={mediaBin.map((m) => ({
+              ...m,
+              mediaUrl: m.mediaUrl ? resolveLiveMediaSrc(m.mediaUrl) || m.mediaUrl : undefined,
+            }))}
             isImportingMedia={isImportingMedia}
             previewThumbSrc={activeVideoClip?.thumbnailSrc || clips.find((c) => c.track === 'video' && c.thumbnailSrc)?.thumbnailSrc}
             stageFilterId={stageFilterId}
@@ -2727,10 +2809,11 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                 />
               )}
 
-              {activeAudioClip?.mediaUrl && (
+              {activeAudioClip?.mediaUrl && resolveLiveMediaSrc(activeAudioClip.mediaUrl) && (
                 <audio
                   ref={audioRef}
-                  src={activeAudioClip.mediaUrl}
+                  src={resolveLiveMediaSrc(activeAudioClip.mediaUrl)}
+                  crossOrigin="anonymous"
                   onLoadedData={(e) => {
                     const el = e.currentTarget;
                     try {
@@ -2767,10 +2850,14 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                       : `translate(${activeAnimationVisual.translateXPercent + activeMotionVisual.translateXPercent + activeKeyframeVisual.xPercent}%, ${activeAnimationVisual.translateYPercent + activeMotionVisual.translateYPercent + activeKeyframeVisual.yPercent}%) scale(${Number((activeAnimationVisual.scale * activeMotionVisual.scale * activeKeyframeVisual.scale).toFixed(4))}) rotate(${activeAnimationVisual.rotateDeg + activeKeyframeVisual.rotationDeg}deg)`,
                 }}
               >
-                {activeVideoClip?.mediaUrl && !activeVideoClip.isFrozen && !expiredClipIds.includes(activeVideoClip.id) ? (
+                {activeVideoClip?.mediaUrl &&
+                resolveLiveMediaSrc(activeVideoClip.mediaUrl) &&
+                !activeVideoClip.isFrozen &&
+                !expiredClipIds.includes(activeVideoClip.id) ? (
                   <video
                     ref={videoRef}
-                    src={activeVideoClip.mediaUrl}
+                    src={resolveLiveMediaSrc(activeVideoClip.mediaUrl)}
+                    crossOrigin="anonymous"
                     playsInline
                     onLoadedData={(e) => {
                       const vid = e.currentTarget;
@@ -2808,7 +2895,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                       Video file link expired after browser refresh
                     </div>
                     <label className="btn btn-primary btn-sm" style={{ cursor: 'pointer' }}>
-                      <Upload size={12} /> Re-link &ldquo;{activeVideoClip.name}&rdquo;
+                      <Upload size={12} /> Re-link &amp; Save Permanently &ldquo;{activeVideoClip.name}&rdquo;
                       <input
                         type="file"
                         accept="video/*"
@@ -2816,14 +2903,48 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                         onChange={(e) => {
                           const f = e.target.files?.[0];
                           if (!f) return;
-                          const nextUrl = URL.createObjectURL(f);
-                          commitClips(
-                            clips.map((c) =>
-                              c.id === activeVideoClip.id ? { ...c, mediaUrl: nextUrl } : c
-                            )
-                          );
-                          setExpiredClipIds((prev) => prev.filter((id) => id !== activeVideoClip.id));
-                          flashCutNotice(`Re-linked "${f.name}" with full video & sound!`);
+                          const expiredName = activeVideoClip.name;
+                          const expiredUrl = activeVideoClip.mediaUrl;
+                          void (async () => {
+                            flashCutNotice(`Saving "${f.name}" permanently to Studio Storage…`);
+                            const persisted = await persistMediaFile(f);
+                            if (isVaultMediaUrl(persisted.persistentUrl)) {
+                              setVaultBlobUrls((prev) => ({
+                                ...prev,
+                                [persisted.persistentUrl]: persisted.playbackUrl,
+                              }));
+                            }
+                            const probed = await probeVideoFile(persisted.playbackUrl);
+                            commitClips(
+                              clipsRef.current.map((c) =>
+                                c.id === activeVideoClip.id ||
+                                c.mediaUrl === expiredUrl ||
+                                c.name === expiredName
+                                  ? {
+                                      ...c,
+                                      mediaUrl: persisted.persistentUrl,
+                                      thumbnailSrc: probed.thumbnailSrc || c.thumbnailSrc,
+                                    }
+                                  : c
+                              )
+                            );
+                            setMediaBin((prev) =>
+                              prev.map((m) =>
+                                m.mediaUrl === expiredUrl || m.name === expiredName
+                                  ? {
+                                      ...m,
+                                      mediaUrl: persisted.persistentUrl,
+                                      thumbnailSrc: probed.thumbnailSrc || m.thumbnailSrc,
+                                    }
+                                  : m
+                              )
+                            );
+                            setExpiredClipIds([]);
+                            flashCutNotice(
+                              `Saved "${f.name}" permanently — it will now survive every page refresh!`
+                            );
+                          })();
+                          e.target.value = '';
                         }}
                       />
                     </label>
@@ -3197,13 +3318,14 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                               ? { bottom: 56, left: 16, right: 16, textAlign: 'center', transform: animTransform }
                               : { top: 20, left: 16, right: 16, textAlign: 'center', transform: animTransform };
 
-                if (ov.mediaUrl) {
+                if (ov.mediaUrl && resolveLiveMediaSrc(ov.mediaUrl)) {
                   const pipW = Math.round(stageDims.width * 0.36 * scaleFactor);
                   const pipH = Math.round(stageDims.height * 0.36 * scaleFactor);
                   return (
                     <video
                       key={ov.id}
-                      src={ov.mediaUrl}
+                      src={resolveLiveMediaSrc(ov.mediaUrl)}
+                      crossOrigin="anonymous"
                       muted={masterMuted || Boolean(ov.muted)}
                       playsInline
                       autoPlay={isPlaying}

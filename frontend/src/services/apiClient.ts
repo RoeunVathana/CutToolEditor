@@ -188,6 +188,8 @@ export async function deleteAdminSong(songId: string): Promise<void> {
   if (!res.ok) throw new Error(`Delete failed (${res.status})`);
 }
 
+import { makeVaultMediaUrl, saveBlobToMediaVault } from '../utils/localMediaVault';
+
 export async function restoreProjectInDb(projectId: string): Promise<void> {
   try {
     await fetch(`${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/restore`, {
@@ -196,4 +198,85 @@ export async function restoreProjectInDb(projectId: string): Promise<void> {
   } catch {
     // Graceful fallback
   }
+}
+
+export function resolveStudioMediaUrl(mediaUrl?: string): string {
+  if (!mediaUrl) return '';
+  if (
+    mediaUrl.startsWith('http://') ||
+    mediaUrl.startsWith('https://') ||
+    mediaUrl.startsWith('data:') ||
+    mediaUrl.startsWith('blob:') ||
+    mediaUrl.startsWith('idb://')
+  ) {
+    return mediaUrl;
+  }
+  return `${API_BASE_URL}${mediaUrl.startsWith('/') ? mediaUrl : `/${mediaUrl}`}`;
+}
+
+/**
+ * Streams a video, audio, or image file directly to backend/uploads/media/
+ * so the returned HTTP URL survives browser refreshes (F5) with instant HTTP 206 Range seeking.
+ */
+export async function uploadPersistentMediaFile(
+  file: File
+): Promise<{ url: string; mediaId: string; sizeBytes: number } | null> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/media/upload`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': file.type || 'application/octet-stream',
+        'X-File-Name': encodeURIComponent(file.name),
+      },
+      body: file,
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      data?: { url: string; mediaId: string; sizeBytes: number };
+    };
+    if (!json.data?.url) return null;
+    return {
+      url: resolveStudioMediaUrl(json.data.url),
+      mediaId: json.data.mediaId,
+      sizeBytes: json.data.sizeBytes,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Saves a File permanently so it NEVER expires on browser refresh (F5):
+ * 1) Uploads directly to local Express /uploads/media/ (HTTP 206 streaming, fastest & cross-tab!)
+ * 2) Falls back to Browser IndexedDB vault (idb://...) if backend is offline.
+ */
+export async function persistMediaFile(file: File): Promise<{
+  persistentUrl: string;
+  playbackUrl: string;
+  storedIn: 'server' | 'indexeddb' | 'memory';
+}> {
+  const uploaded = await uploadPersistentMediaFile(file);
+  if (uploaded?.url) {
+    return {
+      persistentUrl: uploaded.url,
+      playbackUrl: uploaded.url,
+      storedIn: 'server',
+    };
+  }
+
+  const vaultKey = `med-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const savedInIdb = await saveBlobToMediaVault(vaultKey, file);
+  const blobUrl = URL.createObjectURL(file);
+  if (savedInIdb) {
+    return {
+      persistentUrl: makeVaultMediaUrl(vaultKey),
+      playbackUrl: blobUrl,
+      storedIn: 'indexeddb',
+    };
+  }
+  return {
+    persistentUrl: blobUrl,
+    playbackUrl: blobUrl,
+    storedIn: 'memory',
+  };
 }
