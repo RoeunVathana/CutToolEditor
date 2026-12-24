@@ -147,6 +147,10 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   const [zoom, setZoom] = useState(() =>
     computeFitToViewport(project.width, project.height, 900, 620)
   );
+  const [zoomDirection, setZoomDirection] = useState<'in' | 'out'>('in');
+  const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
+  const [penColor, setPenColor] = useState('#9AF2C1');
+  const [penStrokeWidth, setPenStrokeWidth] = useState(6);
   const [viewportSize, setViewportSize] = useState({ w: 920, h: 680 });
   const [showGrid, setShowGrid] = useState(false);
   const [showRulers, setShowRulers] = useState(false);
@@ -440,7 +444,12 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
     setActiveTool('select');
   };
 
-  const createElementAt = (kind: 'text' | 'image' | 'shape' | 'pen', x: number, y: number) => {
+  const createElementAt = (
+    kind: 'text' | 'image' | 'shape' | 'pen',
+    x: number,
+    y: number,
+    shapeKindOverride?: CanvasLayer['shapeKind']
+  ) => {
     const offset = (activePage.layers.length % 5) * 18;
     const cx = Math.max(24, Math.min(project.width - 200, Math.round(x + offset)));
     const cy = Math.max(24, Math.min(project.height - 100, Math.round(y + offset)));
@@ -471,25 +480,34 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
       });
       showToastMsg('Added Text layer — drag to move or double-click to edit.');
     } else if (kind === 'shape' || kind === 'pen') {
+      const sk = shapeKindOverride || (kind === 'pen' ? 'pill' : 'rect');
+      const labels: Record<string, string> = {
+        rect: 'Rectangle',
+        circle: 'Circle',
+        pill: 'Pill Badge',
+        triangle: 'Triangle',
+        star: 'Star',
+        line: 'Arrow Line',
+      };
       addLayerToPage({
         id: `l-${Date.now()}`,
-        name: kind === 'pen' ? 'Vector Badge' : 'Rectangle',
+        name: labels[sk] || 'Shape',
         type: 'shape',
-        shapeKind: kind === 'pen' ? 'pill' : 'rect',
+        shapeKind: sk,
         x: cx,
         y: cy,
-        width: 190,
-        height: kind === 'pen' ? 60 : 130,
+        width: sk === 'circle' || sk === 'star' || sk === 'triangle' ? 160 : sk === 'line' ? 220 : 190,
+        height: sk === 'circle' || sk === 'star' || sk === 'triangle' ? 160 : sk === 'line' ? 32 : sk === 'pill' ? 60 : 130,
         rotation: 0,
         opacity: 1,
         visible: true,
         locked: false,
-        fill: kind === 'pen' ? '#BCA6FF' : '#9AF2C1',
+        fill: sk === 'star' ? '#F4C56B' : sk === 'pill' ? '#BCA6FF' : '#9AF2C1',
         stroke: 'transparent',
-        strokeWidth: 0,
-        cornerRadius: kind === 'pen' ? 30 : 16,
+        strokeWidth: sk === 'line' ? 5 : 0,
+        cornerRadius: sk === 'pill' ? 999 : sk === 'circle' ? 999 : 16,
       });
-      showToastMsg(`Added ${kind === 'pen' ? 'Vector Badge' : 'Shape'} — drag to position or resize.`);
+      showToastMsg(`Added ${labels[sk] || 'Shape'} — drag to position or resize.`);
     } else if (kind === 'image') {
       addLayerToPage({
         id: `l-${Date.now()}`,
@@ -572,6 +590,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         e.preventDefault();
         const fit = computeFitToViewport(project.width, project.height, viewportSize.w, viewportSize.h);
         setZoom(fit);
+        setPanOffset({ x: 0, y: 0 });
         showToastMsg(`Zoom: Fit (${Math.round(fit * 100)}%)`);
         return;
       }
@@ -928,12 +947,16 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
       } else if (!mod && lower === 't') {
         createElementAt('text', project.width / 2 - 120, project.height / 2 - 40);
       } else if (!mod && (lower === 'r' || lower === 'u')) {
-        createElementAt('shape', project.width / 2 - 90, project.height / 2 - 60);
+        setActiveTool('shape');
+        showToastMsg('Shape tool active — pick a shape in the top bar or click the canvas.');
       } else if (!mod && lower === 'p') {
-        createElementAt('pen', project.width / 2 - 95, project.height / 2 - 30);
+        setActiveTool('pen');
+        showToastMsg('Pen Draw active — draw freely on the canvas!');
       } else if (!mod && lower === 'i') {
+        updateLayout({ showLeftPanel: true });
         setLeftPanelTab('media');
-        createElementAt('image', project.width / 2 - 140, project.height / 2 - 110);
+        setActiveTool('image');
+        showToastMsg('Image tool active — upload from PC or pick from Icons & Media.');
       } else if (!mod && lower === 'e') {
         const imgLayer =
           selectedLayer?.type === 'image'
@@ -1288,6 +1311,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   const handleFitToScreen = () => {
     const fit = computeFitToViewport(project.width, project.height, viewportSize.w, viewportSize.h);
     setZoom(fit);
+    setPanOffset({ x: 0, y: 0 });
   };
 
   const tools: { id: ToolId; label: string; short: string; shortcut: string; icon: React.ReactNode }[] = [
@@ -1986,10 +2010,14 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                             : activePage.layers.find((l) => l.type === 'image');
                         if (imgLayer) {
                           setSelectedLayerId(imgLayer.id);
-                          setObjectEditorTarget('person');
+                          setObjectEditorTarget('background');
+                          setObjectEditorCutoutEngine('manual-draw');
                           setObjectEditorLayerId(imgLayer.id);
                         } else {
-                          showToastMsg('Add an image layer first to use AI Face / Object Edit.');
+                          setActiveTool('image');
+                          updateLayout({ showLeftPanel: true });
+                          setLeftPanelTab('media');
+                          showToastMsg('Upload or add an image first to use AI Edit & Cutout Studio.');
                         }
                         return;
                       }
@@ -2000,6 +2028,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                             : activePage.layers.find((l) => l.type === 'image');
                         if (imgLayer) {
                           setSelectedLayerId(imgLayer.id);
+                          updateLayout({ showRightPanel: true });
                           setActiveTool('select');
                           showToastMsg(`Selected "${imgLayer.name}" — adjust Color Filters in the right panel.`);
                         } else {
@@ -2007,22 +2036,34 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                         }
                         return;
                       }
-                      if (t.id === 'text' || t.id === 'shape' || t.id === 'pen') {
-                        createElementAt(t.id, project.width / 2 - 120, project.height / 2 - 60);
+                      if (t.id === 'text') {
+                        createElementAt('text', project.width / 2 - 140, project.height / 2 - 30);
+                        return;
+                      }
+                      if (t.id === 'shape') {
+                        setActiveTool('shape');
+                        showToastMsg('Shape tool active — pick Rectangle, Circle, Star, Triangle, or Arrow above.');
+                        return;
+                      }
+                      if (t.id === 'pen') {
+                        setActiveTool('pen');
+                        showToastMsg('Pen Draw active — drag anywhere on the canvas to draw vector strokes!');
                         return;
                       }
                       if (t.id === 'image') {
+                        updateLayout({ showLeftPanel: true });
                         setLeftPanelTab('media');
-                        createElementAt('image', project.width / 2 - 140, project.height / 2 - 110);
+                        setActiveTool('image');
+                        showToastMsg('Image tool active — upload from PC or choose from Icons & Media.');
                         return;
                       }
                       setActiveTool(t.id);
                       if (t.id === 'comment') {
-                        showToastMsg('Click anywhere on the canvas to pin a comment.');
+                        showToastMsg('Note tool active — click anywhere on the canvas to pin a comment.');
                       } else if (t.id === 'hand') {
-                        showToastMsg('Hand tool active — drag anywhere to pan.');
+                        showToastMsg('Pan tool active — drag anywhere to move the canvas view.');
                       } else if (t.id === 'zoom') {
-                        showToastMsg('Zoom tool active — Click to Zoom In, Alt+Click to Zoom Out.');
+                        showToastMsg('Zoom tool active — click canvas to zoom or toggle In/Out above.');
                       }
                     }}
                   >
@@ -2312,9 +2353,209 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             </div>
           )}
 
-          {/* Center Canvas + Multi-Select Floating Bar */}
+          {/* Center Canvas + Active Tool Floating Sub-Bar + Multi-Select Floating Bar */}
           <div style={{ flex: 1, order: 2, display: 'flex', flexDirection: 'column', position: 'relative', overflow: 'hidden' }}>
-            {selectedLayerIds.length > 1 && !previewMode && (
+            {/* Contextual Active Tool Floating Control Bar (Pen, Shape, Image, Pan, Zoom, Note) */}
+            {!previewMode && activeTool !== 'select' && (
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 12,
+                  left: '50%',
+                  transform: 'translateX(-50%)',
+                  zIndex: 35,
+                  background: 'rgba(15, 20, 31, 0.96)',
+                  backdropFilter: 'blur(14px)',
+                  border: '1px solid rgba(154, 242, 193, 0.42)',
+                  borderRadius: 999,
+                  padding: '6px 12px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  boxShadow: '0 14px 36px rgba(0,0,0,0.6)',
+                  maxWidth: '94%',
+                  flexWrap: 'wrap',
+                  justifyContent: 'center',
+                }}
+              >
+                {activeTool === 'pen' && (
+                  <>
+                    <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--accent)' }}>Pen Draw</span>
+                    <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+                      {['#9AF2C1', '#BCA6FF', '#F4C56B', '#F87171', '#FFFFFF', '#0F172A'].map((c) => (
+                        <button
+                          key={c}
+                          onClick={() => setPenColor(c)}
+                          title={c}
+                          style={{
+                            width: 18,
+                            height: 18,
+                            borderRadius: '50%',
+                            background: c,
+                            border: penColor === c ? '2px solid #FFFFFF' : '1px solid rgba(255,255,255,0.25)',
+                          }}
+                        />
+                      ))}
+                      <input
+                        type="color"
+                        value={penColor}
+                        onChange={(e) => setPenColor(e.target.value)}
+                        title="Custom pen color"
+                        style={{ width: 22, height: 22, border: 'none', background: 'transparent', cursor: 'pointer' }}
+                      />
+                    </div>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, color: 'var(--text-secondary)' }}>
+                      {penStrokeWidth}px
+                      <input
+                        type="range"
+                        min={2}
+                        max={24}
+                        value={penStrokeWidth}
+                        onChange={(e) => setPenStrokeWidth(Number(e.target.value))}
+                        style={{ width: 70 }}
+                      />
+                    </label>
+                    <button className="btn btn-primary btn-sm" style={{ borderRadius: 999 }} onClick={() => setActiveTool('select')}>
+                      Done (V)
+                    </button>
+                  </>
+                )}
+
+                {activeTool === 'shape' && (
+                  <>
+                    <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--accent)' }}>Add Shape</span>
+                    {(
+                      [
+                        ['rect', 'Rectangle'],
+                        ['circle', 'Circle'],
+                        ['pill', 'Pill'],
+                        ['triangle', 'Triangle'],
+                        ['star', 'Star'],
+                        ['line', 'Arrow'],
+                      ] as const
+                    ).map(([kind, label]) => (
+                      <button
+                        key={kind}
+                        className="btn btn-secondary btn-sm"
+                        style={{ borderRadius: 999, padding: '4px 10px', fontSize: 11 }}
+                        onClick={() =>
+                          createElementAt('shape', project.width / 2 - 95, project.height / 2 - 65, kind)
+                        }
+                      >
+                        + {label}
+                      </button>
+                    ))}
+                    <button className="btn btn-ghost btn-sm" onClick={() => setActiveTool('select')}>
+                      Close
+                    </button>
+                  </>
+                )}
+
+                {activeTool === 'image' && (
+                  <>
+                    <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--accent)' }}>Add Image</span>
+                    <label className="btn btn-primary btn-sm" style={{ borderRadius: 999, cursor: 'pointer' }}>
+                      Upload from PC
+                      <input
+                        type="file"
+                        accept="image/*"
+                        hidden
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            handleDropExternalImageFile(file, project.width / 2, project.height / 2);
+                            setActiveTool('select');
+                          }
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      style={{ borderRadius: 999 }}
+                      onClick={() => {
+                        updateLayout({ showLeftPanel: true });
+                        setLeftPanelTab('media');
+                      }}
+                    >
+                      Icons &amp; Library
+                    </button>
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      style={{ borderRadius: 999 }}
+                      onClick={() => createElementAt('image', project.width / 2 - 140, project.height / 2 - 110)}
+                    >
+                      + Sample
+                    </button>
+                    <button className="btn btn-ghost btn-sm" onClick={() => setActiveTool('select')}>
+                      Close
+                    </button>
+                  </>
+                )}
+
+                {activeTool === 'hand' && (
+                  <>
+                    <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--accent)' }}>Pan Tool</span>
+                    <span className="subtext-meta">Drag anywhere to move canvas</span>
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      style={{ borderRadius: 999 }}
+                      onClick={() => setPanOffset({ x: 0, y: 0 })}
+                    >
+                      Center Canvas
+                    </button>
+                    <button className="btn btn-primary btn-sm" style={{ borderRadius: 999 }} onClick={() => setActiveTool('select')}>
+                      Select (V)
+                    </button>
+                  </>
+                )}
+
+                {activeTool === 'zoom' && (
+                  <>
+                    <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--accent)' }}>Zoom Tool</span>
+                    <button
+                      className={zoomDirection === 'in' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                      style={{ borderRadius: 999 }}
+                      onClick={() => setZoomDirection('in')}
+                    >
+                      <ZoomIn size={12} /> Click = Zoom In
+                    </button>
+                    <button
+                      className={zoomDirection === 'out' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                      style={{ borderRadius: 999 }}
+                      onClick={() => setZoomDirection('out')}
+                    >
+                      <ZoomOut size={12} /> Click = Zoom Out
+                    </button>
+                    <button className="btn btn-secondary btn-sm" style={{ borderRadius: 999 }} onClick={handleFitToScreen}>
+                      Fit
+                    </button>
+                    <button className="btn btn-ghost btn-sm" onClick={() => setActiveTool('select')}>
+                      Done (V)
+                    </button>
+                  </>
+                )}
+
+                {activeTool === 'comment' && (
+                  <>
+                    <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--warning)' }}>Note Tool</span>
+                    <span className="subtext-meta">Click anywhere on canvas to pin a note</span>
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      style={{ borderRadius: 999 }}
+                      onClick={() => setShowCommentsModal(true)}
+                    >
+                      View All ({project.comments.length})
+                    </button>
+                    <button className="btn btn-ghost btn-sm" onClick={() => setActiveTool('select')}>
+                      Cancel
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+
+            {selectedLayerIds.length > 1 && !previewMode && activeTool === 'select' && (
               <div
                 style={{
                   position: 'absolute',
@@ -2468,11 +2709,43 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               selectedLayerId={selectedLayerId}
               selectedLayerIds={selectedLayerIds}
               zoom={zoom}
+              zoomDirection={zoomDirection}
+              panOffset={panOffset}
+              penColor={penColor}
+              penStrokeWidth={penStrokeWidth}
               showGrid={showGrid}
               showRulers={showRulers}
               previewMode={previewMode}
               activeTool={activeTool}
               onZoomChange={(nextZ) => setZoom(clampZoom(nextZ))}
+              onPanOffsetChange={setPanOffset}
+              onPenStrokeComplete={(stroke) => {
+                const newLayer: CanvasLayer = {
+                  id: `l-pen-${Date.now()}`,
+                  name: 'Pen Drawing',
+                  type: 'shape',
+                  shapeKind: 'path',
+                  x: stroke.x,
+                  y: stroke.y,
+                  width: stroke.width,
+                  height: stroke.height,
+                  rotation: 0,
+                  opacity: 1,
+                  visible: true,
+                  locked: false,
+                  fill: 'transparent',
+                  stroke: stroke.stroke,
+                  strokeWidth: stroke.strokeWidth,
+                  pathData: stroke.pathData,
+                };
+                const nextPages = project.pages.map((p) =>
+                  p.id === activePage.id ? { ...p, layers: [...p.layers, newLayer] } : p
+                );
+                commitPages(nextPages, true);
+                setSelectedLayerId(newLayer.id);
+                setSelectedLayerIds([newLayer.id]);
+                showToastMsg('Pen stroke added — keep drawing or press V to Select.');
+              }}
               onViewportSizeChange={(w, h) =>
                 setViewportSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }))
               }

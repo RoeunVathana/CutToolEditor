@@ -31,7 +31,7 @@ export type ToolId =
 
 export type LayerType = 'text' | 'image' | 'shape';
 
-export type ShapeKind = 'rect' | 'circle' | 'pill' | 'badge';
+export type ShapeKind = 'rect' | 'circle' | 'pill' | 'badge' | 'triangle' | 'star' | 'line' | 'path';
 
 export type TemplateFieldKey =
   | 'none'

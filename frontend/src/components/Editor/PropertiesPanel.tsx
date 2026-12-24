@@ -1165,36 +1165,93 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
         </>
       )}
 
-      {/* SHAPE CONTROLS */}
+      {/* SHAPE & PEN STROKE CONTROLS */}
       {layer.type === 'shape' && (
         <div className="panel-section">
-          <div className="panel-title">Shape Appearance</div>
+          <div className="panel-title">
+            {layer.shapeKind === 'path' ? 'Pen Stroke Appearance' : 'Shape Appearance'}
+          </div>
+
+          {layer.shapeKind !== 'path' && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
+              {(
+                [
+                  ['rect', 'Rect'],
+                  ['circle', 'Circle'],
+                  ['pill', 'Pill'],
+                  ['triangle', 'Triangle'],
+                  ['star', 'Star'],
+                  ['line', 'Arrow'],
+                ] as const
+              ).map(([kind, label]) => (
+                <button
+                  key={kind}
+                  className={
+                    (layer.shapeKind || 'rect') === kind ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'
+                  }
+                  style={{ fontSize: 10.5, padding: '4px 3px' }}
+                  onClick={() => onUpdateLayer(layer.id, { shapeKind: kind }, true)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+            {layer.shapeKind === 'path' ? 'Stroke Color' : 'Fill Color'}
+          </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <input
               type="color"
-              value={layer.fill || '#9AF2C1'}
-              onChange={(e) => onUpdateLayer(layer.id, { fill: e.target.value }, true)}
+              value={
+                layer.shapeKind === 'path'
+                  ? layer.stroke || '#9AF2C1'
+                  : layer.fill && layer.fill !== 'transparent'
+                    ? layer.fill
+                    : '#9AF2C1'
+              }
+              onChange={(e) =>
+                onUpdateLayer(
+                  layer.id,
+                  layer.shapeKind === 'path' ? { stroke: e.target.value } : { fill: e.target.value },
+                  true
+                )
+              }
               style={{ width: 34, height: 32, border: 'none', background: 'transparent', cursor: 'pointer' }}
             />
             <input
               className="input"
-              value={layer.fill || '#9AF2C1'}
-              onChange={(e) => onUpdateLayer(layer.id, { fill: e.target.value }, true)}
+              value={layer.shapeKind === 'path' ? layer.stroke || '#9AF2C1' : layer.fill || '#9AF2C1'}
+              onChange={(e) =>
+                onUpdateLayer(
+                  layer.id,
+                  layer.shapeKind === 'path' ? { stroke: e.target.value } : { fill: e.target.value },
+                  true
+                )
+              }
             />
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {QUICK_COLORS.map((c) => (
               <button
                 key={c}
-                onClick={() => onUpdateLayer(layer.id, { fill: c }, true)}
+                className="swatch-dot"
+                onClick={() =>
+                  onUpdateLayer(
+                    layer.id,
+                    layer.shapeKind === 'path' ? { stroke: c } : { fill: c },
+                    true
+                  )
+                }
                 title={c}
                 style={{
                   width: 22,
                   height: 22,
-                  borderRadius: 999,
                   background: c,
                   border:
-                    layer.fill?.toLowerCase() === c.toLowerCase()
+                    (layer.shapeKind === 'path' ? layer.stroke : layer.fill)?.toLowerCase() ===
+                    c.toLowerCase()
                       ? '2px solid var(--accent)'
                       : '1px solid var(--border-strong)',
                 }}
@@ -1203,12 +1260,14 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
             <div>
-              <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Border (px)</label>
+              <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                {layer.shapeKind === 'path' ? 'Stroke (px)' : 'Border (px)'}
+              </label>
               <input
                 className="input"
                 type="number"
                 min={0}
-                max={20}
+                max={30}
                 value={layer.strokeWidth || 0}
                 onChange={(e) => onUpdateLayer(layer.id, { strokeWidth: Number(e.target.value) }, true)}
               />

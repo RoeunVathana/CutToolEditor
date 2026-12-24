@@ -43,11 +43,25 @@ interface StudioCanvasProps {
   selectedLayerId: string | null;
   selectedLayerIds?: string[];
   zoom: number;
+  zoomDirection?: 'in' | 'out';
+  panOffset?: { x: number; y: number };
+  penColor?: string;
+  penStrokeWidth?: number;
   showGrid: boolean;
   showRulers?: boolean;
   previewMode: boolean;
   activeTool: ToolId;
   onZoomChange?: (nextZoom: number) => void;
+  onPanOffsetChange?: (next: { x: number; y: number }) => void;
+  onPenStrokeComplete?: (stroke: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    pathData: string;
+    stroke: string;
+    strokeWidth: number;
+  }) => void;
   onViewportSizeChange?: (w: number, h: number) => void;
   onSelectLayer: (id: string | null, shiftKey?: boolean) => void;
   onSelectMultipleLayers?: (ids: string[]) => void;
@@ -86,11 +100,17 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   selectedLayerId,
   selectedLayerIds = [],
   zoom,
+  zoomDirection = 'in',
+  panOffset = { x: 0, y: 0 },
+  penColor = '#9AF2C1',
+  penStrokeWidth = 5,
   showGrid,
   showRulers = false,
   previewMode,
   activeTool,
   onZoomChange,
+  onPanOffsetChange,
+  onPenStrokeComplete,
   onViewportSizeChange,
   onSelectLayer,
   onSelectMultipleLayers,
@@ -117,6 +137,12 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   const [isPanning, setIsPanning] = useState(false);
   const [isDragFileOver, setIsDragFileOver] = useState(false);
   const [liveHudMode, setLiveHudMode] = useState<'move' | 'resize' | null>(null);
+  const [livePenPoints, setLivePenPoints] = useState<Array<{ x: number; y: number }>>([]);
+  const panOffsetRef = useRef(panOffset);
+
+  useEffect(() => {
+    panOffsetRef.current = panOffset;
+  }, [panOffset]);
 
   useEffect(() => {
     updateLayerRef.current = onUpdateLayer;
@@ -179,23 +205,76 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
 
   const startPan = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!canPanNow && e.button !== 1) return;
-    const el = viewportRef.current;
-    if (!el) return;
     e.preventDefault();
     setIsPanning(true);
     const startX = e.clientX;
     const startY = e.clientY;
-    const origLeft = el.scrollLeft;
-    const origTop = el.scrollTop;
+    const origPan = { ...panOffsetRef.current };
     const onMove = (ev: MouseEvent) => {
-      el.scrollLeft = origLeft - (ev.clientX - startX);
-      el.scrollTop = origTop - (ev.clientY - startY);
+      const next = {
+        x: Math.round(origPan.x + (ev.clientX - startX)),
+        y: Math.round(origPan.y + (ev.clientY - startY)),
+      };
+      onPanOffsetChange?.(next);
     };
     const onUp = () => {
       setIsPanning(false);
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const startPenDraw = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (previewMode || activeTool !== 'pen' || e.button !== 0 || !boardRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = boardRef.current.getBoundingClientRect();
+    const toPt = (ev: { clientX: number; clientY: number }) => ({
+      x: Math.round((ev.clientX - rect.left) / zoom),
+      y: Math.round((ev.clientY - rect.top) / zoom),
+    });
+    const pts = [toPt(e)];
+    setLivePenPoints([...pts]);
+
+    const onMove = (ev: MouseEvent) => {
+      const p = toPt(ev);
+      const last = pts[pts.length - 1];
+      if (Math.hypot(p.x - last.x, p.y - last.y) >= 3) {
+        pts.push(p);
+        setLivePenPoints([...pts]);
+      }
+    };
+
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      setLivePenPoints([]);
+      if (pts.length < 2 || !onPenStrokeComplete) return;
+      const pad = Math.max(8, penStrokeWidth * 2);
+      const xs = pts.map((p) => p.x);
+      const ys = pts.map((p) => p.y);
+      const minX = Math.min(...xs) - pad;
+      const minY = Math.min(...ys) - pad;
+      const maxX = Math.max(...xs) + pad;
+      const maxY = Math.max(...ys) + pad;
+      const bw = Math.max(24, maxX - minX);
+      const bh = Math.max(24, maxY - minY);
+      const pathData = pts
+        .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x - minX} ${p.y - minY}`)
+        .join(' ');
+      onPenStrokeComplete({
+        x: Math.round(minX),
+        y: Math.round(minY),
+        width: Math.round(bw),
+        height: Math.round(bh),
+        pathData,
+        stroke: penColor,
+        strokeWidth: penStrokeWidth,
+      });
+    };
+
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
   };
@@ -488,11 +567,12 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     if (previewMode || suppressBoardClickRef.current) return;
     setContextMenu(null);
 
-    if (activeTool === 'hand') return;
+    if (activeTool === 'hand' || activeTool === 'pen') return;
 
     if (activeTool === 'zoom' && onZoomChange) {
       e.stopPropagation();
-      onZoomChange(stepZoom(zoom, e.altKey ? 'out' : 'in', 1.25));
+      const dir = e.altKey ? (zoomDirection === 'in' ? 'out' : 'in') : zoomDirection;
+      onZoomChange(stepZoom(zoom, dir, 1.25));
       return;
     }
 
@@ -538,10 +618,12 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     : canPanNow
       ? 'grab'
       : activeTool === 'zoom'
-        ? altPressed
+        ? (altPressed ? zoomDirection === 'in' : zoomDirection === 'out')
           ? 'zoom-out'
           : 'zoom-in'
-        : 'default';
+        : activeTool === 'pen'
+          ? 'crosshair'
+          : 'default';
 
   const handlePositions: Record<ResizeHandle, React.CSSProperties> = {
     nw: { top: -5, left: -5, cursor: 'nwse-resize' },
@@ -592,7 +674,8 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
         setContextMenu(null);
         if (suppressBoardClickRef.current) return;
         if (activeTool === 'zoom' && onZoomChange) {
-          onZoomChange(stepZoom(zoom, e.altKey ? 'out' : 'in', 1.25));
+          const dir = e.altKey ? (zoomDirection === 'in' ? 'out' : 'in') : zoomDirection;
+          onZoomChange(stepZoom(zoom, dir, 1.25));
           return;
         }
         if (activeTool === 'select') onSelectLayer(null);
@@ -603,6 +686,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
           margin: 'auto',
           width: width * zoom,
           height: height * zoom,
+          transform: `translate(${panOffset.x}px, ${panOffset.y}px)`,
           position: 'relative',
           flexShrink: 0,
           boxShadow:
@@ -823,7 +907,13 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
 
         <div
           ref={boardRef}
-          onMouseDown={startMarqueeSelect}
+          onMouseDown={(e) => {
+            if (activeTool === 'pen') {
+              startPenDraw(e);
+            } else {
+              startMarqueeSelect(e);
+            }
+          }}
           onClick={handleBoardClick}
           style={{
             width,
@@ -1016,27 +1106,94 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                   userSelect: editingTextId === layer.id ? 'text' : 'none',
                 }}
               >
-                {layer.type === 'shape' && (
-                  <div
-                    style={{
-                      width: '100%',
-                      height: '100%',
-                      background: layer.fill || '#6366f1',
-                      transform: contentFlipTransform,
-                      boxShadow,
-                      border:
-                        layer.strokeWidth && layer.strokeWidth > 0
-                          ? `${layer.strokeWidth}px solid ${layer.stroke || '#111827'}`
-                          : 'none',
-                      borderRadius:
-                        layer.shapeKind === 'circle'
-                          ? '50%'
-                          : layer.shapeKind === 'pill'
-                            ? 999
-                            : layer.cornerRadius ?? 8,
-                    }}
-                  />
-                )}
+                {layer.type === 'shape' &&
+                  (layer.shapeKind === 'path' && layer.pathData ? (
+                    <svg
+                      width="100%"
+                      height="100%"
+                      viewBox={`0 0 ${Math.max(1, layer.width)} ${Math.max(1, layer.height)}`}
+                      preserveAspectRatio="none"
+                      style={{ overflow: 'visible', transform: contentFlipTransform, display: 'block' }}
+                    >
+                      <path
+                        d={layer.pathData}
+                        fill="none"
+                        stroke={layer.stroke || layer.fill || '#9AF2C1'}
+                        strokeWidth={layer.strokeWidth || 5}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  ) : layer.shapeKind === 'triangle' ? (
+                    <svg
+                      width="100%"
+                      height="100%"
+                      viewBox="0 0 100 100"
+                      preserveAspectRatio="none"
+                      style={{ transform: contentFlipTransform, display: 'block' }}
+                    >
+                      <polygon
+                        points="50,4 96,96 4,96"
+                        fill={layer.fill || '#9AF2C1'}
+                        stroke={layer.strokeWidth ? layer.stroke || '#111827' : 'none'}
+                        strokeWidth={layer.strokeWidth || 0}
+                      />
+                    </svg>
+                  ) : layer.shapeKind === 'star' ? (
+                    <svg
+                      width="100%"
+                      height="100%"
+                      viewBox="0 0 100 100"
+                      preserveAspectRatio="none"
+                      style={{ transform: contentFlipTransform, display: 'block' }}
+                    >
+                      <polygon
+                        points="50,4 63,36 97,38 71,60 79,94 50,76 21,94 29,60 3,38 37,36"
+                        fill={layer.fill || '#F4C56B'}
+                        stroke={layer.strokeWidth ? layer.stroke || '#111827' : 'none'}
+                        strokeWidth={layer.strokeWidth || 0}
+                      />
+                    </svg>
+                  ) : layer.shapeKind === 'line' ? (
+                    <svg
+                      width="100%"
+                      height="100%"
+                      viewBox="0 0 100 24"
+                      preserveAspectRatio="none"
+                      style={{ transform: contentFlipTransform, display: 'block' }}
+                    >
+                      <line
+                        x1="2"
+                        y1="12"
+                        x2="92"
+                        y2="12"
+                        stroke={layer.fill || '#9AF2C1'}
+                        strokeWidth={Math.max(3, layer.strokeWidth || 5)}
+                        strokeLinecap="round"
+                      />
+                      <polygon points="98,12 85,5 85,19" fill={layer.fill || '#9AF2C1'} />
+                    </svg>
+                  ) : (
+                    <div
+                      style={{
+                        width: '100%',
+                        height: '100%',
+                        background: layer.fill || '#6366f1',
+                        transform: contentFlipTransform,
+                        boxShadow,
+                        border:
+                          layer.strokeWidth && layer.strokeWidth > 0
+                            ? `${layer.strokeWidth}px solid ${layer.stroke || '#111827'}`
+                            : 'none',
+                        borderRadius:
+                          layer.shapeKind === 'circle'
+                            ? '50%'
+                            : layer.shapeKind === 'pill'
+                              ? 999
+                              : layer.cornerRadius ?? 8,
+                      }}
+                    />
+                  ))}
 
                 {layer.type === 'image' && (
                   <div
@@ -1249,6 +1406,24 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
               </div>
             );
           })}
+
+          {/* Live Freehand Pen Stroke Preview */}
+          {livePenPoints.length > 1 && (
+            <svg
+              width={width}
+              height={height}
+              style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 62 }}
+            >
+              <path
+                d={livePenPoints.map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ')}
+                fill="none"
+                stroke={penColor}
+                strokeWidth={penStrokeWidth}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          )}
 
           {/* Marquee Box Drag-Select Overlay */}
           {marquee && !previewMode && (

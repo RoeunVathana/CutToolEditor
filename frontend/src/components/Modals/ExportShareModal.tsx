@@ -126,20 +126,71 @@ export const ExportShareModal: React.FC<ExportShareModalProps> = ({
           ctx.shadowOffsetY = layer.shadow === 'glow' ? 0 : 10;
         }
         if (layer.type === 'shape') {
-          ctx.fillStyle = layer.fill || '#9AF2C1';
-          ctx.beginPath();
-          const r =
-            layer.shapeKind === 'circle'
-              ? Math.min(layer.width, layer.height) / 2
-              : layer.shapeKind === 'pill'
-                ? Math.min(layer.width, layer.height) / 2
-                : layer.cornerRadius ?? 0;
-          ctx.roundRect(layer.x, layer.y, layer.width, layer.height, r);
-          ctx.fill();
-          if (layer.strokeWidth && layer.strokeWidth > 0) {
-            ctx.strokeStyle = layer.stroke || '#111827';
-            ctx.lineWidth = layer.strokeWidth;
+          if (layer.shapeKind === 'path' && layer.pathData) {
+            ctx.save();
+            ctx.translate(layer.x, layer.y);
+            ctx.strokeStyle = layer.stroke || layer.fill || '#9AF2C1';
+            ctx.lineWidth = layer.strokeWidth || 5;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.stroke(new Path2D(layer.pathData));
+            ctx.restore();
+          } else if (layer.shapeKind === 'triangle') {
+            ctx.fillStyle = layer.fill || '#9AF2C1';
+            ctx.beginPath();
+            ctx.moveTo(layer.x + layer.width / 2, layer.y);
+            ctx.lineTo(layer.x + layer.width, layer.y + layer.height);
+            ctx.lineTo(layer.x, layer.y + layer.height);
+            ctx.closePath();
+            ctx.fill();
+          } else if (layer.shapeKind === 'star') {
+            ctx.fillStyle = layer.fill || '#F4C56B';
+            const cx = layer.x + layer.width / 2;
+            const cy = layer.y + layer.height / 2;
+            const rx = layer.width * 0.48;
+            const ry = layer.height * 0.48;
+            ctx.beginPath();
+            for (let i = 0; i < 10; i++) {
+              const angle = (i * Math.PI) / 5 - Math.PI / 2;
+              const mult = i % 2 === 0 ? 1 : 0.44;
+              const px = cx + Math.cos(angle) * rx * mult;
+              const py = cy + Math.sin(angle) * ry * mult;
+              if (i === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            ctx.fill();
+          } else if (layer.shapeKind === 'line') {
+            const cy = layer.y + layer.height / 2;
+            ctx.strokeStyle = layer.fill || '#9AF2C1';
+            ctx.fillStyle = layer.fill || '#9AF2C1';
+            ctx.lineWidth = Math.max(3, layer.strokeWidth || 5);
+            ctx.beginPath();
+            ctx.moveTo(layer.x, cy);
+            ctx.lineTo(layer.x + layer.width - 14, cy);
             ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(layer.x + layer.width, cy);
+            ctx.lineTo(layer.x + layer.width - 16, cy - 8);
+            ctx.lineTo(layer.x + layer.width - 16, cy + 8);
+            ctx.closePath();
+            ctx.fill();
+          } else {
+            ctx.fillStyle = layer.fill || '#9AF2C1';
+            ctx.beginPath();
+            const r =
+              layer.shapeKind === 'circle'
+                ? Math.min(layer.width, layer.height) / 2
+                : layer.shapeKind === 'pill'
+                  ? Math.min(layer.width, layer.height) / 2
+                  : layer.cornerRadius ?? 0;
+            ctx.roundRect(layer.x, layer.y, layer.width, layer.height, r);
+            ctx.fill();
+            if (layer.strokeWidth && layer.strokeWidth > 0) {
+              ctx.strokeStyle = layer.stroke || '#111827';
+              ctx.lineWidth = layer.strokeWidth;
+              ctx.stroke();
+            }
           }
         } else if (layer.type === 'text' && layer.text) {
           const fs = layer.fontSize || 24;
