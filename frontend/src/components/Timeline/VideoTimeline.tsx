@@ -63,6 +63,14 @@ import {
   type VideoTextTemplate,
 } from '../../data/videoCreativeLibrary';
 import { CapCutMediaHub, type HoverPreviewPayload } from './CapCutMediaHub';
+import {
+  batchAppendMediaItemsToTimeline,
+  buildClipFromMediaBinItem,
+  CAPCUT_STOCK_LIBRARY,
+  detectBestAspectRatio,
+  type MediaBinItem,
+  type MediaPlacementMode,
+} from '../../utils/capcutMediaBin';
 import { buildWavMixBuffer, parseSubtitles } from '../../utils/subtitleParser';
 import { isTextInputTarget } from '../../utils/keyboardHelpers';
 import {
@@ -196,40 +204,51 @@ function formatTimecode(sec: number): string {
 
 function probeVideoFile(
   url: string
-): Promise<{ durationSec: number; thumbnailSrc?: string }> {
+): Promise<{ durationSec: number; thumbnailSrc?: string; width?: number; height?: number }> {
   return new Promise((resolve) => {
     const vid = document.createElement('video');
     vid.preload = 'metadata';
     vid.muted = true;
     vid.playsInline = true;
     let settled = false;
-    const finish = (durationSec: number, thumbnailSrc?: string) => {
+    const finish = (durationSec: number, thumbnailSrc?: string, width?: number, height?: number) => {
       if (settled) return;
       settled = true;
       resolve({
         durationSec: Number.isFinite(durationSec) && durationSec > 0.3 ? Number(durationSec.toFixed(1)) : 6,
         thumbnailSrc,
+        width: width && width > 0 ? width : undefined,
+        height: height && height > 0 ? height : undefined,
       });
     };
     vid.onloadeddata = () => {
       try {
         const c = document.createElement('canvas');
-        c.width = 240;
-        c.height = Math.max(135, Math.round((vid.videoHeight / Math.max(1, vid.videoWidth)) * 240));
+        c.width = 280;
+        c.height = Math.max(150, Math.round((vid.videoHeight / Math.max(1, vid.videoWidth)) * 280));
         const ctx = c.getContext('2d');
         if (ctx && vid.videoWidth > 0) {
           ctx.drawImage(vid, 0, 0, c.width, c.height);
-          finish(vid.duration, c.toDataURL('image/jpeg', 0.72));
+          finish(vid.duration, c.toDataURL('image/jpeg', 0.76), vid.videoWidth, vid.videoHeight);
           return;
         }
       } catch {
         // Ignore thumbnail capture failure
       }
-      finish(vid.duration);
+      finish(vid.duration, undefined, vid.videoWidth, vid.videoHeight);
     };
     vid.onerror = () => finish(6);
     vid.src = url;
-    setTimeout(() => finish(vid.duration || 6), 2500);
+    setTimeout(() => finish(vid.duration || 6, undefined, vid.videoWidth, vid.videoHeight), 2600);
+  });
+}
+
+function probeImageDimensions(url: string): Promise<{ width?: number; height?: number }> {
+  return new Promise((resolve) => {
+    const img = new window.Image();
+    img.onload = () => resolve({ width: img.naturalWidth || undefined, height: img.naturalHeight || undefined });
+    img.onerror = () => resolve({});
+    img.src = url;
   });
 }
 
@@ -302,6 +321,41 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   useEffect(() => {
     clipsRef.current = clips;
   }, [clips]);
+
+  // Persistent CapCut Local Media Bin + Drag-to-Timeline Drop Ghost State
+  const [mediaBin, setMediaBin] = useState<MediaBinItem[]>(() => {
+    const seeded: MediaBinItem[] = [];
+    for (const c of clips) {
+      if (c.track === 'video' && (c.mediaUrl || c.thumbnailSrc)) {
+        seeded.push({
+          id: `bin-seed-${c.id}`,
+          name: c.name,
+          kind: c.mediaUrl ? 'video' : 'image',
+          mediaUrl: c.mediaUrl,
+          thumbnailSrc: c.thumbnailSrc,
+          durationSec: c.sourceDurationSec || c.durationSec || 5,
+        });
+      } else if (c.track === 'audio' && c.mediaUrl) {
+        seeded.push({
+          id: `bin-seed-${c.id}`,
+          name: c.name,
+          kind: 'audio',
+          mediaUrl: c.mediaUrl,
+          durationSec: c.sourceDurationSec || c.durationSec || 8,
+        });
+      }
+    }
+    return seeded;
+  });
+  const [isImportingMedia, setIsImportingMedia] = useState(false);
+  const [draggingBinItem, setDraggingBinItem] = useState<MediaBinItem | null>(null);
+  const [timelineDropPreview, setTimelineDropPreview] = useState<{
+    track: VideoClip['track'];
+    startSec: number;
+    durationSec: number;
+    label: string;
+  } | null>(null);
+  const quickImportInputRef = useRef<HTMLInputElement | null>(null);
 
   const commitClips = (nextClips: VideoClip[]) => {
     setClipPast((prev) => [...prev.slice(-39), structuredClone(clipsRef.current)]);
@@ -1165,92 +1219,194 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     }
   };
 
-  const ingestTimelineMediaFiles = async (fileList: FileList | File[]) => {
+  const ingestFilesToMediaBin = async (
+    fileList: FileList | File[],
+    alsoAddToTimeline = true,
+    dropOverride?: { track: VideoClip['track']; startSec: number }
+  ) => {
     const files = Array.from(fileList);
     if (files.length === 0) return;
 
-    let currentClips = [...clipsRef.current];
-    let addedCount = 0;
-    let firstAdded: VideoClip | null = null;
+    setIsImportingMedia(true);
+    const importedItems: MediaBinItem[] = [];
 
-    for (const file of files) {
-      const isVideo = file.type.startsWith('video/');
-      const isAudio = file.type.startsWith('audio/');
-      const isImage = file.type.startsWith('image/');
-      if (!isVideo && !isAudio && !isImage) continue;
+    try {
+      for (let idx = 0; idx < files.length; idx += 1) {
+        const file = files[idx];
+        const isVideo = file.type.startsWith('video/') || /\.(mp4|mov|webm|mkv)$/i.test(file.name);
+        const isAudio = file.type.startsWith('audio/') || /\.(mp3|wav|m4a|ogg)$/i.test(file.name);
+        const isImage = file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(file.name);
+        if (!isVideo && !isAudio && !isImage) continue;
 
-      const url = URL.createObjectURL(file);
-      const track: VideoClip['track'] = isAudio ? 'audio' : 'video';
-      const existingEnd = currentClips
-        .filter((c) => c.track === track)
-        .reduce((max, c) => Math.max(max, c.startSec + c.durationSec), 0);
+        const url = URL.createObjectURL(file);
+        let durationSec = isImage ? 4.5 : 6;
+        let thumbnailSrc: string | undefined = isImage ? url : undefined;
+        let finalMediaUrl: string | undefined = isVideo || isAudio ? url : undefined;
+        let width: number | undefined;
+        let height: number | undefined;
 
-      let durationSec = 5;
-      let sourceDurationSec: number | undefined;
-      let thumbnailSrc: string | undefined = isImage ? url : undefined;
-      let finalMediaUrl: string | undefined = isVideo || isAudio ? url : undefined;
-
-      if (isVideo) {
-        const probed = await probeVideoFile(url);
-        durationSec = probed.durationSec;
-        sourceDurationSec = probed.durationSec;
-        thumbnailSrc = probed.thumbnailSrc;
-      } else if (isAudio) {
-        const dur = await probeAudioFile(url);
-        durationSec = dur;
-        sourceDurationSec = dur;
-        if (file.size < 4 * 1024 * 1024) {
-          finalMediaUrl = await new Promise<string>((resolve) => {
-            const r = new FileReader();
-            r.onload = () => resolve(String(r.result || url));
-            r.onerror = () => resolve(url);
-            r.readAsDataURL(file);
-          });
+        if (isVideo) {
+          const probed = await probeVideoFile(url);
+          durationSec = probed.durationSec;
+          thumbnailSrc = probed.thumbnailSrc;
+          width = probed.width;
+          height = probed.height;
+        } else if (isImage) {
+          const dims = await probeImageDimensions(url);
+          width = dims.width;
+          height = dims.height;
+        } else if (isAudio) {
+          durationSec = await probeAudioFile(url);
+          if (file.size < 4 * 1024 * 1024) {
+            finalMediaUrl = await new Promise<string>((resolve) => {
+              const r = new FileReader();
+              r.onload = () => resolve(String(r.result || url));
+              r.onerror = () => resolve(url);
+              r.readAsDataURL(file);
+            });
+          }
         }
-      }
 
-      const newClip: VideoClip = {
-        id: `clip-up-${Date.now()}-${addedCount}`,
-        name: file.name,
-        track,
-        startSec: Number(existingEnd.toFixed(1)),
-        durationSec,
-        sourceStartSec: 0,
-        sourceDurationSec,
-        transition: 'none',
-        color: isAudio ? '#10b981' : '#6366f1',
-        label: file.name.replace(/\.[^.]+$/, ''),
-        mediaUrl: finalMediaUrl,
-        thumbnailSrc,
-        speed: 1,
-        volume: 100,
-      };
-      currentClips = [...currentClips, newClip];
-      if (!firstAdded) firstAdded = newClip;
-      addedCount += 1;
+        importedItems.push({
+          id: `bin-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+          name: file.name,
+          kind: isVideo ? 'video' : isAudio ? 'audio' : 'image',
+          mediaUrl: finalMediaUrl,
+          thumbnailSrc,
+          durationSec,
+          width,
+          height,
+          fileSizeBytes: file.size,
+        });
+      }
+    } finally {
+      setIsImportingMedia(false);
     }
 
-    if (addedCount === 0) {
-      flashCutNotice('Choose MP4, WebM, MP3, WAV, PNG, or JPG files.');
+    if (importedItems.length === 0) {
+      flashCutNotice('Choose MP4, MOV, WebM, PNG, JPG, MP3, or WAV files.');
       return;
     }
-    commitClips(currentClips);
+
+    // Always store imported files in the persistent CapCut Media Bin!
+    setMediaBin((prev) => [...importedItems, ...prev]);
+
+    if (!alsoAddToTimeline) {
+      flashCutNotice(
+        importedItems.length === 1
+          ? `Imported "${importedItems[0].name}" to Media Bin — click + or drag onto Timeline!`
+          : `Imported ${importedItems.length} files to Media Bin — click + Add All or drag onto Timeline!`
+      );
+      return;
+    }
+
+    const hadVideoBefore = clipsRef.current.some((c) => c.track === 'video');
+    let nextClips = [...clipsRef.current];
+    let firstAdded: VideoClip | null = null;
+
+    for (let i = 0; i < importedItems.length; i += 1) {
+      const item = importedItems[i];
+      const built = buildClipFromMediaBinItem(nextClips, item, {
+        mode: dropOverride && i === 0 ? 'drop' : 'append',
+        dropStartSec: dropOverride && i === 0 ? dropOverride.startSec : undefined,
+        targetTrack: dropOverride && i === 0 ? dropOverride.track : undefined,
+        addTransition: importedItems.length > 1,
+      });
+      nextClips = [...nextClips, built];
+      if (!firstAdded) firstAdded = built;
+    }
+
+    commitClips(nextClips);
     if (firstAdded) {
       setSelectedClipId(firstAdded.id);
       setPlayhead(firstAdded.startSec);
     }
     setInspectorTab('clip');
+
+    // CapCut Auto-Aspect Match on first real video!
+    const firstVisual = importedItems.find((m) => m.kind === 'video' && m.width && m.height);
+    if (!hadVideoBefore && firstVisual?.width && firstVisual?.height) {
+      const matched = detectBestAspectRatio(firstVisual.width, firstVisual.height);
+      if (matched !== aspectRatio) {
+        handleChangeAspectRatio(matched);
+      }
+    }
+
     flashCutNotice(
-      addedCount === 1 && firstAdded
-        ? `Added "${firstAdded.name}" (${firstAdded.durationSec}s) — ready to Cut, Trim & Play!`
-        : `Added ${addedCount} media files to timeline!`
+      importedItems.length === 1 && firstAdded
+        ? `Added "${firstAdded.name}" (${firstAdded.durationSec}s) to Timeline & Media Bin!`
+        : `Added ${importedItems.length} clips to Timeline & Media Bin!`
     );
+  };
+
+  const handleAddBinItemToTimeline = (
+    item: MediaBinItem,
+    mode: MediaPlacementMode,
+    dropOpts?: { track: VideoClip['track']; startSec: number }
+  ) => {
+    const hadVideoBefore = clipsRef.current.some((c) => c.track === 'video');
+    const built = buildClipFromMediaBinItem(clipsRef.current, item, {
+      mode,
+      playheadSec: playhead,
+      dropStartSec: dropOpts?.startSec,
+      targetTrack: dropOpts?.track,
+      addTransition: mode === 'append',
+    });
+    commitClips([...clipsRef.current, built]);
+    setSelectedClipId(built.id);
+    setPlayhead(built.startSec);
+    setInspectorTab('clip');
+
+    if (!hadVideoBefore && built.track === 'video' && item.width && item.height) {
+      const matched = detectBestAspectRatio(item.width, item.height);
+      if (matched !== aspectRatio) {
+        handleChangeAspectRatio(matched);
+      }
+    }
+
+    if (mode === 'overlay') {
+      flashCutNotice(`Added "${item.name}" as PIP Overlay at ${formatTimecode(built.startSec)}!`);
+    } else if (mode === 'extract-audio') {
+      flashCutNotice(`Extracted audio from "${item.name}" onto Audio track!`);
+    } else if (mode === 'drop') {
+      flashCutNotice(`Dropped "${item.name}" onto ${built.track} track at ${formatTimecode(built.startSec)}!`);
+    } else {
+      flashCutNotice(`Added "${item.name}" (${built.durationSec}s) to Timeline!`);
+    }
+  };
+
+  const handleBatchAddBinToTimeline = (items: MediaBinItem[]) => {
+    if (items.length === 0) return;
+    const hadVideoBefore = clipsRef.current.some((c) => c.track === 'video');
+    const next = batchAppendMediaItemsToTimeline(clipsRef.current, items, true);
+    commitClips(next);
+    const firstNew = next[clipsRef.current.length];
+    if (firstNew) {
+      setSelectedClipId(firstNew.id);
+      setPlayhead(firstNew.startSec);
+    }
+    const firstVid = items.find((m) => m.kind === 'video' && m.width && m.height);
+    if (!hadVideoBefore && firstVid?.width && firstVid?.height) {
+      const matched = detectBestAspectRatio(firstVid.width, firstVid.height);
+      if (matched !== aspectRatio) handleChangeAspectRatio(matched);
+    }
+    setInspectorTab('clip');
+    flashCutNotice(`Added all ${items.length} Media Bin clips to Timeline with smooth crossfades!`);
+  };
+
+  const handleRemoveBinItem = (itemId: string) => {
+    setMediaBin((prev) => prev.filter((m) => m.id !== itemId));
+    flashCutNotice('Removed item from Media Bin.');
+  };
+
+  const ingestTimelineMediaFiles = async (fileList: FileList | File[]) => {
+    await ingestFilesToMediaBin(fileList, true);
   };
 
   const handleUploadTimelineMedia = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (files && files.length > 0) {
-      await ingestTimelineMediaFiles(files);
+      await ingestFilesToMediaBin(files, true);
     }
     e.target.value = '';
   };
@@ -2027,12 +2183,29 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
           </div>
         </div>
       )}
+      {/* Hidden quick-import input used by empty monitor & empty timeline drop banner */}
+      <input
+        ref={quickImportInputRef}
+        type="file"
+        multiple
+        accept="video/*,audio/*,image/*,.mp4,.mov,.webm,.png,.jpg,.jpeg,.webp,.mp3,.wav,.m4a"
+        hidden
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            void ingestFilesToMediaBin(e.target.files, true);
+          }
+          e.target.value = '';
+        }}
+      />
+
       {/* Upper 3-Column Studio Workspace: Media/Stickers/FX Dock | Cinematic Monitor | Inspector */}
       <div style={{ display: 'flex', flex: 1, overflow: 'hidden', minHeight: 0 }}>
         {/* Left Creative Media Hub: Media | Audio | Stickers | Effects | Filters | Animate */}
         {!theaterMode && (
           <CapCutMediaHub
             initialTab={focusMode === 'audio' ? 'audio' : 'media'}
+            mediaBin={mediaBin}
+            isImportingMedia={isImportingMedia}
             previewThumbSrc={activeVideoClip?.thumbnailSrc || clips.find((c) => c.track === 'video' && c.thumbnailSrc)?.thumbnailSrc}
             stageFilterId={stageFilterId}
             stageEffectId={stageEffectId}
@@ -2082,6 +2255,15 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                   ? selectedClip
                   : activeVideoClip || clips.find((c) => c.track === 'video');
               if (targetVid) handleApplyTransitionToAllCuts(targetVid);
+            }}
+            onImportToBin={(files, alsoAdd) => void ingestFilesToMediaBin(files, Boolean(alsoAdd))}
+            onAddBinItemToTimeline={(item, mode) => handleAddBinItemToTimeline(item, mode)}
+            onBatchAddBinToTimeline={handleBatchAddBinToTimeline}
+            onRemoveBinItem={handleRemoveBinItem}
+            onStartDragMediaItem={(item) => setDraggingBinItem(item)}
+            onEndDragMediaItem={() => {
+              setDraggingBinItem(null);
+              setTimelineDropPreview(null);
             }}
             onUploadFiles={handleUploadTimelineMedia}
             onToggleMicRecord={() => void handleToggleMicRecord()}
@@ -2541,11 +2723,53 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                     }}
                   />
                 ) : (
-                  <div style={{ textAlign: 'center', padding: 16 }}>
-                    <Film size={32} color="var(--text-muted)" style={{ marginBottom: 6 }} />
-                    <div className="subtext-meta">
-                      {activeVideoClip?.label || `Blank Gap · ${formatTimecode(playhead)}`}
+                  <div
+                    style={{
+                      textAlign: 'center',
+                      padding: 18,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: 10,
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 44,
+                        height: 44,
+                        borderRadius: 14,
+                        background: 'rgba(154, 242, 193, 0.1)',
+                        border: '1px solid rgba(154, 242, 193, 0.3)',
+                        display: 'grid',
+                        placeItems: 'center',
+                        color: 'var(--accent)',
+                      }}
+                    >
+                      <Film size={22} />
+                    </span>
+                    <div style={{ fontSize: 12.5, fontWeight: 700, color: '#E2E8F0' }}>
+                      {activeVideoClip?.label || (clips.length === 0 ? 'Add Video to Start Editing' : `Blank Gap · ${formatTimecode(playhead)}`)}
                     </div>
+                    {clips.length === 0 && (
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          style={{ fontSize: 11 }}
+                          onClick={() => quickImportInputRef.current?.click()}
+                        >
+                          <Upload size={12} /> Import Video
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ fontSize: 11 }}
+                          onClick={() => handleAddBinItemToTimeline(CAPCUT_STOCK_LIBRARY[0], 'append')}
+                        >
+                          <Plus size={12} /> Try Starter Clip
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -2836,6 +3060,34 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                             : place === 'bottom'
                               ? { bottom: 56, left: 16, right: 16, textAlign: 'center', transform: animTransform }
                               : { top: 20, left: 16, right: 16, textAlign: 'center', transform: animTransform };
+
+                if (ov.mediaUrl) {
+                  const pipW = Math.round(stageDims.width * 0.36 * scaleFactor);
+                  const pipH = Math.round(stageDims.height * 0.36 * scaleFactor);
+                  return (
+                    <video
+                      key={ov.id}
+                      src={ov.mediaUrl}
+                      muted={masterMuted || Boolean(ov.muted)}
+                      playsInline
+                      autoPlay={isPlaying}
+                      loop
+                      style={{
+                        position: 'absolute',
+                        ...posStyle,
+                        opacity: combinedOvOpacity,
+                        width: pipW,
+                        height: pipH,
+                        objectFit: 'cover',
+                        borderRadius: 12,
+                        border: '2px solid rgba(255,255,255,0.28)',
+                        boxShadow: '0 12px 30px rgba(0,0,0,0.72)',
+                        pointerEvents: 'none',
+                        zIndex: 6,
+                      }}
+                    />
+                  );
+                }
 
                 if (ov.overlaySrc) {
                   const baseSize = Math.round(Math.min(stageDims.width, stageDims.height) * 0.24 * scaleFactor);
@@ -4954,17 +5206,124 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                   </div>
 
                   <div
+                    onDragOver={(e) => {
+                      const hasBinDrag = Boolean(draggingBinItem);
+                      const hasFiles = e.dataTransfer?.types?.includes('Files');
+                      if (!hasBinDrag && !hasFiles) return;
+                      if (tr.id !== 'video' && tr.id !== 'text' && tr.id !== 'audio') return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const laneRect = e.currentTarget.getBoundingClientRect();
+                      const rawSec = Math.max(0, (e.clientX - laneRect.left) / pxPerSec);
+                      const snapTargets = [
+                        0,
+                        playhead,
+                        ...clipsRef.current.flatMap((c) => [c.startSec, Number((c.startSec + c.durationSec).toFixed(2))]),
+                      ];
+                      const snapped = snapEnabled
+                        ? snapTimeToTargets(rawSec, snapTargets, 0.3).snappedSec
+                        : Number(rawSec.toFixed(1));
+                      setTimelineDropPreview({
+                        track: tr.id,
+                        startSec: snapped,
+                        durationSec: draggingBinItem?.durationSec || 5,
+                        label: draggingBinItem?.name || 'Drop Media',
+                      });
+                    }}
+                    onDragLeave={(e) => {
+                      if (e.currentTarget === e.target && timelineDropPreview?.track === tr.id) {
+                        setTimelineDropPreview(null);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      if (tr.id !== 'video' && tr.id !== 'text' && tr.id !== 'audio') return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const laneRect = e.currentTarget.getBoundingClientRect();
+                      const rawSec = Math.max(0, (e.clientX - laneRect.left) / pxPerSec);
+                      const snapTargets = [
+                        0,
+                        playhead,
+                        ...clipsRef.current.flatMap((c) => [c.startSec, Number((c.startSec + c.durationSec).toFixed(2))]),
+                      ];
+                      const dropSec = snapEnabled
+                        ? snapTimeToTargets(rawSec, snapTargets, 0.3).snappedSec
+                        : Number(rawSec.toFixed(1));
+                      setTimelineDropPreview(null);
+
+                      // 1. Dropped from CapCut Media Bin or Stock Library!
+                      const binId = e.dataTransfer.getData('application/x-cuttool-bin-id');
+                      const binItem =
+                        draggingBinItem ||
+                        mediaBin.find((m) => m.id === binId) ||
+                        CAPCUT_STOCK_LIBRARY.find((m) => m.id === binId);
+                      if (binItem) {
+                        setDraggingBinItem(null);
+                        handleAddBinItemToTimeline(
+                          binItem,
+                          tr.id === 'text' ? 'overlay' : 'drop',
+                          { track: tr.id, startSec: dropSec }
+                        );
+                        return;
+                      }
+
+                      // 2. Dropped raw files straight from Windows Explorer onto this exact track!
+                      if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                        void ingestFilesToMediaBin(e.dataTransfer.files, true, {
+                          track: tr.id,
+                          startSec: dropSec,
+                        });
+                      }
+                    }}
                     style={{
                       position: 'relative',
                       height: 27,
                       flex: 1,
                       minWidth: totalDuration * pxPerSec,
-                      background: 'rgba(255, 255, 255, 0.03)',
-                      border: '1px solid rgba(255, 255, 255, 0.05)',
+                      background:
+                        timelineDropPreview?.track === tr.id
+                          ? 'rgba(154, 242, 193, 0.1)'
+                          : 'rgba(255, 255, 255, 0.03)',
+                      border:
+                        timelineDropPreview?.track === tr.id
+                          ? '1.5px dashed rgba(154, 242, 193, 0.72)'
+                          : '1px solid rgba(255, 255, 255, 0.05)',
                       borderRadius: 7,
                       opacity: isMuted || (soloTrack && !isSolo) ? 0.38 : 1,
+                      transition: 'background 0.12s ease, border-color 0.12s ease',
                     }}
                   >
+                    {/* Live Glowing CapCut Drag-and-Drop Ghost Clip */}
+                    {timelineDropPreview?.track === tr.id && (
+                      <div
+                        aria-hidden="true"
+                        style={{
+                          position: 'absolute',
+                          left: timelineDropPreview.startSec * pxPerSec,
+                          width: Math.max(54, timelineDropPreview.durationSec * pxPerSec),
+                          top: 2,
+                          bottom: 2,
+                          borderRadius: 6,
+                          background: 'rgba(154, 242, 193, 0.24)',
+                          border: '1.5px dashed #9AF2C1',
+                          boxShadow: '0 0 18px rgba(154, 242, 193, 0.45)',
+                          color: '#E6FFF2',
+                          fontSize: 10,
+                          fontWeight: 700,
+                          padding: '0 8px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          overflow: 'hidden',
+                          whiteSpace: 'nowrap',
+                          pointerEvents: 'none',
+                          zIndex: 14,
+                        }}
+                      >
+                        <Plus size={11} />
+                        {timelineDropPreview.label.replace(/\.[^.]+$/, '')} · {formatTimecode(timelineDropPreview.startSec)}
+                      </div>
+                    )}
                     {trackClips.map((clip) => {
                       const selected = clip.id === selectedClipId;
                       const clipWidthPx = Math.max(38, clip.durationSec * pxPerSec);
@@ -5285,6 +5644,41 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                 </div>
               );
             })}
+
+            {/* CapCut Empty Timeline Interactive Drop Prompt (when 0 clips exist) */}
+            {clips.length === 0 && !timelineDropPreview && !draggingBinItem && !isDraggingMedia && (
+              <button
+                type="button"
+                onClick={() => quickImportInputRef.current?.click()}
+                style={{
+                  position: 'absolute',
+                  left: 146,
+                  top: 14,
+                  right: 24,
+                  maxWidth: 660,
+                  height: 112,
+                  borderRadius: 14,
+                  border: '1.5px dashed rgba(154, 242, 193, 0.36)',
+                  background: 'rgba(10, 15, 26, 0.78)',
+                  backdropFilter: 'blur(8px)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  zIndex: 10,
+                  color: '#E2E8F0',
+                  cursor: 'pointer',
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13, fontWeight: 700, color: 'var(--accent)' }}>
+                  <Upload size={15} /> Drag material here and start to create
+                </span>
+                <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                  Drag any clip from the Media Bin on the left, drop MP4 / MOV / Photo / MP3 from your PC, or click here to import.
+                </span>
+              </button>
+            )}
           </div>
         </div>
       </div>

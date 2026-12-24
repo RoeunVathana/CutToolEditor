@@ -5,6 +5,9 @@ import {
   Check,
   Clapperboard,
   Film,
+  FolderPlus,
+  Layers,
+  Loader2,
   Mic,
   Music,
   Pause,
@@ -19,11 +22,18 @@ import {
   Square,
   Star,
   Sticker,
+  Trash2,
   Type,
   Undo2,
   Upload,
 } from 'lucide-react';
 import type { ClipTransition, VideoClip } from '../../types/studio';
+import {
+  CAPCUT_STOCK_LIBRARY,
+  formatResolutionBadge,
+  type MediaBinItem,
+  type MediaPlacementMode,
+} from '../../utils/capcutMediaBin';
 import {
   resolveSongAudioUrl,
   searchStudioAssets,
@@ -64,6 +74,8 @@ export type HoverPreviewPayload =
 
 interface CapCutMediaHubProps {
   initialTab?: CapCutHubTab;
+  mediaBin: MediaBinItem[];
+  isImportingMedia?: boolean;
   previewThumbSrc?: string;
   stageFilterId: string;
   stageEffectId: string;
@@ -82,6 +94,12 @@ interface CapCutMediaHubProps {
   onSelectEffect: (effectId: string, label: string) => void;
   onApplyTransition: (transitionId: ClipTransition) => void;
   onApplyTransitionAllCuts: () => void;
+  onImportToBin: (files: FileList | File[], alsoAddToTimeline?: boolean) => void;
+  onAddBinItemToTimeline: (item: MediaBinItem, mode: MediaPlacementMode) => void;
+  onBatchAddBinToTimeline: (items: MediaBinItem[]) => void;
+  onRemoveBinItem: (itemId: string) => void;
+  onStartDragMediaItem: (item: MediaBinItem) => void;
+  onEndDragMediaItem: () => void;
   onUploadFiles: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onToggleMicRecord: () => void;
   onInsertCanvasScene?: () => void;
@@ -137,8 +155,260 @@ const QUICK_SFX_LIST = [
   { name: 'Cinematic Riser', dur: 2.0, color: '#38bdf8' },
 ];
 
+const CapCutMediaTile: React.FC<{
+  item: MediaBinItem;
+  onAdd: (item: MediaBinItem, mode: MediaPlacementMode) => void;
+  onRemove?: (id: string) => void;
+  onDragStartItem: (item: MediaBinItem) => void;
+  onDragEndItem: () => void;
+}> = ({ item, onAdd, onRemove, onDragStartItem, onDragEndItem }) => {
+  const [scrubPct, setScrubPct] = useState<number | null>(null);
+  const scrubVidRef = useRef<HTMLVideoElement | null>(null);
+  const resBadge = formatResolutionBadge(item.width, item.height);
+
+  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (item.kind !== 'video' || !item.mediaUrl) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+    setScrubPct(pct);
+    const v = scrubVidRef.current;
+    if (v && Number.isFinite(v.duration) && v.duration > 0.1) {
+      try {
+        v.currentTime = pct * v.duration;
+      } catch {
+        // ignore seek before ready
+      }
+    }
+  };
+
+  return (
+    <div
+      className="capcut-tile"
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.effectAllowed = 'copy';
+        e.dataTransfer.setData('application/x-cuttool-bin-id', item.id);
+        e.dataTransfer.setData('text/plain', item.name);
+        onDragStartItem(item);
+      }}
+      onDragEnd={onDragEndItem}
+      title={`${item.name} (${item.durationSec}s) — Drag onto Timeline or click + to add`}
+      style={{ cursor: 'grab' }}
+    >
+      <div
+        className="capcut-tile-thumb"
+        style={{ aspectRatio: '16 / 10', background: '#0B0F19' }}
+        onMouseMove={handleMouseMove}
+        onMouseLeave={() => setScrubPct(null)}
+        onClick={() => onAdd(item, 'append')}
+      >
+        {item.kind === 'video' && item.mediaUrl && scrubPct !== null ? (
+          <video
+            ref={scrubVidRef}
+            src={item.mediaUrl}
+            muted
+            playsInline
+            preload="metadata"
+            style={{ width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none' }}
+          />
+        ) : item.thumbnailSrc ? (
+          <img
+            src={item.thumbnailSrc}
+            alt={item.name}
+            style={{ width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none' }}
+          />
+        ) : item.kind === 'audio' ? (
+          <div
+            style={{
+              width: '100%',
+              height: '100%',
+              background: 'linear-gradient(135deg, rgba(16,185,129,0.28), rgba(6,182,212,0.22))',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 4,
+            }}
+          >
+            <Music size={22} color="#9AF2C1" />
+            <span style={{ fontSize: 9.5, fontFamily: 'var(--mono)', color: '#CBD5E1' }}>AUDIO</span>
+          </div>
+        ) : (
+          <Film size={22} color="#64748B" />
+        )}
+
+        {/* Top-left Type / Resolution Badge */}
+        <span
+          style={{
+            position: 'absolute',
+            top: 4,
+            left: 4,
+            zIndex: 3,
+            padding: '1.5px 5px',
+            borderRadius: 5,
+            fontSize: 8.5,
+            fontWeight: 800,
+            fontFamily: 'var(--mono)',
+            background: 'rgba(6, 10, 18, 0.82)',
+            color:
+              item.kind === 'video' ? '#9AF2C1' : item.kind === 'audio' ? '#38BDF8' : '#BCA6FF',
+            border: '1px solid rgba(255,255,255,0.12)',
+          }}
+        >
+          {item.kind === 'video' ? (resBadge || 'VID') : item.kind === 'audio' ? 'AUD' : 'IMG'}
+        </span>
+
+        {/* Hover Quick-Action Chips: PIP Overlay & Extract Audio / Delete */}
+        <div
+          style={{
+            position: 'absolute',
+            top: 4,
+            right: 4,
+            zIndex: 5,
+            display: 'flex',
+            gap: 3,
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {item.kind !== 'audio' && (
+            <button
+              type="button"
+              className="capcut-tile-fav"
+              style={{
+                position: 'static',
+                width: 'auto',
+                height: 20,
+                padding: '0 5px',
+                borderRadius: 5,
+                fontSize: 8.5,
+                fontWeight: 800,
+                color: '#F472B6',
+              }}
+              title="Add as Picture-in-Picture Overlay on Overlay track"
+              onClick={() => onAdd(item, 'overlay')}
+            >
+              <Layers size={10} />
+            </button>
+          )}
+          {item.kind === 'video' && item.mediaUrl && (
+            <button
+              type="button"
+              className="capcut-tile-fav"
+              style={{
+                position: 'static',
+                width: 20,
+                height: 20,
+                borderRadius: 5,
+                color: '#34D399',
+              }}
+              title="Extract audio to Audio track"
+              onClick={() => onAdd(item, 'extract-audio')}
+            >
+              <Music size={10} />
+            </button>
+          )}
+          {!item.isStock && onRemove && (
+            <button
+              type="button"
+              className="capcut-tile-fav"
+              style={{
+                position: 'static',
+                width: 20,
+                height: 20,
+                borderRadius: 5,
+                color: '#FCA5A5',
+              }}
+              title="Remove from Media Bin"
+              onClick={() => onRemove(item.id)}
+            >
+              <Trash2 size={10} />
+            </button>
+          )}
+        </div>
+
+        {/* Duration Badge bottom-left */}
+        <span
+          style={{
+            position: 'absolute',
+            left: 5,
+            bottom: 5,
+            zIndex: 3,
+            padding: '1.5px 5px',
+            borderRadius: 4,
+            fontSize: 9,
+            fontWeight: 700,
+            fontFamily: 'var(--mono)',
+            background: 'rgba(6, 10, 18, 0.84)',
+            color: '#F8FAFC',
+          }}
+        >
+          {formatSongDuration(item.durationSec)}
+        </span>
+
+        {/* CapCut Floating + Add to Main Track button */}
+        <button
+          type="button"
+          className="capcut-tile-plus"
+          title="Add to Timeline Main Track"
+          onClick={(e) => {
+            e.stopPropagation();
+            onAdd(item, 'append');
+          }}
+        >
+          <Plus size={13} strokeWidth={2.6} />
+        </button>
+
+        {/* Live Video Hover-Scrub Bar */}
+        {scrubPct !== null && (
+          <>
+            <div
+              style={{
+                position: 'absolute',
+                top: 0,
+                bottom: 0,
+                left: `${scrubPct * 100}%`,
+                width: 1.5,
+                background: '#9AF2C1',
+                boxShadow: '0 0 8px #9AF2C1',
+                pointerEvents: 'none',
+                zIndex: 6,
+              }}
+            />
+            <div
+              style={{
+                position: 'absolute',
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: 2.5,
+                background: 'rgba(255,255,255,0.18)',
+                pointerEvents: 'none',
+                zIndex: 6,
+              }}
+            >
+              <div
+                style={{
+                  width: `${scrubPct * 100}%`,
+                  height: '100%',
+                  background: '#9AF2C1',
+                }}
+              />
+            </div>
+          </>
+        )}
+      </div>
+
+      <span className="capcut-tile-label" title={item.name}>
+        {item.name.replace(/\.[^.]+$/, '')}
+      </span>
+    </div>
+  );
+};
+
 export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
   initialTab = 'media',
+  mediaBin,
+  isImportingMedia = false,
   previewThumbSrc,
   stageFilterId,
   stageEffectId,
@@ -157,6 +427,12 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
   onSelectEffect,
   onApplyTransition,
   onApplyTransitionAllCuts,
+  onImportToBin,
+  onAddBinItemToTimeline,
+  onBatchAddBinToTimeline,
+  onRemoveBinItem,
+  onStartDragMediaItem,
+  onEndDragMediaItem,
   onUploadFiles,
   onToggleMicRecord,
   onInsertCanvasScene,
@@ -173,6 +449,10 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
   onNotice,
 }) => {
   const [tab, setTab] = useState<CapCutHubTab>(initialTab);
+  const [mediaSubTab, setMediaSubTab] = useState<'local' | 'library' | 'tools'>('local');
+  const [binFilter, setBinFilter] = useState<'all' | 'video' | 'image' | 'audio'>('all');
+  const [stockCat, setStockCat] = useState<'All' | 'Intro' | 'Background' | 'Product' | 'Minimal'>('All');
+  const [isBinDragOver, setIsBinDragOver] = useState(false);
   const [favs, setFavs] = useState<string[]>(loadCreativeFavorites);
 
   // Audio state
@@ -324,139 +604,363 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
         ))}
       </div>
 
-      {/* ========================= MEDIA TAB ========================= */}
+      {/* ========================= MEDIA TAB (Real CapCut Desktop Import Bin + Stock Library!) ========================= */}
       {tab === 'media' && (
-        <div className="capcut-gallery" style={{ padding: 12, gap: 11 }}>
-          <label
-            className="btn btn-primary"
-            style={{ width: '100%', cursor: 'pointer', padding: '10px 12px', fontSize: 12.5 }}
-          >
-            <Upload size={14} /> Import Videos / Audio / Photos
-            <input
-              type="file"
-              multiple
-              accept="video/*,audio/*,image/*"
-              hidden
-              onChange={onUploadFiles}
-            />
-          </label>
-
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: hasInsertCanvasScene ? '1fr 1fr' : '1fr',
-              gap: 7,
-            }}
-          >
+        <div className="capcut-body">
+          <nav className="capcut-sidebar" aria-label="Media sections">
             <button
               type="button"
-              className={isRecordingMic ? 'btn btn-danger btn-sm' : 'btn btn-ai btn-sm'}
-              style={{ fontSize: 11.5, padding: '8px 8px' }}
-              onClick={onToggleMicRecord}
+              className={`capcut-cat-btn${mediaSubTab === 'local' ? ' active' : ''}`}
+              onClick={() => setMediaSubTab('local')}
             >
-              {isRecordingMic ? (
-                <>
-                  <Square size={11} fill="currentColor" /> Stop ({micRecordSec}s)
-                </>
-              ) : (
-                <>
-                  <Mic size={12} color="var(--accent)" /> Record Voice
-                </>
+              Import ({mediaBin.length})
+            </button>
+            <button
+              type="button"
+              className={`capcut-cat-btn${mediaSubTab === 'library' ? ' active' : ''}`}
+              onClick={() => setMediaSubTab('library')}
+            >
+              Library
+            </button>
+            <button
+              type="button"
+              className={`capcut-cat-btn${mediaSubTab === 'tools' ? ' active' : ''}`}
+              onClick={() => setMediaSubTab('tools')}
+            >
+              Create &amp; Rec
+            </button>
+
+            <div style={{ height: 1, background: 'rgba(255,255,255,0.07)', margin: '6px 4px' }} />
+
+            {mediaSubTab === 'local' && (
+              <>
+                {(
+                  [
+                    ['all', 'All'],
+                    ['video', 'Videos'],
+                    ['image', 'Photos'],
+                    ['audio', 'Audio'],
+                  ] as const
+                ).map(([fid, label]) => (
+                  <button
+                    key={fid}
+                    type="button"
+                    className={`capcut-cat-btn${binFilter === fid ? ' active' : ''}`}
+                    style={{ fontSize: 10.5, padding: '5px 8px' }}
+                    onClick={() => setBinFilter(fid)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </>
+            )}
+
+            {mediaSubTab === 'library' && (
+              <>
+                {(['All', 'Intro', 'Background', 'Product', 'Minimal'] as const).map((sc) => (
+                  <button
+                    key={sc}
+                    type="button"
+                    className={`capcut-cat-btn${stockCat === sc ? ' active' : ''}`}
+                    style={{ fontSize: 10.5, padding: '5px 8px' }}
+                    onClick={() => setStockCat(sc)}
+                  >
+                    {sc}
+                  </button>
+                ))}
+              </>
+            )}
+          </nav>
+
+          {/* Local Import Media Bin (CapCut Desktop Style!) */}
+          {mediaSubTab === 'local' && (
+            <div
+              className="capcut-gallery"
+              onDragOver={(e) => {
+                if (!e.dataTransfer.types.includes('Files')) return;
+                e.preventDefault();
+                e.stopPropagation();
+                setIsBinDragOver(true);
+              }}
+              onDragLeave={(e) => {
+                if (e.currentTarget === e.target) setIsBinDragOver(false);
+              }}
+              onDrop={(e) => {
+                setIsBinDragOver(false);
+                if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onImportToBin(e.dataTransfer.files, false);
+                }
+              }}
+            >
+              {/* CapCut Dashed Dropzone / + Import Button */}
+              <label
+                className={`upload-dropzone${isBinDragOver ? ' dragging' : ''}`}
+                style={{
+                  padding: mediaBin.length > 0 ? '11px 10px' : '24px 12px',
+                  gap: 6,
+                  borderRadius: 13,
+                }}
+              >
+                {isImportingMedia ? (
+                  <Loader2 size={20} color="var(--accent)" style={{ animation: 'spin 1s linear infinite' }} />
+                ) : (
+                  <span
+                    style={{
+                      width: mediaBin.length > 0 ? 28 : 40,
+                      height: mediaBin.length > 0 ? 28 : 40,
+                      borderRadius: 11,
+                      background: 'linear-gradient(135deg, rgba(154,242,193,0.22), rgba(94,234,212,0.14))',
+                      border: '1px solid rgba(154,242,193,0.45)',
+                      display: 'grid',
+                      placeItems: 'center',
+                      color: '#9AF2C1',
+                    }}
+                  >
+                    <FolderPlus size={mediaBin.length > 0 ? 15 : 20} />
+                  </span>
+                )}
+                <div style={{ fontSize: 12, fontWeight: 700, color: '#F8FAFC' }}>
+                  {isImportingMedia ? 'Importing media…' : '+ Import Video, Photo or Audio'}
+                </div>
+                {mediaBin.length === 0 && (
+                  <div style={{ fontSize: 10.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                    Drop MP4, MOV, WebM, PNG, JPG, MP3 or WAV here, then click <strong>+</strong> or drag onto the timeline.
+                  </div>
+                )}
+                <input
+                  type="file"
+                  multiple
+                  accept="video/*,audio/*,image/*,.mp4,.mov,.webm,.png,.jpg,.jpeg,.webp,.mp3,.wav,.m4a"
+                  hidden
+                  onChange={(e) => {
+                    if (e.target.files && e.target.files.length > 0) {
+                      onImportToBin(e.target.files, false);
+                    }
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+
+              {/* Batch Add All + Tip Row */}
+              {mediaBin.length > 0 && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                  <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                    Drag tile to timeline · Hover video to scrub
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    style={{ padding: '3px 8px', fontSize: 10 }}
+                    onClick={() => onBatchAddBinToTimeline(mediaBin)}
+                    title="Add all imported clips sequentially with smooth crossfades"
+                  >
+                    <Plus size={11} /> Add All ({mediaBin.length})
+                  </button>
+                </div>
               )}
-            </button>
-            {hasInsertCanvasScene && onInsertCanvasScene && (
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                style={{ fontSize: 11.5, padding: '8px 8px' }}
-                onClick={onInsertCanvasScene}
+
+              {/* Visual 2-Column CapCut Media Bin Grid */}
+              {(() => {
+                const visibleBin = mediaBin.filter((item) =>
+                  binFilter === 'all' ? true : item.kind === binFilter
+                );
+                if (visibleBin.length === 0) {
+                  return (
+                    <div
+                      style={{
+                        padding: '16px 10px',
+                        borderRadius: 12,
+                        background: 'rgba(255,255,255,0.025)',
+                        border: '1px solid rgba(255,255,255,0.06)',
+                        textAlign: 'center',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                        alignItems: 'center',
+                      }}
+                    >
+                      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        {mediaBin.length === 0
+                          ? 'No local files imported yet — or grab starter scenes from Library!'
+                          : `No ${binFilter} files in your Media Bin.`}
+                      </span>
+                      {mediaBin.length === 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ fontSize: 11 }}
+                          onClick={() => setMediaSubTab('library')}
+                        >
+                          <Film size={12} color="var(--accent)" /> Browse Stock Library →
+                        </button>
+                      )}
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="capcut-grid-2">
+                    {visibleBin.map((item) => (
+                      <CapCutMediaTile
+                        key={item.id}
+                        item={item}
+                        onAdd={onAddBinItemToTimeline}
+                        onRemove={onRemoveBinItem}
+                        onDragStartItem={onStartDragMediaItem}
+                        onDragEndItem={onEndDragMediaItem}
+                      />
+                    ))}
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+
+          {/* CapCut Built-in Stock Library (Drag or click + to add!) */}
+          {mediaSubTab === 'library' && (
+            <div className="capcut-gallery">
+              <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                Click <strong>+</strong> or drag any stock clip directly onto your timeline.
+              </div>
+              <div className="capcut-grid-2">
+                {CAPCUT_STOCK_LIBRARY.filter((s) =>
+                  stockCat === 'All' ? true : s.stockCategory === stockCat
+                ).map((item) => (
+                  <CapCutMediaTile
+                    key={item.id}
+                    item={item}
+                    onAdd={onAddBinItemToTimeline}
+                    onDragStartItem={onStartDragMediaItem}
+                    onDragEndItem={onEndDragMediaItem}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Create, Record Voice, Design Page, Credits Roll & Shortcuts */}
+          {mediaSubTab === 'tools' && (
+            <div className="capcut-gallery" style={{ gap: 10 }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: hasInsertCanvasScene ? '1fr 1fr' : '1fr',
+                  gap: 7,
+                }}
               >
-                <Sparkles size={12} color="var(--accent-secondary)" /> + Design Page
-              </button>
-            )}
-          </div>
+                <button
+                  type="button"
+                  className={isRecordingMic ? 'btn btn-danger btn-sm' : 'btn btn-ai btn-sm'}
+                  style={{ fontSize: 11, padding: '8px 6px' }}
+                  onClick={onToggleMicRecord}
+                >
+                  {isRecordingMic ? (
+                    <>
+                      <Square size={11} fill="currentColor" /> Stop ({micRecordSec}s)
+                    </>
+                  ) : (
+                    <>
+                      <Mic size={12} color="var(--accent)" /> Record Mic
+                    </>
+                  )}
+                </button>
+                {hasInsertCanvasScene && onInsertCanvasScene && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ fontSize: 11, padding: '8px 6px' }}
+                    onClick={onInsertCanvasScene}
+                  >
+                    <Sparkles size={12} color="var(--accent-secondary)" /> + Design
+                  </button>
+                )}
+              </div>
 
-          <div className="panel-section">
-            <div className="panel-title">Quick Add to Tracks</div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-              <button className="btn btn-secondary btn-sm" onClick={() => onQuickAddClip('video')}>
-                <Film size={12} color="#818cf8" /> Scene
-              </button>
-              <button className="btn btn-secondary btn-sm" onClick={() => onQuickAddClip('text')}>
-                <Type size={12} color="#f472b6" /> Title
-              </button>
-              <button className="btn btn-secondary btn-sm" onClick={() => onQuickAddClip('caption')}>
-                <Captions size={12} color="#fbbf24" /> Subtitle
-              </button>
-              <button className="btn btn-secondary btn-sm" onClick={() => setTab('audio')}>
-                <Music size={12} color="#34d399" /> Browse Songs
-              </button>
-            </div>
-            <button
-              type="button"
-              className="btn btn-ai btn-sm"
-              style={{ width: '100%', fontSize: 11.5, marginTop: 4 }}
-              onClick={onAddCreditsRoll}
-            >
-              <Clapperboard size={13} color="var(--accent)" /> + Add Credits Roll Animation
-            </button>
-          </div>
+              <div className="panel-section">
+                <div className="panel-title">Quick Add to Tracks</div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                  <button className="btn btn-secondary btn-sm" onClick={() => onQuickAddClip('video')}>
+                    <Film size={12} color="#818cf8" /> Scene
+                  </button>
+                  <button className="btn btn-secondary btn-sm" onClick={() => onQuickAddClip('text')}>
+                    <Type size={12} color="#f472b6" /> Title
+                  </button>
+                  <button className="btn btn-secondary btn-sm" onClick={() => onQuickAddClip('caption')}>
+                    <Captions size={12} color="#fbbf24" /> Subtitle
+                  </button>
+                  <button className="btn btn-secondary btn-sm" onClick={() => setTab('audio')}>
+                    <Music size={12} color="#34d399" /> Songs
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ai btn-sm"
+                  style={{ width: '100%', fontSize: 11, marginTop: 4 }}
+                  onClick={onAddCreditsRoll}
+                >
+                  <Clapperboard size={13} color="var(--accent)" /> + Credits Roll
+                </button>
+              </div>
 
-          <div className="panel-section">
-            <div className="panel-title">
-              <span>CapCut Pro Shortcuts</span>
-              <span className="badge" style={{ fontSize: 9.5 }}>Fast Cut</span>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
-              <div className="shortcut-row">
-                <span>Blade / Razor Cut</span>
-                <kbd className="studio-kbd-pill">B</kbd>
+              <div className="panel-section">
+                <div className="panel-title">
+                  <span>CapCut Shortcuts</span>
+                  <span className="badge" style={{ fontSize: 9 }}>Fast Cut</span>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column' }}>
+                  <div className="shortcut-row">
+                    <span>Blade / Razor</span>
+                    <kbd className="studio-kbd-pill">B</kbd>
+                  </div>
+                  <div className="shortcut-row">
+                    <span>Split Playhead</span>
+                    <kbd className="studio-kbd-pill">S</kbd>
+                  </div>
+                  <div className="shortcut-row">
+                    <span>Trim L / R</span>
+                    <kbd className="studio-kbd-pill">Q / W</kbd>
+                  </div>
+                  <div className="shortcut-row">
+                    <span>Timeline Zoom</span>
+                    <kbd className="studio-kbd-pill">Ctrl+Scroll</kbd>
+                  </div>
+                  <div className="shortcut-row">
+                    <span>Ripple Delete</span>
+                    <kbd className="studio-kbd-pill">⇧Del</kbd>
+                  </div>
+                </div>
               </div>
-              <div className="shortcut-row">
-                <span>Split at Playhead</span>
-                <kbd className="studio-kbd-pill">S</kbd>
-              </div>
-              <div className="shortcut-row">
-                <span>Trim Left / Right</span>
-                <kbd className="studio-kbd-pill">Q / W</kbd>
-              </div>
-              <div className="shortcut-row">
-                <span>Timeline Zoom</span>
-                <kbd className="studio-kbd-pill">Ctrl+Scroll</kbd>
-              </div>
-              <div className="shortcut-row">
-                <span>Ripple Delete</span>
-                <kbd className="studio-kbd-pill">⇧Del</kbd>
-              </div>
-            </div>
-          </div>
 
-          <div className="panel-section">
-            <div className="panel-title">
-              <span>Audio/Sub History</span>
-              <span className="badge" style={{ fontFamily: 'var(--mono)', fontSize: 10 }}>
-                {historyCount}
-              </span>
+              <div className="panel-section">
+                <div className="panel-title">
+                  <span>Audio/Sub History</span>
+                  <span className="badge" style={{ fontFamily: 'var(--mono)', fontSize: 10 }}>
+                    {historyCount}
+                  </span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                  <button className="btn btn-secondary btn-sm" disabled={!canUndoHistory} onClick={onUndoHistory}>
+                    <Undo2 size={12} /> Undo
+                  </button>
+                  <button className="btn btn-secondary btn-sm" disabled={!canRedoHistory} onClick={onRedoHistory}>
+                    <Redo2 size={12} /> Redo
+                  </button>
+                </div>
+                {latestExportVersion !== undefined && (
+                  <button
+                    className="btn btn-ghost btn-sm"
+                    disabled={!isDraftModified}
+                    onClick={onResetToLastExport}
+                    style={{ width: '100%', fontSize: 11 }}
+                  >
+                    <RotateCcw size={12} /> Reset to Export v{latestExportVersion}
+                  </button>
+                )}
+              </div>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-              <button className="btn btn-secondary btn-sm" disabled={!canUndoHistory} onClick={onUndoHistory}>
-                <Undo2 size={12} /> Undo
-              </button>
-              <button className="btn btn-secondary btn-sm" disabled={!canRedoHistory} onClick={onRedoHistory}>
-                <Redo2 size={12} /> Redo
-              </button>
-            </div>
-            {latestExportVersion !== undefined && (
-              <button
-                className="btn btn-ghost btn-sm"
-                disabled={!isDraftModified}
-                onClick={onResetToLastExport}
-                style={{ width: '100%', fontSize: 11 }}
-              >
-                <RotateCcw size={12} /> Reset to Export v{latestExportVersion}
-              </button>
-            )}
-          </div>
+          )}
         </div>
       )}
 
