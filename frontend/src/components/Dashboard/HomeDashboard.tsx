@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Bell,
@@ -27,6 +27,7 @@ import { TEMPLATE_GALLERY } from '../../data/presets';
 import { formatRelativeTime } from '../../utils/canvasHelpers';
 import { STATUS_META } from '../../services/lifecycleService';
 import { getRolePermissions, ROLE_MATRIX } from '../../services/roleService';
+import { StudioDialogModal, type StudioDialogConfig } from '../Modals/StudioDialogModal';
 
 interface HomeDashboardProps {
   projects: StudioProject[];
@@ -81,6 +82,25 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const [folders, setFolders] = useState<string[]>(['Campaigns', 'Social']);
   const [selectedFolder, setSelectedFolder] = useState<string>('All');
   const [sortBy, setSortBy] = useState<'updated' | 'name' | 'status'>('updated');
+  const [dialog, setDialog] = useState<StudioDialogConfig | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Ctrl+K / Cmd+K focuses Dashboard Search immediately
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      } else if (e.key === 'Escape') {
+        setMenuOpenId(null);
+        setShowHelp(false);
+        setShowNotifs(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const rolePerms = getRolePermissions(userRole);
   const activeProjects = projects.filter((p) => p.status !== 'deleted');
@@ -394,6 +414,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               }}
             />
             <input
+              ref={searchInputRef}
               className="input"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -735,12 +756,21 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     <button
                       className="btn btn-ghost btn-sm"
                       style={{ borderRadius: 999 }}
-                      onClick={() => {
-                        const name = window.prompt('New folder name:');
-                        if (name && name.trim() && !folders.includes(name.trim())) {
-                          setFolders((prev) => [...prev, name.trim()]);
-                        }
-                      }}
+                      onClick={() =>
+                        setDialog({
+                          kind: 'prompt',
+                          title: 'Create New Folder',
+                          message: 'Organize projects into folders on your dashboard.',
+                          placeholder: 'e.g. Q4 Campaigns',
+                          confirmLabel: 'Create Folder',
+                          onConfirm: (val) => {
+                            if (val && !folders.includes(val)) {
+                              setFolders((prev) => [...prev, val]);
+                              setSelectedFolder(val);
+                            }
+                          },
+                        })
+                      }
                     >
                       + Folder
                     </button>
@@ -1055,8 +1085,16 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                                   style={{ width: '100%', justifyContent: 'flex-start' }}
                                   onClick={() => {
                                     setMenuOpenId(null);
-                                    const next = window.prompt('Rename project:', project.name);
-                                    if (next && next.trim()) onRenameProject(project.id, next.trim());
+                                    setDialog({
+                                      kind: 'prompt',
+                                      title: 'Rename Project',
+                                      defaultValue: project.name,
+                                      placeholder: 'Enter project name…',
+                                      confirmLabel: 'Rename',
+                                      onConfirm: (next) => {
+                                        if (next) onRenameProject(project.id, next);
+                                      },
+                                    });
                                   }}
                                 >
                                   <FilePlus2 size={14} /> Rename
@@ -1076,17 +1114,21 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                                   style={{ width: '100%', justifyContent: 'flex-start' }}
                                   onClick={() => {
                                     setMenuOpenId(null);
-                                    const targetFolder = window.prompt(
-                                      `Move "${project.name}" to folder (${folders.join(', ')}):`,
-                                      project.folder || folders[0] || ''
-                                    );
-                                    if (targetFolder !== null) {
-                                      const trimmed = targetFolder.trim();
-                                      if (trimmed && !folders.includes(trimmed)) {
-                                        setFolders((prev) => [...prev, trimmed]);
-                                      }
-                                      onMoveProjectToFolder(project.id, trimmed);
-                                    }
+                                    setDialog({
+                                      kind: 'prompt',
+                                      title: `Move "${project.name}"`,
+                                      message: 'Pick an existing folder below or type a new folder name (leave empty to remove from folders).',
+                                      defaultValue: project.folder || folders[0] || '',
+                                      placeholder: 'Folder name…',
+                                      suggestions: folders,
+                                      confirmLabel: 'Move Project',
+                                      onConfirm: (trimmed = '') => {
+                                        if (trimmed && !folders.includes(trimmed)) {
+                                          setFolders((prev) => [...prev, trimmed]);
+                                        }
+                                        onMoveProjectToFolder(project.id, trimmed);
+                                      },
+                                    });
                                   }}
                                 >
                                   <FolderOpen size={14} /> Move to Folder
@@ -1283,6 +1325,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           </div>
         </main>
       </div>
+
+      {dialog && <StudioDialogModal config={dialog} onClose={() => setDialog(null)} />}
     </div>
   );
 };

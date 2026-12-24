@@ -11,6 +11,7 @@ import { TemplateGallery } from './components/Dashboard/TemplateGallery';
 import { AdminDashboard } from './components/Dashboard/AdminDashboard';
 import { CreateNewModal } from './components/Modals/CreateNewModal';
 import { OnboardingWizard } from './components/Modals/OnboardingWizard';
+import { StudioDialogModal, type StudioDialogConfig } from './components/Modals/StudioDialogModal';
 import { EditorWorkspace } from './components/Editor/EditorWorkspace';
 import {
   deleteProjectInDb,
@@ -61,6 +62,12 @@ export function App() {
     }
   });
   const [showTourOnOpen, setShowTourOnOpen] = useState(false);
+  const [appDialog, setAppDialog] = useState<StudioDialogConfig | null>(null);
+  const [appToast, setAppToast] = useState<string | null>(null);
+  const showAppToast = (msg: string) => {
+    setAppToast(msg);
+    setTimeout(() => setAppToast(null), 3000);
+  };
   const [userRole, setUserRole] = useState<UserRole>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_ROLE_KEY) as UserRole | null;
@@ -166,24 +173,33 @@ export function App() {
 
   const handleDeleteProject = (projectId: string) => {
     if (!getRolePermissions(userRole).canDeleteProject) {
-      window.alert(`Role "${userRole}" does not have permission to delete projects. Switch to Owner in the sidebar.`);
+      showAppToast(`Role "${userRole}" cannot delete projects. Switch to Owner in the left sidebar.`);
       return;
     }
     const target = projects.find((p) => p.id === projectId);
     if (!target) return;
-    if (!window.confirm(`Move "${target.name}" to Trash? You can restore it later.`)) return;
-    setProjects((prev) =>
-      prev.map((p) =>
-        p.id === projectId
-          ? { ...p, status: 'deleted', deletedAt: new Date().toISOString() }
-          : p
-      )
-    );
-    void deleteProjectInDb(projectId, false);
-    if (activeProjectId === projectId) {
-      setActiveProjectId(null);
-      setView('dashboard');
-    }
+    setAppDialog({
+      kind: 'confirm',
+      title: 'Move project to Trash?',
+      message: `"${target.name}" will be moved to Trash. You can restore it anytime.`,
+      confirmLabel: 'Move to Trash',
+      danger: true,
+      onConfirm: () => {
+        setProjects((prev) =>
+          prev.map((p) =>
+            p.id === projectId
+              ? { ...p, status: 'deleted', deletedAt: new Date().toISOString() }
+              : p
+          )
+        );
+        void deleteProjectInDb(projectId, false);
+        if (activeProjectId === projectId) {
+          setActiveProjectId(null);
+          setView('dashboard');
+        }
+        showAppToast(`Moved "${target.name}" to Trash.`);
+      },
+    });
   };
 
   const handleRestoreProject = (projectId: string) => {
@@ -195,18 +211,28 @@ export function App() {
       )
     );
     void restoreProjectInDb(projectId);
+    showAppToast('Project restored from Trash.');
   };
 
   const handlePermanentDeleteProject = (projectId: string) => {
     if (!getRolePermissions(userRole).canDeleteProject) {
-      window.alert(`Role "${userRole}" cannot permanently delete projects.`);
+      showAppToast(`Role "${userRole}" cannot permanently delete projects.`);
       return;
     }
     const target = projects.find((p) => p.id === projectId);
     if (!target) return;
-    if (!window.confirm(`Permanently delete "${target.name}"? This action can’t be undone.`)) return;
-    setProjects((prev) => prev.filter((p) => p.id !== projectId));
-    void deleteProjectInDb(projectId, true);
+    setAppDialog({
+      kind: 'confirm',
+      title: 'Delete project permanently?',
+      message: `Permanently delete "${target.name}"? This action cannot be undone.`,
+      confirmLabel: 'Delete forever',
+      danger: true,
+      onConfirm: () => {
+        setProjects((prev) => prev.filter((p) => p.id !== projectId));
+        void deleteProjectInDb(projectId, true);
+        showAppToast(`Deleted "${target.name}" permanently.`);
+      },
+    });
   };
 
   const handleToggleFavoriteProject = (projectId: string) => {
@@ -296,16 +322,43 @@ export function App() {
 
   if (view === 'admin') {
     return (
-      <AdminDashboard
-        localProjects={projects}
-        onBack={() => setView('dashboard')}
-        onOpenProject={(id) => {
-          setActiveProjectId(id);
-          setView('editor');
-        }}
-        onRestoreProject={handleRestoreProject}
-        onPermanentDeleteProject={handlePermanentDeleteProject}
-      />
+      <>
+        <AdminDashboard
+          localProjects={projects}
+          onBack={() => setView('dashboard')}
+          onOpenProject={(id) => {
+            setActiveProjectId(id);
+            setView('editor');
+          }}
+          onRestoreProject={handleRestoreProject}
+          onPermanentDeleteProject={handlePermanentDeleteProject}
+        />
+        {appDialog && (
+          <StudioDialogModal config={appDialog} onClose={() => setAppDialog(null)} />
+        )}
+        {appToast && (
+          <div
+            style={{
+              position: 'fixed',
+              bottom: 24,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              background: 'rgba(18, 24, 36, 0.96)',
+              backdropFilter: 'blur(12px)',
+              border: '1px solid rgba(154, 242, 193, 0.45)',
+              color: '#F8FAFC',
+              padding: '9px 18px',
+              borderRadius: 999,
+              boxShadow: '0 14px 36px rgba(0,0,0,0.55)',
+              zIndex: 130,
+              fontSize: 12.5,
+              fontWeight: 600,
+            }}
+          >
+            {appToast}
+          </div>
+        )}
+      </>
     );
   }
 
@@ -328,7 +381,7 @@ export function App() {
           onOpenGallery={() => setView('gallery')}
           onOpenAdmin={() => {
             if (!getRolePermissions(userRole).canAccessAdmin) {
-              window.alert('Admin Dashboard requires Owner role. Switch to Owner in the left sidebar.');
+              showAppToast('Admin Dashboard requires Owner role. Switch to Owner in the left sidebar.');
               return;
             }
             setView('admin');
@@ -393,6 +446,33 @@ export function App() {
             handleUseTemplate(tpl, customName);
           }}
         />
+      )}
+
+      {appDialog && (
+        <StudioDialogModal config={appDialog} onClose={() => setAppDialog(null)} />
+      )}
+
+      {appToast && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: 24,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            background: 'rgba(18, 24, 36, 0.96)',
+            backdropFilter: 'blur(12px)',
+            border: '1px solid rgba(154, 242, 193, 0.45)',
+            color: '#F8FAFC',
+            padding: '9px 18px',
+            borderRadius: 999,
+            boxShadow: '0 14px 36px rgba(0,0,0,0.55)',
+            zIndex: 130,
+            fontSize: 12.5,
+            fontWeight: 600,
+          }}
+        >
+          {appToast}
+        </div>
       )}
     </>
   );

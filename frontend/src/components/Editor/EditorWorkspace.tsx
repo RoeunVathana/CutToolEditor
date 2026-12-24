@@ -104,6 +104,7 @@ import { ExportShareModal } from '../Modals/ExportShareModal';
 import { CommandPalette, type CommandItem } from '../Modals/CommandPalette';
 import { AIToolsModal } from '../Modals/AIToolsModal';
 import { ResizeFrameModal } from '../Modals/ResizeFrameModal';
+import { StudioDialogModal, type StudioDialogConfig } from '../Modals/StudioDialogModal';
 import { GuidedTourOverlay } from './GuidedTourOverlay';
 
 interface EditorWorkspaceProps {
@@ -180,6 +181,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showLayoutMenu, setShowLayoutMenu] = useState(false);
   const [showResizeModal, setShowResizeModal] = useState(false);
+  const [editorDialog, setEditorDialog] = useState<StudioDialogConfig | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -523,6 +525,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           showCsvModal ||
           showHistoryModal ||
           showCommentsModal ||
+          editorDialog ||
           showExitGuard
       );
       if (modalOpen) {
@@ -968,27 +971,64 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
     if (activeTool === 'text' || activeTool === 'shape' || activeTool === 'pen' || activeTool === 'image') {
       createElementAt(activeTool, x - 110, y - 40);
     } else if (activeTool === 'comment') {
-      const note = window.prompt('Add a review comment at this spot:');
-      if (note && note.trim()) {
-        onUpdateProject({
-          ...project,
-          comments: [
-            ...project.comments,
-            {
-              id: `c-${Date.now()}`,
-              x,
-              y,
-              author: 'You',
-              text: note.trim(),
-              resolved: false,
-              createdAt: new Date().toISOString(),
-            },
-          ],
-        });
-        showToastMsg('Comment pinned on canvas.');
-      }
+      setEditorDialog({
+        kind: 'prompt',
+        title: 'Pin Review Comment',
+        message: `Add a note at canvas position (${x}, ${y}):`,
+        placeholder: 'e.g. Make headline slightly brighter…',
+        confirmLabel: 'Pin Comment',
+        onConfirm: (note) => {
+          if (note) {
+            onUpdateProject({
+              ...project,
+              comments: [
+                ...project.comments,
+                {
+                  id: `c-${Date.now()}`,
+                  x,
+                  y,
+                  author: rolePerms.label,
+                  text: note,
+                  resolved: false,
+                  createdAt: new Date().toISOString(),
+                },
+              ],
+            });
+            showToastMsg('Comment pinned on canvas.');
+          }
+        },
+      });
       setActiveTool('select');
     }
+  };
+
+  const handleDropExternalImageFile = (file: File, dropX: number, dropY: number) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const src = String(reader.result || '');
+      if (!src) return;
+      const w = 320;
+      const h = 260;
+      addLayerToPage({
+        id: `l-drop-${Date.now()}`,
+        name: file.name.replace(/\.[^.]+$/, '') || 'Dropped Image',
+        type: 'image',
+        x: Math.max(0, Math.min(project.width - 80, Math.round(dropX - w / 2))),
+        y: Math.max(0, Math.min(project.height - 80, Math.round(dropY - h / 2))),
+        width: w,
+        height: h,
+        rotation: 0,
+        opacity: 1,
+        visible: true,
+        locked: false,
+        src,
+        fit: 'contain',
+        cornerRadius: 12,
+        filters: { ...DEFAULT_FILTERS },
+      });
+      showToastMsg(`Added "${file.name}" onto canvas!`);
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleDuplicateLayer = (layerId: string) => {
@@ -2078,10 +2118,20 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                     }}
                     onDeletePage={(pageId) => {
                       if (project.pages.length <= 1) return;
-                      if (!window.confirm('Delete this page? This action can’t be undone.')) return;
-                      const remaining = project.pages.filter((p) => p.id !== pageId);
-                      commitPages(remaining, true);
-                      setActivePageId(remaining[0].id);
+                      const pg = project.pages.find((p) => p.id === pageId);
+                      setEditorDialog({
+                        kind: 'confirm',
+                        title: `Delete "${pg?.name || 'Page'}"?`,
+                        message: 'You can press Ctrl+Z to undo this page removal.',
+                        confirmLabel: 'Delete Page',
+                        danger: true,
+                        onConfirm: () => {
+                          const remaining = project.pages.filter((p) => p.id !== pageId);
+                          commitPages(remaining, true);
+                          setActivePageId(remaining[0].id);
+                          showToastMsg('Deleted page — Press Ctrl+Z to undo.');
+                        },
+                      });
                     }}
                     onReorderPages={(srcId, targetId) => {
                       const reordered = reorderById(project.pages, srcId, targetId, (p) => p.id);
@@ -2148,10 +2198,19 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                       showToastMsg(`Uploaded "${asset.name}".`);
                     }}
                     onDeleteAsset={(assetId) => {
-                      if (!window.confirm('Remove this asset from Media Library?')) return;
-                      onUpdateProject({
-                        ...project,
-                        mediaAssets: (project.mediaAssets || []).filter((a) => a.id !== assetId),
+                      setEditorDialog({
+                        kind: 'confirm',
+                        title: 'Remove Media Asset?',
+                        message: 'Remove this uploaded file from your project Media Library?',
+                        confirmLabel: 'Remove',
+                        danger: true,
+                        onConfirm: () => {
+                          onUpdateProject({
+                            ...project,
+                            mediaAssets: (project.mediaAssets || []).filter((a) => a.id !== assetId),
+                          });
+                          showToastMsg('Removed asset from Media Library.');
+                        },
                       });
                     }}
                     onAddStudioAsset={(item) => {
@@ -2379,7 +2438,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                   className="btn btn-danger"
                   style={{ fontSize: 11, padding: '3px 8px' }}
                   onClick={() => {
-                    if (!window.confirm(`Delete ${selectedLayerIds.length} selected layers?`)) return;
+                    const count = selectedLayerIds.length;
                     const nextPages = project.pages.map((p) =>
                       p.id === activePage.id
                         ? {
@@ -2391,6 +2450,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                     commitPages(nextPages, true);
                     setSelectedLayerIds([]);
                     setSelectedLayerId(null);
+                    showToastMsg(`Deleted ${count} layers — Press Ctrl+Z to undo.`);
                   }}
                 >
                   Delete all
@@ -2452,6 +2512,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               }}
               onCanvasToolClick={handleCanvasToolClick}
               onClickCommentPin={() => setShowCommentsModal(true)}
+              onDropExternalImageFile={handleDropExternalImageFile}
               onLayerContextAction={(layerId, action) => {
                 const t = activePage.layers.find((l) => l.id === layerId);
                 if (action === 'duplicate') handleDuplicateLayer(layerId);
@@ -3351,22 +3412,32 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               <button
                 className="btn btn-primary"
                 style={{ padding: '4px 10px', fontSize: 12 }}
-                onClick={() => {
-                  const label = window.prompt('Checkpoint name:', `Checkpoint ${project.checkpoints.length + 1}`);
-                  if (!label) return;
-                  onUpdateProject({
-                    ...project,
-                    checkpoints: [
-                      {
-                        id: `chk-${Date.now()}`,
-                        label,
-                        timestamp: new Date().toISOString(),
-                        pages: JSON.parse(JSON.stringify(project.pages)),
-                      },
-                      ...project.checkpoints,
-                    ],
-                  });
-                }}
+                onClick={() =>
+                  setEditorDialog({
+                    kind: 'prompt',
+                    title: 'Save Version Checkpoint',
+                    message: 'Give this snapshot a clear name so you can restore it anytime.',
+                    defaultValue: `Checkpoint ${project.checkpoints.length + 1}`,
+                    placeholder: 'e.g. Ready for Review',
+                    confirmLabel: 'Save Checkpoint',
+                    onConfirm: (label) => {
+                      if (!label) return;
+                      onUpdateProject({
+                        ...project,
+                        checkpoints: [
+                          {
+                            id: `chk-${Date.now()}`,
+                            label,
+                            timestamp: new Date().toISOString(),
+                            pages: JSON.parse(JSON.stringify(project.pages)),
+                          },
+                          ...project.checkpoints,
+                        ],
+                      });
+                      showToastMsg(`Saved version "${label}".`);
+                    },
+                  })
+                }
               >
                 Save checkpoint
               </button>
@@ -3646,6 +3717,24 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Transparent Click-Outside Backdrop for Dropdown Popovers */}
+      {(showMoreMenu || showLayoutMenu || showZoomMenu) && (
+        <div
+          aria-hidden="true"
+          onClick={() => {
+            setShowMoreMenu(false);
+            setShowLayoutMenu(false);
+            setShowZoomMenu(false);
+          }}
+          style={{ position: 'fixed', inset: 0, zIndex: 20 }}
+        />
+      )}
+
+      {/* Sleek In-App Confirm / Prompt Dialog (Zero Native Browser Popups!) */}
+      {editorDialog && (
+        <StudioDialogModal config={editorDialog} onClose={() => setEditorDialog(null)} />
       )}
 
       {/* Adobe + CapCut Complete Keyboard Shortcuts Dialog */}

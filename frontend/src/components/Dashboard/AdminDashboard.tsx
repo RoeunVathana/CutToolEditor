@@ -27,6 +27,7 @@ import {
 } from '../../services/apiClient';
 import { STATUS_META } from '../../services/lifecycleService';
 import { formatRelativeTime } from '../../utils/canvasHelpers';
+import { StudioDialogModal, type StudioDialogConfig } from '../Modals/StudioDialogModal';
 
 interface AdminOverviewData {
   system: {
@@ -96,6 +97,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [assetMime, setAssetMime] = useState('image/png');
   const [uploadingAsset, setUploadingAsset] = useState(false);
   const [assetMsg, setAssetMsg] = useState('');
+  const [adminDialog, setAdminDialog] = useState<StudioDialogConfig | null>(null);
 
   const loadAdminAssets = useCallback(async () => {
     setAssetsLoading(true);
@@ -654,11 +656,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           className="btn btn-ghost btn-sm"
                           style={{ padding: 4, color: 'var(--danger)' }}
                           title="Delete asset"
-                          onClick={async () => {
-                            if (!window.confirm(`Delete "${item.name}" from Studio Library?`)) return;
-                            await deleteAdminAsset(item.id);
-                            setAdminAssets((prev) => prev.filter((a) => a.id !== item.id));
-                          }}
+                          onClick={() =>
+                            setAdminDialog({
+                              kind: 'confirm',
+                              title: 'Delete Studio Asset?',
+                              message: `Remove "${item.name}" from the PostgreSQL Studio Library?`,
+                              confirmLabel: 'Delete Asset',
+                              danger: true,
+                              onConfirm: () => {
+                                void deleteAdminAsset(item.id).then(() => {
+                                  setAdminAssets((prev) => prev.filter((a) => a.id !== item.id));
+                                  setAssetMsg(`Deleted "${item.name}" from Studio Library.`);
+                                });
+                              },
+                            })
+                          }
                         >
                           <Trash2 size={13} />
                         </button>
@@ -779,6 +791,10 @@ ORDER BY created_at DESC;`}</pre>
           )}
         </div>
       </main>
+
+      {adminDialog && (
+        <StudioDialogModal config={adminDialog} onClose={() => setAdminDialog(null)} />
+      )}
     </div>
   );
 };

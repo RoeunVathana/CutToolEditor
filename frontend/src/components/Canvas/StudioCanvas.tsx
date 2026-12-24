@@ -55,6 +55,7 @@ interface StudioCanvasProps {
   onMoveMultipleLayers?: (ids: string[], dx: number, dy: number) => void;
   onCanvasToolClick: (x: number, y: number) => void;
   onClickCommentPin?: (commentId: string) => void;
+  onDropExternalImageFile?: (file: File, x: number, y: number) => void;
   onLayerContextAction?: (layerId: string, action: LayerContextAction) => void;
   onLockedNotice?: (layerName: string) => void;
   onQuickAdd?: (kind: 'text' | 'image' | 'shape') => void;
@@ -97,6 +98,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   onMoveMultipleLayers,
   onCanvasToolClick,
   onClickCommentPin,
+  onDropExternalImageFile,
   onLayerContextAction,
   onLockedNotice,
   onQuickAdd,
@@ -113,6 +115,8 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   const [spacePressed, setSpacePressed] = useState(false);
   const [altPressed, setAltPressed] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
+  const [isDragFileOver, setIsDragFileOver] = useState(false);
+  const [liveHudMode, setLiveHudMode] = useState<'move' | 'resize' | null>(null);
 
   useEffect(() => {
     updateLayerRef.current = onUpdateLayer;
@@ -341,6 +345,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
 
       latestPos = { x: nextX, y: nextY };
       setGuides(newGuides);
+      setLiveHudMode('move');
       setLiveTransform({
         id: layer.id,
         x: nextX,
@@ -353,6 +358,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
 
     const handleUp = () => {
       setGuides([]);
+      setLiveHudMode(null);
       setLiveTransform(null);
       setMultiDragDelta(null);
       window.removeEventListener('mousemove', handleMove);
@@ -414,10 +420,12 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       }
 
       latestBox = { x, y, width: w, height: h };
+      setLiveHudMode('resize');
       setLiveTransform({ id: layer.id, ...latestBox, rotation: layer.rotation || 0 });
     };
 
     const handleUp = () => {
+      setLiveHudMode(null);
       setLiveTransform(null);
       window.removeEventListener('mousemove', handleMove);
       window.removeEventListener('mouseup', handleUp);
@@ -551,6 +559,27 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       ref={viewportRef}
       className="studio-stage"
       onMouseDown={startPan}
+      onDragOver={(e) => {
+        if (!onDropExternalImageFile || !e.dataTransfer?.types?.includes('Files')) return;
+        e.preventDefault();
+        setIsDragFileOver(true);
+      }}
+      onDragLeave={() => setIsDragFileOver(false)}
+      onDrop={(e) => {
+        setIsDragFileOver(false);
+        if (!onDropExternalImageFile) return;
+        const file = e.dataTransfer?.files?.[0];
+        if (!file || !file.type.startsWith('image/')) return;
+        e.preventDefault();
+        if (boardRef.current) {
+          const rect = boardRef.current.getBoundingClientRect();
+          const dropX = Math.round((e.clientX - rect.left) / zoom);
+          const dropY = Math.round((e.clientY - rect.top) / zoom);
+          onDropExternalImageFile(file, dropX, dropY);
+        } else {
+          onDropExternalImageFile(file, Math.round(width / 2), Math.round(height / 2));
+        }
+      }}
       style={{
         flex: 1,
         overflow: 'auto',
@@ -1303,6 +1332,56 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
             ))}
         </div>
       </div>
+
+      {/* Desktop Drag-and-Drop Image Overlay */}
+      {isDragFileOver && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 84,
+            borderRadius: 20,
+            border: '2px dashed #9AF2C1',
+            background: 'rgba(10, 14, 22, 0.78)',
+            backdropFilter: 'blur(8px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 85,
+            pointerEvents: 'none',
+          }}
+        >
+          <div className="glass-pill" style={{ padding: '12px 22px', fontSize: 14, color: '#9AF2C1', borderColor: '#9AF2C1' }}>
+            Drop image file here to add onto canvas
+          </div>
+        </div>
+      )}
+
+      {/* Live Drag / Resize Coordinates & Size HUD Badge (Figma Style!) */}
+      {liveTransform && liveHudMode && (
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'fixed',
+            bottom: 54,
+            right: 24,
+            zIndex: 85,
+            padding: '5px 11px',
+            borderRadius: 999,
+            background: 'rgba(9, 13, 21, 0.94)',
+            border: '1px solid rgba(154, 242, 193, 0.5)',
+            color: '#9AF2C1',
+            fontFamily: 'var(--mono)',
+            fontSize: 11.5,
+            fontWeight: 700,
+            boxShadow: '0 8px 24px rgba(0,0,0,0.55)',
+            pointerEvents: 'none',
+          }}
+        >
+          {liveHudMode === 'resize'
+            ? `${liveTransform.width} × ${liveTransform.height} px`
+            : `X: ${liveTransform.x}   Y: ${liveTransform.y}`}
+        </div>
+      )}
 
       {/* Right-Click Context Menu */}
       {contextMenu && onLayerContextAction && (
