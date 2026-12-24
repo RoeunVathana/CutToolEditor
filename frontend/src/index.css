@@ -6272,3 +6272,202 @@ body,
     top: 52px;
   }
 }
+
+/* ================================================================
+   KhmerDrama AI Studio — Flagship Obsidian-Aurora Polish
+   ================================================================ */
+.kd-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background:
+    radial-gradient(900px circle at 15% 10%, rgba(154, 242, 193, 0.055), transparent 55%),
+    radial-gradient(850px circle at 88% 15%, rgba(188, 166, 255, 0.065), transparent 55%),
+    #070A12;
+  color: #F1F5F9;
+  overflow: hidden;
+}
+
+.kd-topbar {
+  height: 60px;
+  padding: 0 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.085);
+  background: linear-gradient(180deg, rgba(14, 19, 31, 0.96) 0%, rgba(9, 13, 22, 0.98) 100%);
+  backdrop-filter: blur(18px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.kd-pipeline-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(8, 12, 20, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.kd-sidebar {
+  width: 198px;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(180deg, rgba(13, 18, 29, 0.96) 0%, rgba(9, 12, 20, 0.98) 100%);
+  padding: 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex-shrink: 0;
+  overflow-y: auto;
+}
+
+.kd-nav-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8.5px 10px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #94A3B8;
+  border: 1px solid transparent;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+  white-space: nowrap;
+}
+
+.kd-nav-btn:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: #F8FAFC;
+}
+
+.kd-nav-btn.active {
+  background: linear-gradient(90deg, rgba(154, 242, 193, 0.16) 0%, rgba(94, 234, 212, 0.06) 100%);
+  border-color: rgba(154, 242, 193, 0.36);
+  color: #9AF2C1;
+  font-weight: 700;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.kd-stage-bg {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background-color: #070A12;
+  background-image:
+    radial-gradient(circle at 50% 42%, rgba(154, 242, 193, 0.075), transparent 58%),
+    radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+  background-size: 100% 100%, 22px 22px;
+  gap: 12px;
+  overflow: auto;
+}
+
+.kd-transport-capsule {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(13, 18, 29, 0.9);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+}
+
+.kd-inspector {
+  width: 312px;
+  border-left: 1px solid rgba(255, 255, 255, 0.085);
+  background: linear-gradient(180deg, rgba(14, 19, 31, 0.96) 0%, rgba(10, 14, 23, 0.98) 100%);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  flex-shrink: 0;
+}
+
+.kd-timeline-dock {
+  height: 212px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  background: linear-gradient(180deg, #0D121E 0%, #080B13 100%);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.kd-clip-bar {
+  position: relative;
+  height: 28px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 9px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 3px 10px rgba(0, 0, 0, 0.35);
+  transition: transform 0.12s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+  white-space: nowrap;
+}
+
+.kd-clip-bar:hover {
+  transform: translateY(-1px);
+  border-color: rgba(154, 242, 193, 0.65);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 6px 16px rgba(0, 0, 0, 0.5);
+}
+
+.kd-clip-bar.is-active {
+  border-color: #9AF2C1;
+  box-shadow: 0 0 0 1.5px rgba(154, 242, 193, 0.45), 0 6px 18px rgba(154, 242, 193, 0.2);
+}
+
+.kd-waveform-bg {
+  position: absolute;
+  inset: 0;
+  opacity: 0.32;
+  pointer-events: none;
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.85) 0px,
+    rgba(255, 255, 255, 0.85) 2px,
+    transparent 2px,
+    transparent 5px
+  );
+  mask-image: linear-gradient(180deg, transparent 15%, #000 50%, transparent 85%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 15%, #000 50%, transparent 85%);
+}
+
+@media (max-width: 980px) {
+  .kd-inspector {
+    width: 264px;
+  }
+}
+
+@media (max-width: 768px) {
+  .kd-sidebar {
+    width: 100%;
+    flex-direction: row;
+    border-right: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.085);
+    overflow-x: auto;
+    padding: 6px 8px;
+    scrollbar-width: none;
+  }
+  .kd-inspector {
+    width: 100%;
+    border-left: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.085);
+  }
+}

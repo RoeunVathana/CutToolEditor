@@ -529,34 +529,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const reviewSubCount = segments.filter((s) => s.status === 'needs_review').length;
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        width: '100%',
-        height: '100%',
-        background: '#090D16',
-        color: '#F1F5F9',
-        overflow: 'hidden',
-      }}
-    >
+    <div className="kd-shell">
       <audio ref={audioRef} hidden />
 
       {/* Top Studio Bar */}
-      <header
-        className="admin-topbar"
-        style={{
-          height: 58,
-          padding: '0 16px',
-          borderBottom: '1px solid var(--border)',
-          background: 'rgba(11, 16, 26, 0.96)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 12,
-          flexShrink: 0,
-        }}
-      >
+      <header className="kd-topbar admin-topbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
           <button type="button" className="btn btn-secondary btn-sm" onClick={onBack}>
             <ArrowLeft size={14} /> Studio
@@ -573,15 +550,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         </div>
 
         {/* 6-Stage Pipeline Indicator */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 4,
-            overflowX: 'auto',
-            scrollbarWidth: 'none',
-          }}
-        >
+        <div className="kd-pipeline-pill">
           {DRAMA_PIPELINE_STAGES.map((st, idx) => {
             const active = activePipelineStage === idx;
             const done = activePipelineStage > idx;
@@ -592,21 +561,21 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: 4,
-                  padding: '3px 8px',
+                  gap: 5,
+                  padding: '4px 9px',
                   borderRadius: 999,
                   fontSize: 10.5,
                   fontWeight: 700,
                   whiteSpace: 'nowrap',
                   background: active
-                    ? 'rgba(154, 242, 193, 0.16)'
+                    ? 'linear-gradient(135deg, rgba(154, 242, 193, 0.22), rgba(94, 234, 212, 0.1))'
                     : done
-                      ? 'rgba(16, 185, 129, 0.12)'
-                      : 'rgba(255, 255, 255, 0.04)',
+                      ? 'rgba(16, 185, 129, 0.14)'
+                      : 'transparent',
                   border: `1px solid ${
-                    active ? 'rgba(154, 242, 193, 0.5)' : done ? 'rgba(16, 185, 129, 0.3)' : 'rgba(255,255,255,0.08)'
+                    active ? 'rgba(154, 242, 193, 0.55)' : done ? 'rgba(16, 185, 129, 0.35)' : 'transparent'
                   }`,
-                  color: active ? '#9AF2C1' : done ? '#6EE7B7' : 'var(--text-muted)',
+                  color: active ? '#9AF2C1' : done ? '#6EE7B7' : '#94A3B8',
                 }}
               >
                 <span style={{ fontFamily: 'var(--mono)' }}>{st.step}</span>
@@ -639,47 +608,42 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
 
       {/* Main Workspace Body */}
       <div className="editor-body-shell" style={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden' }}>
-        {/* Left Navigation Rail (Matches Screenshot 1) */}
-        <aside
-          className="tool-rail-shell"
-          style={{
-            width: 176,
-            borderRight: '1px solid var(--border)',
-            background: '#0D121D',
-            padding: '10px 8px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 4,
-            flexShrink: 0,
-            overflowY: 'auto',
-          }}
-        >
+        {/* Left Navigation Rail */}
+        <aside className="kd-sidebar">
           {SIDEBAR_ITEMS.map((item) => {
             const active = section === item.id;
+            const pill =
+              item.id === 'subtitles'
+                ? `${segments.length}`
+                : item.id === 'characters'
+                  ? `${glossary.length}`
+                  : item.id === 'batch'
+                    ? `${batchJobs.length}`
+                    : null;
             return (
               <button
                 key={item.id}
                 type="button"
+                className={`kd-nav-btn${active ? ' active' : ''}`}
                 onClick={() => setSection(item.id)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 9,
-                  padding: '8px 10px',
-                  borderRadius: 10,
-                  fontSize: 12.5,
-                  fontWeight: active ? 700 : 500,
-                  textAlign: 'left',
-                  whiteSpace: 'nowrap',
-                  background: active
-                    ? 'linear-gradient(90deg, rgba(20, 184, 166, 0.24), rgba(154, 242, 193, 0.08))'
-                    : 'transparent',
-                  border: `1px solid ${active ? 'rgba(94, 234, 212, 0.38)' : 'transparent'}`,
-                  color: active ? '#9AF2C1' : '#94A3B8',
-                }}
               >
-                {item.icon}
-                <span>{item.label}</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                  {item.icon}
+                  <span>{item.label}</span>
+                </span>
+                {pill && (
+                  <span
+                    className="badge"
+                    style={{
+                      fontSize: 9.5,
+                      padding: '1px 6px',
+                      fontFamily: 'var(--mono)',
+                      color: active ? '#9AF2C1' : 'var(--text-muted)',
+                    }}
+                  >
+                    {pill}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -691,33 +655,18 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           {section === 'recap' || section === 'dubbing' ? (
             <div style={{ flex: 1, minHeight: 0, display: 'flex', overflow: 'hidden' }}>
               {/* Center Preview Player */}
-              <div
-                ref={stagePreviewRef}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  padding: 16,
-                  background:
-                    'radial-gradient(circle at 50% 45%, rgba(20, 184, 166, 0.08), transparent 60%), #080B12',
-                  gap: 12,
-                  overflow: 'auto',
-                }}
-              >
+              <div ref={stagePreviewRef} className="kd-stage-bg">
                 <div
+                  className="artboard-stage-frame"
                   style={{
                     width: stageSize.w,
                     height: stageSize.h,
                     maxWidth: '100%',
-                    borderRadius: 14,
+                    borderRadius: 16,
                     overflow: 'hidden',
                     position: 'relative',
-                    background: 'linear-gradient(180deg, #1E293B 0%, #0F172A 100%)',
-                    border: '1px solid rgba(255,255,255,0.14)',
-                    boxShadow: '0 24px 60px rgba(0,0,0,0.65)',
+                    background:
+                      'radial-gradient(circle at 50% 25%, rgba(244, 197, 107, 0.14), transparent 55%), linear-gradient(180deg, #1A2338 0%, #0B101D 100%)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -749,24 +698,45 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     >
                       <div
                         style={{
-                          width: 48,
-                          height: 48,
+                          width: 54,
+                          height: 54,
                           borderRadius: '50%',
-                          background: 'rgba(244, 197, 107, 0.2)',
-                          border: '1px solid rgba(244, 197, 107, 0.45)',
+                          background: 'linear-gradient(135deg, rgba(244, 197, 107, 0.25), rgba(154, 242, 193, 0.18))',
+                          border: '1px solid rgba(244, 197, 107, 0.5)',
+                          boxShadow: '0 8px 24px rgba(244, 197, 107, 0.2)',
                           display: 'grid',
                           placeItems: 'center',
                           color: '#F4C56B',
                         }}
                       >
-                        <Film size={22} />
+                        <Film size={24} />
                       </div>
-                      <div style={{ fontSize: 12, fontWeight: 700, color: '#E2E8F0' }}>
-                        {section === 'recap' ? activeRecapBeat?.segment_id.toUpperCase() : 'AI DUBBING STAGE'}
+                      <div style={{ fontSize: 12.5, fontWeight: 800, color: '#FFFFFF', letterSpacing: '0.04em' }}>
+                        {section === 'recap' ? (activeRecapBeat?.segment_id || 'RECAP').toUpperCase() : 'AI DUBBING STAGE'}
                       </div>
-                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{videoFileName}</div>
+                      <div style={{ fontSize: 10.5, color: '#94A3B8' }}>{videoFileName}</div>
                     </div>
                   )}
+
+                  {/* Top-Left Aspect & Emotion Pill */}
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: 9,
+                      left: 9,
+                      padding: '3px 8px',
+                      borderRadius: 999,
+                      background: 'rgba(9, 13, 22, 0.78)',
+                      backdropFilter: 'blur(10px)',
+                      border: '1px solid rgba(255,255,255,0.12)',
+                      fontSize: 10,
+                      fontWeight: 700,
+                      color: '#9AF2C1',
+                      fontFamily: 'var(--mono)',
+                    }}
+                  >
+                    {aspectRatio} · {activeRecapBeat?.emotion || narrationStyle}
+                  </div>
 
                   {/* Live Khmer Subtitle Overlay (Noto Sans Khmer) */}
                   <div
@@ -775,15 +745,16 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       left: 10,
                       right: 10,
                       bottom: 14,
-                      padding: '6px 10px',
-                      borderRadius: 8,
-                      background: 'rgba(5, 8, 15, 0.84)',
-                      border: '1px solid rgba(154, 242, 193, 0.25)',
+                      padding: '7px 11px',
+                      borderRadius: 10,
+                      background: 'rgba(5, 8, 15, 0.86)',
+                      backdropFilter: 'blur(10px)',
+                      border: '1px solid rgba(154, 242, 193, 0.3)',
                       color: '#FFFFFF',
                       fontSize: 12,
                       fontWeight: 600,
                       textAlign: 'center',
-                      lineHeight: 1.45,
+                      lineHeight: 1.48,
                       fontFamily: "'Noto Sans Khmer', var(--sans)",
                     }}
                   >
@@ -803,7 +774,8 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       width: 28,
                       height: 28,
                       borderRadius: 8,
-                      background: 'rgba(9,13,22,0.75)',
+                      background: 'rgba(9,13,22,0.78)',
+                      border: '1px solid rgba(255,255,255,0.12)',
                       color: '#E2E8F0',
                       display: 'grid',
                       placeItems: 'center',
@@ -813,10 +785,10 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   </button>
                 </div>
 
-                {/* Transport Bar */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                  <span style={{ fontFamily: 'var(--mono)', fontSize: 12.5, color: '#CBD5E1' }}>
-                    {formatClockShort(playheadMs)} / {formatClockShort(mediaDurationMs)}
+                {/* Transport Capsule */}
+                <div className="kd-transport-capsule">
+                  <span style={{ fontFamily: 'var(--mono)', fontSize: 12, color: '#CBD5E1' }}>
+                    {formatClockShort(playheadMs)} <span style={{ color: '#64748B' }}>/</span> {formatClockShort(mediaDurationMs)}
                   </span>
                   <button
                     type="button"
@@ -824,29 +796,22 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     onClick={() => setIsPlaying((p) => !p)}
                     style={{ borderRadius: 999, padding: '6px 16px' }}
                   >
-                    {isPlaying ? <Pause size={15} /> : <Play size={15} />}
+                    {isPlaying ? <Pause size={14} /> : <Play size={14} />}
                     {isPlaying ? 'Pause' : 'Play'}
                   </button>
+                  <span className="badge" style={{ fontSize: 10, color: '#BCA6FF' }}>
+                    {selectedVoice === 'km-KH-SreymomNeural' ? 'Sreymom' : 'Piseth'}
+                  </span>
                 </div>
               </div>
 
-              {/* Right AI Recap / Dubbing Settings Panel (Matches Screenshot 1) */}
-              <aside
-                className="video-right-inspector"
-                style={{
-                  width: 300,
-                  borderLeft: '1px solid var(--border)',
-                  background: '#0E131F',
-                  padding: 14,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 11,
-                  overflowY: 'auto',
-                  flexShrink: 0,
-                }}
-              >
-                <div style={{ fontWeight: 800, fontSize: 14.5, color: '#FFFFFF' }}>
-                  {section === 'recap' ? 'AI Recap Settings' : 'AI Dubbing Settings'}
+              {/* Right AI Recap / Dubbing Settings Panel */}
+              <aside className="kd-inspector">
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <div style={{ fontWeight: 800, fontSize: 14.5, color: '#FFFFFF' }}>
+                    {section === 'recap' ? 'AI Recap Settings' : 'AI Dubbing Settings'}
+                  </div>
+                  <span className="badge" style={{ fontSize: 10, color: '#9AF2C1' }}>Gemini AI</span>
                 </div>
 
                 <div>
@@ -952,31 +917,43 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             <div style={{ flex: 1, overflowY: 'auto', padding: 18 }}>
               {/* PROJECTS */}
               {section === 'projects' && (
-                <div style={{ maxWidth: 960, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-                    <div>
-                      <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>Drama Series &amp; Episodes</h2>
-                      <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                        Persistent SQLite/PostgreSQL workspace with shared series glossary and character voices.
+                <div style={{ maxWidth: 1120, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 18 }}>
+                  {/* Executive Aurora Hero */}
+                  <section className="hero-aurora" style={{ padding: '22px 24px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
+                      <div style={{ maxWidth: 620 }}>
+                        <span className="glass-pill" style={{ color: '#9AF2C1', fontSize: 10.5, marginBottom: 8 }}>
+                          <Sparkles size={11} /> CHINESE DRAMA → KHMER AI STUDIO
+                        </span>
+                        <h2 className="display-title" style={{ margin: '6px 0 4px', fontSize: 24, fontWeight: 800 }}>
+                          Turn Chinese Dramas into <span className="gradient-text">Natural Khmer Stories</span>
+                        </h2>
+                        <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                          Multimodal AI Story Recap, Character Voice Dubbing, Zero-Drift Subtitles &amp; Series Glossary.
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <button type="button" className="btn btn-primary btn-sm" onClick={() => setSection('recap')}>
+                          <Sparkles size={14} /> Open AI Story Recap
+                        </button>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSection('dubbing')}>
+                          <Mic size={14} /> AI Dubbing
+                        </button>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSection('import')}>
+                          <Upload size={14} /> Import Media / SRT
+                        </button>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={() => {
-                        setSegments(SAMPLE_DRAMA_SEGMENTS);
-                        setRecapSegments(SAMPLE_DRAMA_RECAP);
-                        setSection('recap');
-                        flashToast('Loaded sample Chinese drama episode!');
-                      }}
-                    >
-                      <Sparkles size={14} /> Load Sample Episode
-                    </button>
-                  </div>
+                  </section>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
-                    <div className="studio-card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      <div style={{ fontWeight: 700, fontSize: 14 }}>{projectTitle}</div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))', gap: 14 }}>
+                    {/* Active Episode Card */}
+                    <div className="studio-card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10, borderColor: 'rgba(154, 242, 193, 0.32)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                        <span className="badge" style={{ color: '#9AF2C1' }}>ACTIVE EPISODE</span>
+                        <span className="badge" style={{ fontFamily: 'var(--mono)' }}>{aspectRatio}</span>
+                      </div>
+                      <div style={{ fontWeight: 800, fontSize: 15, color: '#FFFFFF' }}>{projectTitle}</div>
                       <div>
                         <label className="prop-field-label">Series Name (Glossary Scope)</label>
                         <input
@@ -987,12 +964,60 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                         />
                       </div>
                       <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                        {segments.length} dialogue lines · {recapSegments.length} recap beats
+                        {segments.length} dialogue lines · {recapSegments.length} recap beats · {glossary.length} glossary chars
                       </div>
-                      <button type="button" className="btn btn-primary btn-sm" onClick={() => setSection('recap')}>
-                        Open Recap Workspace
-                      </button>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <button type="button" className="btn btn-primary btn-sm" style={{ flex: 1 }} onClick={() => setSection('recap')}>
+                          Open Recap
+                        </button>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSection('subtitles')}>
+                          Subtitles
+                        </button>
+                      </div>
                     </div>
+
+                    {/* Starter Preset Episodes */}
+                    {[
+                      {
+                        title: 'Imperial Palace Secret · 宫廷秘事 Ep.12',
+                        series: 'Imperial Palace Secret',
+                        style: 'Historical' as DramaNarrationStyle,
+                        voice: 'km-KH-SreymomNeural',
+                        desc: 'Historical palace intrigue preset with female Khmer narrator & formal honorifics.',
+                      },
+                      {
+                        title: 'CEO Secret Contract · 总裁的秘密契约 Ep.05',
+                        series: 'CEO Secret Contract',
+                        style: 'Romance' as DramaNarrationStyle,
+                        voice: 'km-KH-PisethNeural',
+                        desc: 'Modern romance & corporate drama preset with Piseth voice & 9:16 Reels framing.',
+                      },
+                    ].map((preset) => (
+                      <div key={preset.title} className="studio-card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <span className="badge" style={{ color: '#BCA6FF' }}>{preset.style}</span>
+                          <span style={{ fontSize: 10.5, color: 'var(--text-muted)', fontFamily: 'var(--mono)' }}>Preset</span>
+                        </div>
+                        <div style={{ fontWeight: 800, fontSize: 14.5, color: '#F8FAFC' }}>{preset.title}</div>
+                        <div style={{ fontSize: 12, color: 'var(--text-secondary)', flex: 1 }}>{preset.desc}</div>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => {
+                            setProjectTitle(preset.title);
+                            setSeriesName(preset.series);
+                            setNarrationStyle(preset.style);
+                            setSelectedVoice(preset.voice);
+                            setSegments(SAMPLE_DRAMA_SEGMENTS);
+                            setRecapSegments(SAMPLE_DRAMA_RECAP);
+                            setSection('recap');
+                            flashToast(`Loaded "${preset.title}"!`);
+                          }}
+                        >
+                          <Sparkles size={13} /> Load into Studio
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}
@@ -1359,22 +1384,13 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             </div>
           )}
 
-          {/* Bottom Multi-Track Timeline (Matches Screenshot 1: Video, Narration, BG Audio, Subtitles) */}
-          <div
-            style={{
-              height: 194,
-              borderTop: '1px solid var(--border)',
-              background: '#0B0F1A',
-              display: 'flex',
-              flexDirection: 'column',
-              flexShrink: 0,
-            }}
-          >
+          {/* Bottom Multi-Track Timeline */}
+          <div className="kd-timeline-dock">
             <div
               style={{
-                height: 32,
+                height: 34,
                 padding: '0 14px',
-                borderBottom: '1px solid rgba(255,255,255,0.06)',
+                borderBottom: '1px solid rgba(255,255,255,0.07)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
@@ -1382,7 +1398,12 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 color: 'var(--text-muted)',
               }}
             >
-              <span style={{ fontWeight: 800, letterSpacing: '0.08em', color: '#94A3B8' }}>TIMELINE</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span style={{ fontWeight: 800, letterSpacing: '0.08em', color: '#9AF2C1' }}>TIMELINE</span>
+                <span style={{ fontFamily: 'var(--mono)', fontSize: 10.5, color: '#94A3B8' }}>
+                  {formatClockShort(playheadMs)} / {formatClockShort(mediaDurationMs)}
+                </span>
+              </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span>Zoom</span>
                 <input
@@ -1394,6 +1415,26 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   onChange={(e) => setTimelineZoom(Number(e.target.value))}
                   style={{ width: 88 }}
                 />
+              </div>
+            </div>
+
+            {/* Timecode Ruler */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                padding: '3px 12px 2px',
+                borderBottom: '1px solid rgba(255,255,255,0.05)',
+                fontSize: 9.5,
+                fontFamily: 'var(--mono)',
+                color: '#64748B',
+              }}
+            >
+              <div style={{ width: 88, flexShrink: 0 }}>TRACKS</div>
+              <div style={{ flex: 1, display: 'flex', justifyContent: 'space-between' }}>
+                {[0, 0.25, 0.5, 0.75, 1].map((frac) => (
+                  <span key={frac}>{formatClockShort(Math.round(mediaDurationMs * frac))}</span>
+                ))}
               </div>
             </div>
 
@@ -1409,57 +1450,52 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             >
               {/* Video Track */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <div style={{ width: 78, fontSize: 11.5, color: '#94A3B8', flexShrink: 0 }}>Video</div>
+                <div style={{ width: 78, fontSize: 11, color: '#93C5FD', fontWeight: 600, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#3B82F6' }} /> Video
+                </div>
                 <div style={{ flex: 1, display: 'flex', gap: 6, minWidth: 320 }}>
-                  {recapSegments.map((r, i) => (
-                    <div
-                      key={r.segment_id}
-                      style={{
-                        flex: 1,
-                        height: 28,
-                        borderRadius: 6,
-                        background: 'linear-gradient(90deg, #2563EB, #1D4ED8)',
-                        color: '#FFFFFF',
-                        fontSize: 11,
-                        fontWeight: 600,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        padding: '0 8px',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      Scene {i + 1}
-                    </div>
-                  ))}
+                  {recapSegments.map((r, i) => {
+                    const isActive = activeRecapBeat?.segment_id === r.segment_id;
+                    return (
+                      <div
+                        key={r.segment_id}
+                        className={`kd-clip-bar${isActive ? ' is-active' : ''}`}
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          setPlayheadMs(r.source_clips[0]?.start_ms ?? i * 4000);
+                        }}
+                        style={{
+                          flex: 1,
+                          background: 'linear-gradient(90deg, rgba(37, 99, 235, 0.88), rgba(29, 78, 216, 0.78))',
+                          color: '#FFFFFF',
+                        }}
+                      >
+                        <span>Scene {i + 1}</span>
+                        <span style={{ fontSize: 9.5, opacity: 0.75, fontFamily: 'var(--mono)' }}>{r.emotion}</span>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
               {/* Narration Track */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <div style={{ width: 78, fontSize: 11.5, color: '#94A3B8', flexShrink: 0 }}>Narration</div>
+                <div style={{ width: 78, fontSize: 11, color: '#6EE7B7', fontWeight: 600, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#10B981' }} /> Narration
+                </div>
                 <div style={{ flex: 1, display: 'flex', gap: 6, minWidth: 320 }}>
                   {recapSegments.map((r, i) => (
                     <div
                       key={`nar-${r.segment_id}`}
+                      className="kd-clip-bar"
                       style={{
                         flex: 1,
-                        height: 28,
-                        borderRadius: 6,
-                        background: 'linear-gradient(90deg, #0D9488, #0F766E)',
+                        background: 'linear-gradient(90deg, rgba(13, 148, 136, 0.88), rgba(15, 118, 110, 0.82))',
                         color: '#ECFDF5',
-                        fontSize: 10.5,
-                        fontWeight: 600,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        padding: '0 8px',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
                       }}
                     >
-                      ▁▃▆▄▇▂ Narration {i + 1}
+                      <span className="kd-waveform-bg" />
+                      <span style={{ position: 'relative', zIndex: 1 }}>Narration {i + 1}</span>
                     </div>
                   ))}
                 </div>
@@ -1467,70 +1503,87 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
 
               {/* BG Audio Track */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <div style={{ width: 78, fontSize: 11.5, color: '#94A3B8', flexShrink: 0 }}>BG Audio</div>
+                <div style={{ width: 78, fontSize: 11, color: '#C4B5FD', fontWeight: 600, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#8B5CF6' }} /> BG Audio
+                </div>
                 <div
+                  className="kd-clip-bar"
                   style={{
                     flex: 1,
                     height: 26,
-                    borderRadius: 6,
-                    background: 'linear-gradient(90deg, #6D28D9, #5B21B6)',
+                    background: 'linear-gradient(90deg, rgba(109, 40, 217, 0.85), rgba(91, 33, 182, 0.78))',
                     color: '#F3E8FF',
-                    fontSize: 10.5,
-                    fontWeight: 600,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
                     minWidth: 320,
+                    justifyContent: 'center',
                   }}
                 >
-                  ▂▃▂▁▁▃▂ Original BGM · Sidechain Ducked ({bgmDuckPercent}%)
+                  <span className="kd-waveform-bg" />
+                  <span style={{ position: 'relative', zIndex: 1 }}>
+                    Original BGM · Sidechain Ducked ({bgmDuckPercent}%)
+                  </span>
                 </div>
               </div>
 
               {/* Subtitles Track */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <div style={{ width: 78, fontSize: 11.5, color: '#94A3B8', flexShrink: 0 }}>Subtitles</div>
+                <div style={{ width: 78, fontSize: 11, color: '#FCD34D', fontWeight: 600, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#F59E0B' }} /> Subtitles
+                </div>
                 <div style={{ flex: 1, display: 'flex', gap: 6, minWidth: 320 }}>
-                  {segments.slice(0, 5).map((s, i) => (
-                    <div
-                      key={s.id}
-                      style={{
-                        flex: 1,
-                        height: 26,
-                        borderRadius: 6,
-                        background: 'linear-gradient(90deg, #9A4A10, #78350F)',
-                        color: '#FEF3C7',
-                        fontSize: 10.5,
-                        fontWeight: 600,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        padding: '0 6px',
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                      }}
-                    >
-                      Text {i + 1}
-                    </div>
-                  ))}
+                  {segments.slice(0, 5).map((s, i) => {
+                    const isActive = activeSubtitle?.id === s.id;
+                    return (
+                      <div
+                        key={s.id}
+                        className={`kd-clip-bar${isActive ? ' is-active' : ''}`}
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          setPlayheadMs(s.start_ms);
+                        }}
+                        style={{
+                          flex: 1,
+                          height: 26,
+                          background: 'linear-gradient(90deg, rgba(180, 83, 9, 0.86), rgba(120, 53, 15, 0.82))',
+                          color: '#FEF3C7',
+                        }}
+                      >
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          Sub {i + 1}: {s.translated_text || s.source_text}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
-              {/* Amber Vertical Playhead */}
+              {/* Glowing Amber Vertical Playhead with Diamond Cap */}
               <div
                 aria-hidden="true"
                 style={{
                   position: 'absolute',
-                  top: 4,
+                  top: 0,
                   bottom: 4,
                   left: `calc(98px + ${(playheadMs / Math.max(1, mediaDurationMs)) * 100}% * 0.84)`,
                   width: 2,
                   background: '#F4C56B',
-                  boxShadow: '0 0 10px rgba(244, 197, 107, 0.7)',
+                  boxShadow: '0 0 12px rgba(244, 197, 107, 0.85)',
                   pointerEvents: 'none',
                 }}
-              />
+              >
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: -2,
+                    left: -5,
+                    width: 12,
+                    height: 12,
+                    borderRadius: 3,
+                    transform: 'rotate(45deg)',
+                    background: '#F4C56B',
+                    boxShadow: '0 0 10px rgba(244, 197, 107, 0.9)',
+                  }}
+                />
+              </div>
             </div>
           </div>
         </div>
