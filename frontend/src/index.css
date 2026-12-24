@@ -3745,3 +3745,560 @@ select option {
   pointer-events: none;
   animation: videoPopupSpringIn 0.2s ease forwards;
 }
+
+/* ================================================================
+   CapCut Pro Desktop Export Studio Modal (MP4 / H.264 / H.265 / 4K)
+   ================================================================ */
+.capcut-export-modal {
+  width: min(890px, 96vw);
+  max-height: 92vh;
+  border-radius: 20px;
+  background: linear-gradient(180deg, rgba(16, 22, 35, 0.98) 0%, rgba(9, 13, 21, 0.99) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 38px 100px rgba(0, 0, 0, 0.84),
+    0 0 68px rgba(154, 242, 193, 0.08);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: videoPopupSpringIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.capcut-export-header {
+  padding: 13px 18px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: rgba(11, 16, 26, 0.85);
+}
+
+.capcut-export-logo-pill {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #9AF2C1 0%, #5EEAD4 100%);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 4px 14px rgba(154, 242, 193, 0.35);
+}
+
+.capcut-export-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.capcut-export-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5.5px 11px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  transition: all 0.14s ease;
+}
+.capcut-export-tab:hover:not(:disabled) {
+  color: #FFFFFF;
+  background: rgba(255, 255, 255, 0.06);
+}
+.capcut-export-tab.active {
+  background: linear-gradient(135deg, rgba(154, 242, 193, 0.2), rgba(94, 234, 212, 0.12));
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px rgba(154, 242, 193, 0.38);
+}
+
+.capcut-export-hw-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-family: var(--mono);
+  color: #CBD5E1;
+  background: rgba(154, 242, 193, 0.08);
+  border: 1px solid rgba(154, 242, 193, 0.25);
+}
+
+.capcut-export-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 292px minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.capcut-export-left {
+  padding: 16px;
+  border-right: 1px solid rgba(255, 255, 255, 0.075);
+  background: rgba(8, 12, 20, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  overflow-y: auto;
+}
+
+.capcut-export-cover-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 13px;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 40%, #151E31, #070A12);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+}
+
+.capcut-export-cover-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.capcut-export-cover-badges-top {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.capcut-export-cover-badges-bottom {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.capcut-export-res-badge {
+  padding: 2.5px 8px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 800;
+  font-family: var(--mono);
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #F8FAFC;
+}
+.capcut-export-res-badge.uhd {
+  background: linear-gradient(135deg, #9AF2C1 0%, #BCA6FF 100%);
+  border-color: transparent;
+  color: #06120B;
+  box-shadow: 0 4px 16px rgba(154, 242, 193, 0.45);
+}
+
+.capcut-export-pill-dark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2.5px 7px;
+  border-radius: 6px;
+  background: rgba(7, 10, 18, 0.82);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  font-size: 10px;
+  font-weight: 700;
+  font-family: var(--mono);
+  color: #E2E8F0;
+}
+
+.capcut-export-cover-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(154, 242, 193, 0.35);
+  color: #9AF2C1;
+  font-size: 10px;
+  font-weight: 700;
+  transition: background 0.14s ease;
+}
+.capcut-export-cover-btn:hover {
+  background: rgba(154, 242, 193, 0.18);
+}
+
+.capcut-export-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.capcut-export-field label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.capcut-export-filename-hint {
+  font-size: 10.5px;
+  font-family: var(--mono);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.capcut-export-preset-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.capcut-export-preset-btn {
+  padding: 7.5px 9px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  transition: all 0.14s ease;
+}
+.capcut-export-preset-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.075);
+  border-color: rgba(154, 242, 193, 0.3);
+}
+.capcut-export-preset-btn.active {
+  background: linear-gradient(135deg, rgba(154, 242, 193, 0.16), rgba(188, 166, 255, 0.1));
+  border-color: rgba(154, 242, 193, 0.55);
+  box-shadow: 0 4px 16px rgba(154, 242, 193, 0.12);
+}
+
+.capcut-export-mini-tag {
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 800;
+  font-family: var(--mono);
+  background: linear-gradient(135deg, #9AF2C1, #BCA6FF);
+  color: #06120B;
+}
+
+.capcut-export-telemetry {
+  margin-top: auto;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.capcut-export-telemetry-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.capcut-export-telemetry-row strong {
+  color: #E2E8F0;
+  font-family: var(--mono);
+  font-weight: 700;
+}
+
+.capcut-export-right {
+  padding: 16px 18px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.capcut-export-section {
+  padding: 13px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.028);
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.capcut-export-section-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #F8FAFC;
+  letter-spacing: -0.01em;
+}
+
+.capcut-export-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.capcut-export-row.align-top {
+  align-items: flex-start;
+}
+
+.capcut-export-row-label {
+  width: 88px;
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  padding-top: 2px;
+}
+
+.capcut-export-seg-group {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.capcut-export-seg-btn {
+  flex: 1;
+  min-width: 64px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #CBD5E1;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: all 0.14s ease;
+}
+.capcut-export-seg-btn:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: #FFFFFF;
+}
+.capcut-export-seg-btn.active {
+  background: linear-gradient(135deg, rgba(154, 242, 193, 0.22), rgba(94, 234, 212, 0.12));
+  border-color: rgba(154, 242, 193, 0.6);
+  color: var(--accent);
+  box-shadow: 0 4px 14px rgba(154, 242, 193, 0.14);
+}
+.capcut-export-seg-btn.is-4k.active {
+  background: linear-gradient(135deg, rgba(154, 242, 193, 0.28), rgba(188, 166, 255, 0.24));
+  border-color: rgba(154, 242, 193, 0.78);
+  color: #FFFFFF;
+}
+
+.capcut-export-seg-badge {
+  font-size: 9px;
+  font-family: var(--mono);
+  font-weight: 800;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #E2E8F0;
+}
+.capcut-export-seg-btn.is-4k.active .capcut-export-seg-badge {
+  background: #9AF2C1;
+  color: #06120B;
+}
+
+.capcut-export-codec-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.capcut-export-codec-card {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.085);
+  color: #E2E8F0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: all 0.14s ease;
+}
+.capcut-export-codec-card:hover {
+  background: rgba(255, 255, 255, 0.075);
+  border-color: rgba(154, 242, 193, 0.3);
+}
+.capcut-export-codec-card.active {
+  background: linear-gradient(135deg, rgba(154, 242, 193, 0.18), rgba(188, 166, 255, 0.12));
+  border-color: rgba(154, 242, 193, 0.6);
+  color: #FFFFFF;
+  box-shadow: 0 4px 16px rgba(154, 242, 193, 0.12);
+}
+
+.capcut-export-codec-dot {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 800;
+  font-family: var(--mono);
+}
+.capcut-export-codec-dot.ready {
+  background: rgba(154, 242, 193, 0.18);
+  color: #9AF2C1;
+  border: 1px solid rgba(154, 242, 193, 0.42);
+}
+.capcut-export-codec-dot.fallback {
+  background: rgba(244, 197, 107, 0.14);
+  color: #F4C56B;
+  border: 1px solid rgba(244, 197, 107, 0.35);
+}
+
+.capcut-export-toggle-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.capcut-export-toggle-row {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+}
+.capcut-export-toggle-row strong {
+  display: block;
+  font-size: 11.5px;
+  color: #F1F5F9;
+}
+.capcut-export-toggle-row small {
+  display: block;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+.capcut-export-toggle-row input[type='checkbox'] {
+  accent-color: #9AF2C1;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.capcut-export-progress-panel,
+.capcut-export-done-panel {
+  flex: 1;
+  min-height: 300px;
+  padding: 24px 20px;
+  border-radius: 16px;
+  background: radial-gradient(circle at 50% 0%, rgba(154, 242, 193, 0.08), rgba(10, 14, 24, 0.6));
+  border: 1px solid rgba(154, 242, 193, 0.22);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+
+.capcut-export-ring-wrap {
+  position: relative;
+  width: 112px;
+  height: 112px;
+  display: grid;
+  place-items: center;
+}
+.capcut-export-ring-pct {
+  position: absolute;
+  font-family: var(--mono);
+  font-size: 22px;
+  font-weight: 800;
+  color: #9AF2C1;
+}
+
+.capcut-export-done-icon {
+  width: 58px;
+  height: 58px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #9AF2C1 0%, #5EEAD4 100%);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 12px 34px rgba(154, 242, 193, 0.42);
+}
+
+.capcut-export-inline-ok {
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(154, 242, 193, 0.14);
+  border: 1px solid rgba(154, 242, 193, 0.38);
+  color: #9AF2C1;
+  font-size: 12px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.capcut-export-footer {
+  padding: 12px 18px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(10, 14, 23, 0.92);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.capcut-export-footer-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  font-family: var(--mono);
+  color: var(--text-secondary);
+  flex-wrap: wrap;
+}
+
+.capcut-export-primary-cta {
+  padding: 9px 20px;
+  font-weight: 800;
+  box-shadow: 0 8px 26px rgba(154, 242, 193, 0.34);
+}
+
+@media (max-width: 780px) {
+  .capcut-export-body {
+    grid-template-columns: 1fr;
+    overflow-y: auto;
+  }
+  .capcut-export-left {
+    border-right: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.075);
+  }
+  .capcut-export-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .capcut-export-row-label {
+    width: auto;
+  }
+  .capcut-export-toggle-grid {
+    grid-template-columns: 1fr;
+  }
+}

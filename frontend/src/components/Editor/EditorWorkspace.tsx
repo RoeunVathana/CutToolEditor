@@ -109,7 +109,7 @@ import { CutToolLogo } from '../Brand/CutToolLogo';
 import { PropertiesPanel } from './PropertiesPanel';
 import { ObjectImageEditorModal } from './ObjectImageEditorModal';
 import { VideoTimeline } from '../Timeline/VideoTimeline';
-import { ExportShareModal } from '../Modals/ExportShareModal';
+import { ExportShareModal, type VideoExportStageContext } from '../Modals/ExportShareModal';
 import { CommandPalette, type CommandItem } from '../Modals/CommandPalette';
 import { AIToolsModal } from '../Modals/AIToolsModal';
 import { ResizeFrameModal } from '../Modals/ResizeFrameModal';
@@ -212,6 +212,8 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   const [objectEditorTarget, setObjectEditorTarget] = useState<'person' | 'product' | 'background' | 'logo'>('person');
   const [objectEditorCutoutEngine, setObjectEditorCutoutEngine] = useState<'studio' | 'ai-neural' | 'manual-draw'>('studio');
   const [exportShareMode, setExportShareMode] = useState<'export' | 'share' | null>(null);
+  const [videoExportCtx, setVideoExportCtx] = useState<VideoExportStageContext | undefined>(undefined);
+  const [exportInitialTab, setExportInitialTab] = useState<'video' | 'audio' | 'design' | 'json' | undefined>(undefined);
   const [showPreflight, setShowPreflight] = useState(false);
   const [showBrandKit, setShowBrandKit] = useState(false);
   const [showCsvModal, setShowCsvModal] = useState(false);
@@ -2382,6 +2384,11 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           exportHistory={project.exportHistory || []}
           onInsertCanvasScene={() => void handleSendCanvasPageToVideo(false)}
           onCaptureFrameToDesign={handleCaptureVideoFrameToDesign}
+          onOpenVideoExportModal={(ctx) => {
+            setVideoExportCtx(ctx);
+            setExportInitialTab('video');
+            setExportShareMode('export');
+          }}
           onChangeTargetDuration={(sec) =>
             onUpdateProject({
               ...project,
@@ -3912,7 +3919,12 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           project={project}
           activePageId={activePage.id}
           preflightIssues={preflightIssues}
-          onClose={() => setExportShareMode(null)}
+          initialTab={exportInitialTab}
+          videoStageContext={videoExportCtx}
+          onClose={() => {
+            setExportShareMode(null);
+            setExportInitialTab(undefined);
+          }}
           onAutoFixIssues={handleAutoFixAllPreflight}
           onBeforeExportFlush={onFlushSync}
           onExportCompleted={(fmt, pageCount = 1) => {

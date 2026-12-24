@@ -138,6 +138,7 @@ import {
 } from '../../utils/audioPreviewEngine';
 import { StudioAlertToast } from '../Modals/StudioAlertToast';
 import { VideoLoadingPopup } from '../Modals/VideoLoadingPopup';
+import type { VideoExportStageContext } from '../Modals/ExportShareModal';
 import {
   computeActiveStepIndex,
   computeMultiFileProgress,
@@ -158,6 +159,7 @@ interface VideoTimelineProps {
   exportHistory?: ExportSnapshot[];
   onInsertCanvasScene?: () => void;
   onCaptureFrameToDesign?: (dataUrl: string, label: string) => void;
+  onOpenVideoExportModal?: (ctx: VideoExportStageContext) => void;
   onChangeTargetDuration?: (sec: number | undefined) => void;
   onChangeClips: (clips: VideoClip[]) => void;
   onChangeEditorState?: (state: EditorState) => void;
@@ -337,6 +339,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   exportHistory = [],
   onInsertCanvasScene,
   onCaptureFrameToDesign,
+  onOpenVideoExportModal,
   onChangeTargetDuration,
   onChangeClips,
   onChangeEditorState,
@@ -1894,8 +1897,18 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   };
 
   const handleExportCutWebm = async () => {
-    if (exportingVideoPct !== null) return;
     setIsPlaying(false);
+    if (onOpenVideoExportModal) {
+      onOpenVideoExportModal({
+        aspectRatio,
+        filterCss: activeStageFilterCss,
+        canvasBgMode: activeCanvasBgPreset.mode,
+        canvasBgValue: activeCanvasBgPreset.value,
+        effectOverlayStyle: activeEffectPreset?.overlayStyle || 'none',
+      });
+      return;
+    }
+    if (exportingVideoPct !== null) return;
     setExportingVideoPct(1);
     try {
       const fileName = await exportCutTimelineToWebm({
@@ -2995,7 +3008,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                 style={{ padding: '4px 10px', fontSize: 11 }}
                 disabled={exportingVideoPct !== null}
                 onClick={() => void handleExportCutWebm()}
-                title="Render your exact cut timeline, filters, transitions & captions to WebM video"
+                title="Open CapCut Pro Export Studio (MP4 H.264 / H.265 HEVC / 4K UHD / 60fps)"
               >
                 {exportingVideoPct !== null ? (
                   <>

@@ -1,4 +1,5 @@
 import type { EditorState } from '../types/editor';
+import type { VideoClip } from '../types/studio';
 
 export interface ParsedSubtitleCue {
   startSec: number;
@@ -146,4 +147,31 @@ export function buildWavMixBuffer(
   }
 
   return encodePcmToWav(samples, sampleRate);
+}
+
+function formatSrtTimecode(totalSec: number): string {
+  const safe = Math.max(0, Number.isFinite(totalSec) ? totalSec : 0);
+  const hours = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = Math.floor(safe % 60);
+  const ms = Math.round((safe - Math.floor(safe)) * 1000);
+  return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')},${String(ms).padStart(3, '0')}`;
+}
+
+/**
+ * Exports caption track clips into standard UTF-8 SubRip (.SRT) format.
+ */
+export function exportClipsToSrt(clips: VideoClip[]): string {
+  const captionClips = clips
+    .filter((c) => c.track === 'caption' && (c.label || c.name).trim())
+    .sort((a, b) => a.startSec - b.startSec);
+
+  return captionClips
+    .map((clip, idx) => {
+      const start = formatSrtTimecode(clip.startSec);
+      const end = formatSrtTimecode(clip.startSec + Math.max(0.4, clip.durationSec));
+      const text = (clip.label || clip.name).trim();
+      return `${idx + 1}\n${start} --> ${end}\n${text}`;
+    })
+    .join('\n\n');
 }
