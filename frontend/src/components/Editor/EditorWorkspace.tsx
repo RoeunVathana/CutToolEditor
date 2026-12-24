@@ -1064,6 +1064,43 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         showToastMsg(`Duplicated "${selectedLayer.name}" (Ctrl+J).`);
       } else if (
         (selectedLayerIds.length > 0 || selectedLayer) &&
+        ((e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) ||
+          (!mod && e.shiftKey && (e.key === ']' || e.key === '[' || e.key === '}' || e.key === '{')))
+      ) {
+        // Proportional center-anchored Keyboard Scaling on Design Canvas (Alt+Up/Down or Shift+[/])
+        e.preventDefault();
+        const scaleUp = e.key === 'ArrowUp' || e.key === ']' || e.key === '}';
+        const factor = scaleUp ? 1.08 : 1 / 1.08;
+        const targetIds =
+          selectedLayerIds.length > 1
+            ? selectedLayerIds
+            : selectedLayer
+              ? [selectedLayer.id]
+              : [];
+        if (targetIds.length > 0) {
+          const nextPages = project.pages.map((p) => {
+            if (p.id !== activePage.id) return p;
+            return {
+              ...p,
+              layers: p.layers.map((l) => {
+                if (!targetIds.includes(l.id) || l.locked) return l;
+                const nextW = Math.max(24, Math.min(project.width * 2, Math.round(l.width * factor)));
+                const nextH = Math.max(24, Math.min(project.height * 2, Math.round(l.height * factor)));
+                const nextX = Math.round(l.x + (l.width - nextW) / 2);
+                const nextY = Math.round(l.y + (l.height - nextH) / 2);
+                const nextFontSize =
+                  l.type === 'text' && l.fontSize
+                    ? Math.max(10, Math.min(260, Math.round(l.fontSize * factor)))
+                    : l.fontSize;
+                return { ...l, x: nextX, y: nextY, width: nextW, height: nextH, fontSize: nextFontSize };
+              }),
+            };
+          });
+          commitPages(nextPages, true);
+          showToastMsg(scaleUp ? 'Scaled up (+8%) · Alt+↑/↓' : 'Scaled down (-8%) · Alt+↑/↓');
+        }
+      } else if (
+        (selectedLayerIds.length > 0 || selectedLayer) &&
         ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)
       ) {
         e.preventDefault();
