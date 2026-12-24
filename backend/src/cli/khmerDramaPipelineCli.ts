@@ -4,12 +4,14 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { getMediaUploadDir } from '../routes/mediaRoutes';
 import {
+  analyzeVideoScenesWithFfmpeg,
   detectDramaCapabilities,
   generateStoryRecapPlan,
   probeMediaWithFfmpeg,
   renderKhmerDramaMp4,
   resolveFfmpegBinary,
   synthesizeKhmerVoice,
+  transcribeMediaChineseAsr,
   translateSubtitlesZeroDrift,
   type DramaGlossaryEntry,
   type SubtitleSegmentInput,
@@ -25,6 +27,7 @@ async function main() {
     ffmpegAvailable: caps.ffmpegAvailable,
     ffprobeAvailable: caps.ffprobeAvailable,
     edgeTtsAvailable: caps.edgeTtsAvailable,
+    fasterWhisperAvailable: caps.fasterWhisperAvailable,
     geminiConfigured: caps.geminiConfigured,
     cpuCount: caps.system.cpuCount,
     totalRamGb: caps.system.totalRamGb,
@@ -90,10 +93,17 @@ async function main() {
   }
   console.log(`[TTS] synthesized ${audioFiles.length} audio file(s): ${audioFiles.join(', ')}`);
 
-  // Generate an authorized 6s 1280x720 H.264 + AAC test source video using real FFmpeg
+  // Generate an authorized 6s 1280x720 H.264 + real spoken Chinese audio test video using Edge-TTS + FFmpeg
   const ffmpegExe = await resolveFfmpegBinary();
   let renderedMp4Info: { fileName: string; sizeBytes: number; probe: unknown } | null = null;
+  let asrSummary: unknown = null;
+  let sceneSummary: unknown = null;
   if (ffmpegExe) {
+    const zhVoice = await synthesizeKhmerVoice({
+      text: '林凡，这份合同三千万，你签还是不签？',
+      voice: 'zh-CN-YunxiNeural',
+    });
+    const zhAudioPath = path.resolve(process.cwd(), 'uploads', 'drama-tts', zhVoice.fileName);
     const sampleVideoName = 'cli-e2e-source-drama.mp4';
     const sampleVideoPath = path.join(getMediaUploadDir(), sampleVideoName);
     await execFileAsync(
@@ -107,10 +117,8 @@ async function main() {
         'lavfi',
         '-i',
         'testsrc2=size=1280x720:rate=30:duration=6',
-        '-f',
-        'lavfi',
         '-i',
-        'sine=frequency=220:sample_rate=48000:duration=6',
+        zhAudioPath,
         '-c:v',
         'libx264',
         '-preset',
@@ -129,6 +137,36 @@ async function main() {
     const inProbe = await probeMediaWithFfmpeg(sampleVideoPath);
     console.log(
       `[MediaProbe] source=${inProbe.fileName} ${inProbe.width}x${inProbe.height} ${inProbe.fps}fps ${inProbe.durationSec}s ${inProbe.videoCodec}/${inProbe.audioCodec}`
+    );
+
+    // 04. Real Chinese ASR (Faster-Whisper)
+    const asr = await transcribeMediaChineseAsr({
+      mediaUrl: `/uploads/media/${sampleVideoName}`,
+      language: 'zh',
+      model: 'tiny',
+    });
+    asrSummary = {
+      provider: asr.provider,
+      language: asr.language,
+      segmentsCount: asr.segments.length,
+      firstText: asr.segments[0]?.source_text || '',
+    };
+    console.log(
+      `[Chinese ASR] provider=${asr.provider} lang=${asr.language} segments=${asr.segments.length} first="${asr.segments[0]?.source_text || ''}"`
+    );
+
+    // 05. Real FFmpeg Scene Detection & Keyframe Extraction
+    const scenesRes = await analyzeVideoScenesWithFfmpeg({
+      mediaUrl: `/uploads/media/${sampleVideoName}`,
+      maxScenes: 4,
+    });
+    sceneSummary = {
+      count: scenesRes.scenes.length,
+      method: scenesRes.method,
+      keyframes: scenesRes.scenes.map((s) => s.keyframeFile),
+    };
+    console.log(
+      `[SceneAnalysis] scenes=${scenesRes.scenes.length} method=${scenesRes.method} keyframes=${scenesRes.scenes.map((s) => s.keyframeFile).join(', ')}`
     );
 
     const rendered = await renderKhmerDramaMp4({
@@ -171,7 +209,11 @@ async function main() {
   fs.writeFileSync(srtPath, srtText, 'utf8');
   fs.writeFileSync(
     recapPath,
-    JSON.stringify({ recap: recapResult.recapSegments, audioFiles, renderedMp4: renderedMp4Info }, null, 2),
+    JSON.stringify(
+      { recap: recapResult.recapSegments, audioFiles, asr: asrSummary, scenes: sceneSummary, renderedMp4: renderedMp4Info },
+      null,
+      2
+    ),
     'utf8'
   );
   console.log(`[Export] wrote ${srtPath} and ${recapPath}`);

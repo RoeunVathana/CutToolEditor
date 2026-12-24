@@ -74,6 +74,7 @@ export interface DramaCapabilities {
   ffmpegAvailable: boolean;
   ffprobeAvailable: boolean;
   edgeTtsAvailable: boolean;
+  fasterWhisperAvailable?: boolean;
   geminiConfigured: boolean;
   groqConfigured: boolean;
   azureSpeechConfigured: boolean;

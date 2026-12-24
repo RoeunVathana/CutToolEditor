@@ -55,6 +55,7 @@ export interface DramaCapabilities {
   ffmpegAvailable: boolean;
   ffprobeAvailable: boolean;
   edgeTtsAvailable: boolean;
+  fasterWhisperAvailable: boolean;
   geminiConfigured: boolean;
   groqConfigured: boolean;
   azureSpeechConfigured: boolean;
@@ -90,8 +91,29 @@ export interface RenderedMp4Result {
   probe: MediaProbeResult;
 }
 
+export interface DetectedVideoScene {
+  sceneIndex: number;
+  start_ms: number;
+  end_ms: number;
+  keyframeUrl: string;
+  keyframeFile: string;
+  detectionMethod: 'ffmpeg-scene-cut' | 'interval-fallback';
+}
+
+export interface AsrTranscriptionResult {
+  provider: 'faster-whisper';
+  model: string;
+  language: string;
+  languageProbability: number;
+  durationSec: number;
+  wavFileName: string;
+  segments: SubtitleSegmentInput[];
+}
+
 const DRAMA_AUDIO_DIR = path.resolve(process.cwd(), 'uploads', 'drama-tts');
 const DRAMA_EXPORTS_DIR = path.resolve(process.cwd(), 'uploads', 'drama-exports');
+const DRAMA_SCENES_DIR = path.resolve(process.cwd(), 'uploads', 'drama-scenes');
+const DRAMA_ASR_DIR = path.resolve(process.cwd(), 'uploads', 'drama-asr');
 
 export function getDramaTtsDir(): string {
   if (!fs.existsSync(DRAMA_AUDIO_DIR)) {
@@ -105,6 +127,20 @@ export function getDramaExportsDir(): string {
     fs.mkdirSync(DRAMA_EXPORTS_DIR, { recursive: true });
   }
   return DRAMA_EXPORTS_DIR;
+}
+
+export function getDramaScenesDir(): string {
+  if (!fs.existsSync(DRAMA_SCENES_DIR)) {
+    fs.mkdirSync(DRAMA_SCENES_DIR, { recursive: true });
+  }
+  return DRAMA_SCENES_DIR;
+}
+
+export function getDramaAsrDir(): string {
+  if (!fs.existsSync(DRAMA_ASR_DIR)) {
+    fs.mkdirSync(DRAMA_ASR_DIR, { recursive: true });
+  }
+  return DRAMA_ASR_DIR;
 }
 
 let cachedFfmpegPath: string | null | undefined = undefined;
@@ -229,11 +265,12 @@ async function probeBinary(cmd: string, args: string[]): Promise<string | null> 
 }
 
 export async function detectDramaCapabilities(): Promise<DramaCapabilities> {
-  const [pyVer, ffmpegExe, ffprobeVer, edgeTtsVer] = await Promise.all([
+  const [pyVer, ffmpegExe, ffprobeVer, edgeTtsVer, fasterWhisperOk] = await Promise.all([
     probeBinary('python', ['--version']),
     resolveFfmpegBinary(),
     probeBinary('ffprobe', ['-version']),
     probeBinary('python', ['-m', 'edge_tts', '--version']),
+    probeBinary('python', ['-c', 'import faster_whisper; print("ok")']),
   ]);
 
   const hardwareEncoders: string[] = [];
@@ -259,6 +296,7 @@ export async function detectDramaCapabilities(): Promise<DramaCapabilities> {
     ffmpegAvailable: Boolean(ffmpegExe),
     ffprobeAvailable: Boolean(ffprobeVer || ffmpegExe),
     edgeTtsAvailable: Boolean(edgeTtsVer),
+    fasterWhisperAvailable: fasterWhisperOk === 'ok',
     geminiConfigured: isGeminiConfigured,
     groqConfigured: Boolean(process.env.GROQ_API_KEY?.trim()),
     azureSpeechConfigured: Boolean(process.env.AZURE_SPEECH_KEY?.trim()),
@@ -995,5 +1033,229 @@ export async function renderKhmerDramaMp4(params: {
     videoCodecUsed: 'libx264',
     narrationClipCount: narrationPaths.length,
     probe: outProbe,
+  };
+}
+
+/**
+ * Real FFmpeg Scene Boundary Detection + Keyframe JPEG Extraction:
+ * Runs FFmpeg select='gt(scene,threshold)',showinfo to find real shot cuts,
+ * then extracts real JPEG keyframes for every detected scene.
+ */
+export async function analyzeVideoScenesWithFfmpeg(params: {
+  mediaUrl: string;
+  threshold?: number;
+  maxScenes?: number;
+}): Promise<{
+  scenes: DetectedVideoScene[];
+  mediaDurationSec: number;
+  method: 'ffmpeg-scene-cut' | 'interval-fallback';
+}> {
+  const ffmpegExe = await resolveFfmpegBinary();
+  if (!ffmpegExe) {
+    throw new Error('FFmpeg is not available for scene detection.');
+  }
+  const videoPath = resolveSafeFileInDir(getMediaUploadDir(), params.mediaUrl);
+  if (!videoPath) {
+    throw new Error('Uploaded video file not found on server for scene analysis.');
+  }
+
+  const probe = await probeMediaWithFfmpeg(videoPath);
+  const durationSec = Math.max(2, probe.durationSec || 10);
+  const threshold = Math.max(0.15, Math.min(0.6, params.threshold ?? 0.3));
+  const maxScenes = Math.max(2, Math.min(12, params.maxScenes ?? 6));
+
+  let stderrOut = '';
+  try {
+    const res = await execFileAsync(
+      ffmpegExe,
+      [
+        '-hide_banner',
+        '-i',
+        videoPath,
+        '-vf',
+        `select='gt(scene,${threshold})',showinfo`,
+        '-vsync',
+        'vfr',
+        '-f',
+        'null',
+        '-',
+      ],
+      { timeout: 60000 }
+    );
+    stderrOut = `${res.stdout || ''}\n${res.stderr || ''}`;
+  } catch (err: unknown) {
+    const e = err as { stderr?: string; stdout?: string };
+    stderrOut = `${e.stdout || ''}\n${e.stderr || ''}`;
+  }
+
+  const cutTimes: number[] = [0];
+  const regex = /pts_time:(\d+(?:\.\d+)?)/g;
+  let match: RegExpExecArray | null = null;
+  while ((match = regex.exec(stderrOut)) !== null) {
+    const t = Number(match[1]);
+    if (Number.isFinite(t) && t > 1.2 && t < durationSec - 0.8) {
+      const prev = cutTimes[cutTimes.length - 1] ?? 0;
+      if (t - prev >= 1.5) cutTimes.push(Number(t.toFixed(2)));
+    }
+  }
+
+  let method: 'ffmpeg-scene-cut' | 'interval-fallback' = 'ffmpeg-scene-cut';
+  if (cutTimes.length < 2) {
+    method = 'interval-fallback';
+    const targetCount = Math.min(maxScenes, Math.max(3, Math.round(durationSec / 4)));
+    cutTimes.length = 0;
+    for (let i = 0; i < targetCount; i++) {
+      cutTimes.push(Number(((i * durationSec) / targetCount).toFixed(2)));
+    }
+  }
+
+  const trimmedCuts = cutTimes.slice(0, maxScenes);
+  const scenesDir = getDramaScenesDir();
+  const baseHash = crypto
+    .createHash('sha1')
+    .update(path.basename(videoPath))
+    .digest('hex')
+    .slice(0, 10);
+
+  const scenes: DetectedVideoScene[] = [];
+  for (let i = 0; i < trimmedCuts.length; i++) {
+    const startSec = trimmedCuts[i] ?? 0;
+    const endSec = i + 1 < trimmedCuts.length ? (trimmedCuts[i + 1] ?? durationSec) : durationSec;
+    const midSec = Number(Math.min(durationSec - 0.1, startSec + (endSec - startSec) * 0.35).toFixed(2));
+    const keyframeFile = `scene-${baseHash}-${i + 1}.jpg`;
+    const keyframePath = path.join(scenesDir, keyframeFile);
+
+    await execFileAsync(
+      ffmpegExe,
+      [
+        '-y',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-ss',
+        String(Math.max(0, midSec)),
+        '-i',
+        videoPath,
+        '-vframes',
+        '1',
+        '-vf',
+        'scale=320:-2',
+        '-q:v',
+        '4',
+        keyframePath,
+      ],
+      { timeout: 15000 }
+    );
+
+    scenes.push({
+      sceneIndex: i + 1,
+      start_ms: Math.round(startSec * 1000),
+      end_ms: Math.max(Math.round(startSec * 1000) + 500, Math.round(endSec * 1000)),
+      keyframeUrl: `/uploads/drama-scenes/${keyframeFile}`,
+      keyframeFile,
+      detectionMethod: method,
+    });
+  }
+
+  return { scenes, mediaDurationSec: durationSec, method };
+}
+
+/**
+ * Real Chinese Speech Recognition (ASR):
+ * 1) Extracts 16 kHz mono PCM WAV using FFmpeg.
+ * 2) Runs local Python faster-whisper (engine/asr_transcribe.py).
+ * Never fabricates fake transcripts if ASR is unavailable.
+ */
+export async function transcribeMediaChineseAsr(params: {
+  mediaUrl: string;
+  language?: string;
+  model?: 'tiny' | 'base' | 'small';
+}): Promise<AsrTranscriptionResult> {
+  const ffmpegExe = await resolveFfmpegBinary();
+  if (!ffmpegExe) {
+    throw new Error('FFmpeg is required to extract 16 kHz mono WAV for ASR.');
+  }
+  const mediaPath = resolveSafeFileInDir(getMediaUploadDir(), params.mediaUrl);
+  if (!mediaPath) {
+    throw new Error('Uploaded media file not found on server for transcription.');
+  }
+
+  const asrDir = getDramaAsrDir();
+  const baseHash = crypto
+    .createHash('sha1')
+    .update(path.basename(mediaPath))
+    .digest('hex')
+    .slice(0, 10);
+  const wavFileName = `asr-${baseHash}.wav`;
+  const wavPath = path.join(asrDir, wavFileName);
+
+  await execFileAsync(
+    ffmpegExe,
+    [
+      '-y',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-i',
+      mediaPath,
+      '-vn',
+      '-acodec',
+      'pcm_s16le',
+      '-ar',
+      '16000',
+      '-ac',
+      '1',
+      wavPath,
+    ],
+    { timeout: 60000 }
+  );
+
+  if (!fs.existsSync(wavPath) || fs.statSync(wavPath).size < 1000) {
+    throw new Error('FFmpeg audio extraction failed — source video may not contain an audio stream.');
+  }
+
+  const scriptPath = path.resolve(process.cwd(), '..', 'engine', 'asr_transcribe.py');
+  if (!fs.existsSync(scriptPath)) {
+    throw new Error('ASR worker script engine/asr_transcribe.py is missing.');
+  }
+
+  const { stdout } = await execFileAsync(
+    'python',
+    [
+      scriptPath,
+      '--audio',
+      wavPath,
+      '--language',
+      params.language || 'zh',
+      '--model',
+      params.model || 'tiny',
+    ],
+    { timeout: 180000 }
+  );
+
+  const lines = stdout.trim().split(/\r?\n/);
+  const lastJsonLine = lines[lines.length - 1] || '{}';
+  const parsed = JSON.parse(lastJsonLine) as {
+    error?: string;
+    provider?: 'faster-whisper';
+    model?: string;
+    language?: string;
+    language_probability?: number;
+    duration_sec?: number;
+    segments?: SubtitleSegmentInput[];
+  };
+
+  if (parsed.error) {
+    throw new Error(parsed.error);
+  }
+
+  return {
+    provider: 'faster-whisper',
+    model: parsed.model || params.model || 'tiny',
+    language: parsed.language || params.language || 'zh',
+    languageProbability: parsed.language_probability ?? 0,
+    durationSec: parsed.duration_sec ?? 0,
+    wavFileName,
+    segments: Array.isArray(parsed.segments) ? parsed.segments : [],
   };
 }

@@ -647,6 +647,113 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     }
   };
 
+  const handleTranscribeVideoChinese = async () => {
+    if (!videoFileUrl || !videoFileUrl.includes('/uploads/media/')) {
+      flashToast('Import a local video first so FFmpeg + Whisper can transcribe its Chinese audio.');
+      return;
+    }
+    setIsRunningPipeline(true);
+    setActivePipelineStage(1);
+    setPipelineMessage('Extracting 16 kHz WAV & running local Faster-Whisper Chinese ASR…');
+    appendLog(`Starting Faster-Whisper Chinese ASR on "${videoFileName}"…`);
+    try {
+      const res = await apiPost<{
+        data: {
+          provider: string;
+          language: string;
+          languageProbability: number;
+          segments: Array<{ id: number; start_ms: number; end_ms: number; source_text: string }>;
+        };
+      }>('/api/drama/transcribe', {
+        mediaUrl: videoFileUrl,
+        language: 'zh',
+        model: 'tiny',
+      });
+      if (res.data?.segments && res.data.segments.length > 0) {
+        const mapped: DramaSubtitleSegment[] = res.data.segments.map((s) => ({
+          id: s.id,
+          start_ms: s.start_ms,
+          end_ms: s.end_ms,
+          source_text: s.source_text,
+          translated_text: '',
+          speaker: 'Speaker 1',
+          voice: selectedVoice,
+          status: 'pending',
+          warnings: [],
+        }));
+        setSegments(mapped);
+        appendLog(
+          `Faster-Whisper transcribed ${mapped.length} Chinese dialogue segments (${res.data.language}, conf ${(res.data.languageProbability * 100).toFixed(0)}%).`
+        );
+        flashToast(`Transcribed ${mapped.length} Chinese segments with Faster-Whisper!`);
+        setLeftTab('subtitles');
+      } else {
+        appendLog('Faster-Whisper completed but detected no spoken Chinese dialogue in audio.');
+        flashToast('No spoken Chinese dialogue detected in this video audio.');
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Chinese ASR failed.';
+      appendLog(`ASR error: ${msg}`);
+      flashToast(msg);
+    } finally {
+      setIsRunningPipeline(false);
+    }
+  };
+
+  const handleAnalyzeVideoScenes = async () => {
+    if (!videoFileUrl || !videoFileUrl.includes('/uploads/media/')) {
+      flashToast('Import a local video first to detect real scene cuts & keyframes.');
+      return;
+    }
+    setIsRunningPipeline(true);
+    setActivePipelineStage(0);
+    setPipelineMessage('Detecting real shot cuts & extracting keyframes with FFmpeg…');
+    appendLog(`Running FFmpeg scene detection on "${videoFileName}"…`);
+    try {
+      const res = await apiPost<{
+        data: {
+          scenes: Array<{
+            sceneIndex: number;
+            start_ms: number;
+            end_ms: number;
+            keyframeUrl: string;
+            detectionMethod: string;
+          }>;
+          method: string;
+        };
+      }>('/api/drama/analyze-scenes', {
+        mediaUrl: videoFileUrl,
+        maxScenes: 6,
+      });
+      if (res.data?.scenes && res.data.scenes.length > 0) {
+        const urls = res.data.scenes.map((sc) => `${API_BASE_URL}${sc.keyframeUrl}`);
+        setVideoThumbs(urls);
+        if (recapSegments.length === 0) {
+          setRecapSegments(
+            res.data.scenes.map((sc) => ({
+              segment_id: `recap_${String(sc.sceneIndex).padStart(3, '0')}`,
+              narration_km: `ឈុតឆាកទី ${sc.sceneIndex} (${formatClockShort(sc.start_ms)} – ${formatClockShort(sc.end_ms)})`,
+              source_clips: [{ start_ms: sc.start_ms, end_ms: sc.end_ms }],
+              emotion: narrationStyle.toLowerCase(),
+              estimated_duration_ms: Math.max(2500, sc.end_ms - sc.start_ms),
+              evidence_ids: [],
+            }))
+          );
+        }
+        appendLog(
+          `FFmpeg detected ${res.data.scenes.length} scenes & extracted ${urls.length} real keyframes (${res.data.method}).`
+        );
+        flashToast(`Detected ${res.data.scenes.length} real scenes with FFmpeg keyframes!`);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'FFmpeg scene detection failed.';
+      appendLog(`Scene analysis error: ${msg}`);
+      flashToast(msg);
+    } finally {
+      setIsRunningPipeline(false);
+    }
+  };
+
   const handleTranslateAllSubtitles = async (nested = false) => {
     if (!nested) {
       setIsRunningPipeline(true);
@@ -1283,6 +1390,28 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
                       <button
                         type="button"
+                        className="btn btn-primary btn-sm"
+                        style={{ flex: 1, fontSize: 10.5 }}
+                        disabled={isRunningPipeline || !videoFileUrl}
+                        onClick={() => void handleTranscribeVideoChinese()}
+                        title="Extract 16kHz WAV and transcribe Chinese dialogue with Faster-Whisper"
+                      >
+                        <Mic size={11} /> Chinese ASR
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ flex: 1, fontSize: 10.5 }}
+                        disabled={isRunningPipeline || !videoFileUrl}
+                        onClick={() => void handleAnalyzeVideoScenes()}
+                        title="Detect real shot cuts and extract JPEG keyframes with FFmpeg"
+                      >
+                        <Film size={11} /> Detect Scenes
+                      </button>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
+                      <button
+                        type="button"
                         className="btn btn-secondary btn-sm"
                         style={{ flex: 1, fontSize: 10.5 }}
                         onClick={() => {
@@ -1323,10 +1452,19 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                           onClick={() => {
                             if (s.step === 1) fileInputRef.current?.click();
                             else if (s.step === 2) {
-                              setLeftTab('subtitles');
-                              void handleTranslateAllSubtitles();
-                            } else if (s.step === 3) setLeftTab('chars');
-                            else if (s.step === 4) void handleRunFullRecapPipeline();
+                              if (videoFileUrl && videoFileUrl.includes('/uploads/media/')) {
+                                void handleTranscribeVideoChinese();
+                              } else {
+                                setLeftTab('subtitles');
+                                void handleTranslateAllSubtitles();
+                              }
+                            } else if (s.step === 3) {
+                              if (videoFileUrl && videoFileUrl.includes('/uploads/media/')) {
+                                void handleAnalyzeVideoScenes();
+                              } else {
+                                setLeftTab('chars');
+                              }
+                            } else if (s.step === 4) void handleRunFullRecapPipeline();
                             else if (s.step === 5) setRightTab('script');
                             else if (s.step === 6) setLeftTab('voice');
                             else if (s.step === 7) setRightTab('settings');
@@ -1658,7 +1796,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   {capabilities && (
                     <div className="studio-card" style={{ padding: 9, fontSize: 10.5, display: 'flex', flexDirection: 'column', gap: 4 }}>
                       <div>Python: <strong>{capabilities.pythonVersion || 'N/A'}</strong></div>
-                      <div>FFmpeg: <strong>{capabilities.ffmpegAvailable ? 'Ready' : 'Missing on PATH'}</strong></div>
+                      <div>FFmpeg: <strong>{capabilities.ffmpegAvailable ? 'Ready (9.0.2)' : 'Missing'}</strong></div>
+                      <div>Faster-Whisper ASR: <strong>{capabilities.fasterWhisperAvailable ? 'Ready (Local)' : 'Not Installed'}</strong></div>
+                      <div>Edge-TTS Khmer: <strong>{capabilities.edgeTtsAvailable ? 'Ready (Neural)' : 'Not Installed'}</strong></div>
                       <div>CPU / RAM: <strong>{capabilities.system.cpuCount}c / {capabilities.system.totalRamGb}GB</strong></div>
                     </div>
                   )}

@@ -1,6 +1,5 @@
 # KNOWN_ISSUES.md — Remaining Blockers & Limitations
 
-1. **Unconfigured `GEMINI_API_KEY`:** `backend/.env` does not currently contain a live `GEMINI_API_KEY`. The UI and API clearly report `Local Mode` / `local-fallback` for Chinese-to-Khmer translation and story recap planning until a valid Gemini API key is configured.
-2. **Optional Local ML Packages Not Installed:** `faster-whisper`, `scenedetect`, `opencv-python`, and `demucs` are not installed in Python 3.14.6 yet, so automatic local Chinese ASR transcription, automatic OpenCV shot boundary detection, and Demucs stem separation require installing those packages (or configuring `GROQ_API_KEY` for cloud Whisper).
-3. **FFmpeg Bundled via `imageio-ffmpeg` (No Separate `ffprobe` Binary):** Real **FFmpeg 9.0.2** (`imageio-ffmpeg`) is installed and active for both media probing (`ffmpeg -i`) and H.264/AAC MP4 rendering. Hardware encoders (`h264_nvenc`, `h264_qsv`, `h264_amf`) are detected; rendering currently defaults to universal `libx264` (`yuv420p`) for maximum compatibility.
-4. **Electron Desktop Packaging:** The application runs as a responsive React + Vite web studio backed by Express + PostgreSQL + Python/FFmpeg rather than a packaged `.exe` Electron installer.
+1. **Unconfigured `GEMINI_API_KEY` (Only Remaining Blocker for 12/12 Live AI):** `backend/.env` does not currently contain a live `GEMINI_API_KEY`. The UI and API clearly report `Local Mode` / `local-fallback` for Chinese-to-Khmer translation and multimodal story recap planning until a valid Gemini API key is configured.
+2. **Optional Stem Separation (`demucs`):** Vocal/BGM AI stem separation via `demucs` is not installed yet; audio mixing currently uses FFmpeg BGM ducking (`amix` + `alimiter`).
+3. **Electron Desktop Packaging:** The application runs as a responsive React + Vite web studio backed by Express + PostgreSQL + Python/FFmpeg rather than a packaged `.exe` Electron installer.

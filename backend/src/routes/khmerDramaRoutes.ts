@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import { isDbConnected, pool } from '../db/postgres';
 import { getMediaUploadDir } from './mediaRoutes';
 import {
+  analyzeVideoScenesWithFfmpeg,
   clearDramaCache,
   detectDramaCapabilities,
   generateStoryRecapPlan,
@@ -11,6 +12,7 @@ import {
   renderKhmerDramaMp4,
   resolveSafeFileInDir,
   synthesizeKhmerVoice,
+  transcribeMediaChineseAsr,
   translateSubtitlesZeroDrift,
   type DramaGlossaryEntry,
   type SubtitleSegmentInput,
@@ -302,6 +304,56 @@ router.post('/probe-media', async (req: Request, res: Response) => {
       error: {
         code: 'PROBE_ERROR',
         message: err instanceof Error ? err.message : 'Failed to probe media with FFmpeg.',
+      },
+    });
+  }
+});
+
+router.post('/analyze-scenes', async (req: Request, res: Response) => {
+  const body = req.body as { mediaUrl?: string; threshold?: number; maxScenes?: number };
+  const mediaUrl = String(body.mediaUrl || '').trim();
+  if (!mediaUrl) {
+    return res.status(400).json({
+      error: { code: 'VALIDATION_ERROR', message: 'mediaUrl is required for scene analysis.' },
+    });
+  }
+  try {
+    const result = await analyzeVideoScenesWithFfmpeg({
+      mediaUrl,
+      ...(typeof body.threshold === 'number' ? { threshold: body.threshold } : {}),
+      ...(typeof body.maxScenes === 'number' ? { maxScenes: body.maxScenes } : {}),
+    });
+    return res.json({ data: result });
+  } catch (err) {
+    return res.status(500).json({
+      error: {
+        code: 'SCENE_ANALYSIS_ERROR',
+        message: err instanceof Error ? err.message : 'Scene analysis failed.',
+      },
+    });
+  }
+});
+
+router.post('/transcribe', async (req: Request, res: Response) => {
+  const body = req.body as { mediaUrl?: string; language?: string; model?: 'tiny' | 'base' | 'small' };
+  const mediaUrl = String(body.mediaUrl || '').trim();
+  if (!mediaUrl) {
+    return res.status(400).json({
+      error: { code: 'VALIDATION_ERROR', message: 'mediaUrl is required for Chinese ASR.' },
+    });
+  }
+  try {
+    const result = await transcribeMediaChineseAsr({
+      mediaUrl,
+      ...(body.language ? { language: body.language } : {}),
+      ...(body.model ? { model: body.model } : {}),
+    });
+    return res.json({ data: result });
+  } catch (err) {
+    return res.status(500).json({
+      error: {
+        code: 'ASR_ERROR',
+        message: err instanceof Error ? err.message : 'Chinese ASR transcription failed.',
       },
     });
   }
