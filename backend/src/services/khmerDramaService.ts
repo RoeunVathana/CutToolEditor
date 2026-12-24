@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -484,12 +485,37 @@ export async function synthesizeKhmerVoice(params: {
   audioUrl: string;
   provider: 'edge-tts' | 'local-wav';
   fileName: string;
+  cached: boolean;
 }> {
   const dir = getDramaTtsDir();
-  const safeId = `tts-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const voiceName = params.voice || 'km-KH-PisethNeural';
-  const mp3Name = `${safeId}.mp3`;
-  const mp3Path = path.join(dir, mp3Name);
+  const rateVal = params.rate || '+0%';
+  const cacheHash = crypto
+    .createHash('sha256')
+    .update(`${voiceName}|${rateVal}|${params.text.trim()}`)
+    .digest('hex')
+    .slice(0, 16);
+
+  const cachedMp3 = `tts-${cacheHash}.mp3`;
+  const cachedWav = `tts-${cacheHash}.wav`;
+  if (fs.existsSync(path.join(dir, cachedMp3))) {
+    return {
+      audioUrl: `/uploads/drama-tts/${cachedMp3}`,
+      provider: 'edge-tts',
+      fileName: cachedMp3,
+      cached: true,
+    };
+  }
+  if (fs.existsSync(path.join(dir, cachedWav))) {
+    return {
+      audioUrl: `/uploads/drama-tts/${cachedWav}`,
+      provider: 'local-wav',
+      fileName: cachedWav,
+      cached: true,
+    };
+  }
+
+  const mp3Path = path.join(dir, cachedMp3);
   const partMp3Path = `${mp3Path}.part`;
 
   try {
@@ -501,7 +527,7 @@ export async function synthesizeKhmerVoice(params: {
         '--voice',
         voiceName,
         '--rate',
-        params.rate || '+0%',
+        rateVal,
         '--text',
         params.text,
         '--write-media',
@@ -512,9 +538,10 @@ export async function synthesizeKhmerVoice(params: {
     if (fs.existsSync(partMp3Path) && fs.statSync(partMp3Path).size > 200) {
       fs.renameSync(partMp3Path, mp3Path);
       return {
-        audioUrl: `/uploads/drama-tts/${mp3Name}`,
+        audioUrl: `/uploads/drama-tts/${cachedMp3}`,
         provider: 'edge-tts',
-        fileName: mp3Name,
+        fileName: cachedMp3,
+        cached: false,
       };
     }
   } catch {
@@ -527,14 +554,100 @@ export async function synthesizeKhmerVoice(params: {
     }
   }
 
-  const wavName = `${safeId}.wav`;
-  const wavPath = path.join(dir, wavName);
+  const wavPath = path.join(dir, cachedWav);
   const estDuration = Math.max(1.8, Math.min(18, params.text.length / 11));
   const pitchHz = voiceName.toLowerCase().includes('sreymom') ? 235 : 148;
   writeSynthesizedWav(wavPath, estDuration, pitchHz);
   return {
-    audioUrl: `/uploads/drama-tts/${wavName}`,
+    audioUrl: `/uploads/drama-tts/${cachedWav}`,
     provider: 'local-wav',
-    fileName: wavName,
+    fileName: cachedWav,
+    cached: false,
   };
+}
+
+export async function regenerateSingleRecapBeat(params: {
+  segmentId: string;
+  currentNarration: string;
+  style: string;
+  voice: string;
+  rate?: string;
+}): Promise<{
+  segment_id: string;
+  narration_km: string;
+  audioUrl: string;
+  cached: boolean;
+  provider: 'gemini' | 'local-fallback';
+}> {
+  const ai = getAiClient();
+  let nextNarration = params.currentNarration.trim();
+  let provider: 'gemini' | 'local-fallback' = 'local-fallback';
+
+  if (ai && nextNarration) {
+    try {
+      const resp = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: `Rewrite this Khmer Chinese-drama recap narration to sound more natural and engaging in "${params.style}" Cambodian storytelling style. Preserve factual meaning. Return ONLY the rewritten Khmer sentence:\n\n${nextNarration}`,
+      });
+      const candidate = (resp.text || '').trim();
+      if (candidate && /[\u1780-\u17FF]/.test(candidate)) {
+        nextNarration = candidate;
+        provider = 'gemini';
+      }
+    } catch {
+      provider = 'local-fallback';
+    }
+  } else if (nextNarration) {
+    // Subtle natural Khmer storytelling polish fallback
+    if (!nextNarration.endsWith('។') && !nextNarration.endsWith('!') && !nextNarration.endsWith('?')) {
+      nextNarration = `${nextNarration}។`;
+    }
+  }
+
+  const tts = await synthesizeKhmerVoice({
+    text: nextNarration || 'សាច់រឿងកំពុងឈានដល់ចំណុចសំខាន់។',
+    voice: params.voice,
+    ...(params.rate ? { rate: params.rate } : {}),
+  });
+
+  return {
+    segment_id: params.segmentId,
+    narration_km: nextNarration,
+    audioUrl: tts.audioUrl,
+    cached: tts.cached,
+    provider,
+  };
+}
+
+export function getDramaCacheStats(): { fileCount: number; totalBytes: number; totalMb: number } {
+  const dir = getDramaTtsDir();
+  const files = fs.readdirSync(dir).filter((f) => !f.endsWith('.part'));
+  let totalBytes = 0;
+  for (const f of files) {
+    try {
+      totalBytes += fs.statSync(path.join(dir, f)).size;
+    } catch {
+      // ignore
+    }
+  }
+  return {
+    fileCount: files.length,
+    totalBytes,
+    totalMb: Number((totalBytes / (1024 * 1024)).toFixed(2)),
+  };
+}
+
+export function clearDramaCache(): { removedCount: number } {
+  const dir = getDramaTtsDir();
+  const files = fs.readdirSync(dir);
+  let removedCount = 0;
+  for (const f of files) {
+    try {
+      fs.unlinkSync(path.join(dir, f));
+      removedCount += 1;
+    } catch {
+      // ignore
+    }
+  }
+  return { removedCount };
 }

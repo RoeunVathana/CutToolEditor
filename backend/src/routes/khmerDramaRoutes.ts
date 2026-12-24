@@ -1,8 +1,11 @@
 import { Router, type Request, type Response } from 'express';
 import { isDbConnected, pool } from '../db/postgres';
 import {
+  clearDramaCache,
   detectDramaCapabilities,
   generateStoryRecapPlan,
+  getDramaCacheStats,
+  regenerateSingleRecapBeat,
   synthesizeKhmerVoice,
   translateSubtitlesZeroDrift,
   type DramaGlossaryEntry,
@@ -231,6 +234,96 @@ router.post('/tts', async (req: Request, res: Response) => {
       },
     });
   }
+});
+
+router.post('/regenerate-beat', async (req: Request, res: Response) => {
+  const body = req.body as {
+    segmentId?: string;
+    currentNarration?: string;
+    style?: string;
+    voice?: string;
+    rate?: string;
+  };
+  const segmentId = String(body.segmentId || '').trim();
+  const currentNarration = String(body.currentNarration || '').trim();
+  if (!segmentId || !currentNarration) {
+    return res.status(400).json({
+      error: { code: 'VALIDATION_ERROR', message: 'segmentId and currentNarration are required.' },
+    });
+  }
+  try {
+    const result = await regenerateSingleRecapBeat({
+      segmentId,
+      currentNarration,
+      style: String(body.style || 'Cinematic'),
+      voice: String(body.voice || 'km-KH-PisethNeural'),
+      ...(body.rate ? { rate: body.rate } : {}),
+    });
+    return res.json({ data: result });
+  } catch (err) {
+    return res.status(500).json({
+      error: {
+        code: 'REGENERATE_BEAT_ERROR',
+        message: err instanceof Error ? err.message : 'Beat regeneration failed',
+      },
+    });
+  }
+});
+
+router.get('/cache-stats', (_req: Request, res: Response) => {
+  return res.json({ data: getDramaCacheStats() });
+});
+
+router.post('/cache-clear', (_req: Request, res: Response) => {
+  return res.json({ data: clearDramaCache() });
+});
+
+router.get('/jobs', async (_req: Request, res: Response) => {
+  if (isDbConnected() && pool) {
+    try {
+      const r = await pool.query(
+        'SELECT id, mode, title, status, progress, payload_json AS payload, updated_at AS "updatedAt" FROM drama_jobs ORDER BY updated_at DESC LIMIT 50'
+      );
+      return res.json({ data: { jobs: r.rows, source: 'postgresql' } });
+    } catch {
+      // fall through
+    }
+  }
+  return res.json({ data: { jobs: [], source: 'memory' } });
+});
+
+router.post('/jobs', async (req: Request, res: Response) => {
+  const body = req.body as {
+    id?: string;
+    mode?: string;
+    title?: string;
+    status?: string;
+    progress?: number;
+    payload?: Record<string, unknown>;
+  };
+  const id = String(body.id || `job-${Date.now()}`);
+  const title = String(body.title || 'Untitled Episode').trim();
+  const mode = String(body.mode || 'recap');
+  const status = String(body.status || 'QUEUED');
+  const progress = Math.max(0, Math.min(100, Number(body.progress) || 0));
+
+  if (isDbConnected() && pool) {
+    try {
+      await pool.query(
+        `INSERT INTO drama_jobs (id, mode, title, status, progress, payload_json, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, NOW())
+         ON CONFLICT (id) DO UPDATE SET
+           status = EXCLUDED.status,
+           progress = EXCLUDED.progress,
+           payload_json = EXCLUDED.payload_json,
+           updated_at = NOW()`,
+        [id, mode, title, status, progress, JSON.stringify(body.payload || {})]
+      );
+    } catch {
+      // ignore fallback
+    }
+  }
+  return res.status(201).json({ data: { id, mode, title, status, progress } });
 });
 
 export default router;

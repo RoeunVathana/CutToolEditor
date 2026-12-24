@@ -53,6 +53,12 @@ import {
   type DramaSectionId,
   type DramaSubtitleSegment,
 } from '../../utils/khmerDramaEngine';
+import {
+  buildNarrationDirectorPlan,
+  buildTriTextRepresentation,
+  DEFAULT_PRONUNCIATION_RULES,
+  runDramaQaGate,
+} from '../../utils/khmerDramaV2Engine';
 import { CutToolLogo } from '../Brand/CutToolLogo';
 
 interface KhmerDramaStudioProps {
@@ -145,6 +151,18 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     'សួស្ដី អ្នកទាំងអស់គ្នា ថ្ងៃនេះយើងនឹងមកទស្សនាសាច់រឿងភាគចិនដ៏ជក់ចិត្តមួយ។'
   );
   const [ttsLoadingId, setTtsLoadingId] = useState<string | null>(null);
+  const [cacheStats, setCacheStats] = useState<{ fileCount: number; totalMb: number } | null>(null);
+
+  const directorPlan = useMemo(() => buildNarrationDirectorPlan(narrationStyle), [narrationStyle]);
+  const qaReport = useMemo(
+    () =>
+      runDramaQaGate({
+        subtitles: segments,
+        recapBeats: recapSegments,
+        mediaDurationMs,
+      }),
+    [segments, recapSegments, mediaDurationMs]
+  );
 
   // Batch queue state
   const [batchJobs, setBatchJobs] = useState<DramaBatchJob[]>([
@@ -208,6 +226,15 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((res: { data?: { entries: DramaGlossaryEntry[] } }) => {
         if (res.data?.entries) setGlossary(res.data.entries);
+      })
+      .catch(() => {
+        // Ignore
+      });
+
+    void fetch(`${API_BASE_URL}/api/drama/cache-stats`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((res: { data?: { fileCount: number; totalMb: number } }) => {
+        if (res.data) setCacheStats(res.data);
       })
       .catch(() => {
         // Ignore
@@ -1094,13 +1121,63 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       onClick={() =>
                         void handleSynthesizePreview(
                           activeRecapBeat.segment_id,
-                          activeRecapBeat.narration_km,
+                          buildTriTextRepresentation(
+                            activeRecapBeat.narration_km,
+                            DEFAULT_PRONUNCIATION_RULES
+                          ).ttsPronunciationText,
                           selectedVoice
                         )
                       }
                     >
                       <Volume2 size={12} /> Preview Beat Voice
                     </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={ttsLoadingId === `regen-${activeRecapBeat.segment_id}`}
+                      onClick={() => {
+                        setTtsLoadingId(`regen-${activeRecapBeat.segment_id}`);
+                        void apiPost<{
+                          data: {
+                            segment_id: string;
+                            narration_km: string;
+                            audioUrl: string;
+                            cached: boolean;
+                          };
+                        }>('/api/drama/regenerate-beat', {
+                          segmentId: activeRecapBeat.segment_id,
+                          currentNarration: activeRecapBeat.narration_km,
+                          style: narrationStyle,
+                          voice: selectedVoice,
+                          rate: directorPlan.ratePercent,
+                        })
+                          .then((res) => {
+                            if (res.data) {
+                              setRecapSegments((prev) =>
+                                prev.map((r) =>
+                                  r.segment_id === activeRecapBeat.segment_id
+                                    ? {
+                                        ...r,
+                                        narration_km: res.data.narration_km,
+                                        audioUrl: `${API_BASE_URL}${res.data.audioUrl}`,
+                                      }
+                                    : r
+                                )
+                              );
+                              flashToast(
+                                `Regenerated ${activeRecapBeat.segment_id}${res.data.cached ? ' (cached TTS)' : ''}`
+                              );
+                            }
+                          })
+                          .catch(() => flashToast('Failed to regenerate beat.'))
+                          .finally(() => setTtsLoadingId(null));
+                      }}
+                    >
+                      <RefreshCw size={12} /> Regenerate Only This Beat
+                    </button>
+                    <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--mono)' }}>
+                      Director: {directorPlan.ratePercent} rate · {directorPlan.pauseMs}ms pause · Intensity {directorPlan.intensity}/10
+                    </div>
                   </div>
                 )}
               </aside>
@@ -1632,11 +1709,32 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   </div>
 
                   {capabilities && (
-                    <div className="studio-card" style={{ padding: 14, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                      <span className="badge"><Cpu size={12} /> Python: {capabilities.pythonVersion || 'Not detected'}</span>
-                      <span className="badge"><Activity size={12} /> FFmpeg: {capabilities.ffmpegAvailable ? 'Ready' : 'Not on PATH'}</span>
-                      <span className="badge"><BookOpen size={12} /> Edge-TTS: {capabilities.edgeTtsAvailable ? 'Installed' : 'WAV Studio Fallback'}</span>
-                      <span className="badge"><RefreshCw size={12} /> Gemini: {capabilities.geminiConfigured ? 'Configured' : 'Demo Mode'}</span>
+                    <div className="studio-card" style={{ padding: 14, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <span className="badge"><Cpu size={12} /> Python: {capabilities.pythonVersion || 'Not detected'}</span>
+                        <span className="badge"><Activity size={12} /> FFmpeg: {capabilities.ffmpegAvailable ? 'Ready' : 'Not on PATH'}</span>
+                        <span className="badge"><BookOpen size={12} /> Edge-TTS: {capabilities.edgeTtsAvailable ? 'Installed' : 'WAV Studio Fallback'}</span>
+                        <span className="badge"><RefreshCw size={12} /> Gemini: {capabilities.geminiConfigured ? 'Configured' : 'Demo Mode'}</span>
+                        {cacheStats && (
+                          <span className="badge" style={{ color: '#9AF2C1' }}>
+                            Smart Cache: {cacheStats.fileCount} files ({cacheStats.totalMb} MB)
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => {
+                          void apiPost<{ data: { removedCount: number } }>('/api/drama/cache-clear', {})
+                            .then((res) => {
+                              setCacheStats({ fileCount: 0, totalMb: 0 });
+                              flashToast(`Cleared ${res.data?.removedCount ?? 0} cached audio file(s).`);
+                            })
+                            .catch(() => flashToast('Failed to clear cache.'));
+                        }}
+                      >
+                        <Trash2 size={12} /> Clear Cache
+                      </button>
                     </div>
                   )}
 
@@ -1870,23 +1968,83 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         </div>
       </div>
 
-      {/* Export Modal */}
+      {/* Export Modal with Automated Pre-Export QA Gate */}
       {showExportModal && (
         <div className="modal-backdrop" onClick={() => setShowExportModal(false)}>
-          <div className="modal-card" style={{ width: 460, maxWidth: '94vw', padding: 20, gap: 14 }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal-card" style={{ width: 520, maxWidth: '94vw', padding: 20, gap: 14 }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div style={{ fontWeight: 800, fontSize: 16 }}>Export KhmerDrama Deliverables</div>
               <button type="button" className="icon-btn" onClick={() => setShowExportModal(false)}>
                 <X size={16} />
               </button>
             </div>
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-              Zero-drift timestamps &amp; Noto Sans Khmer formatting preserved on all exports.
+
+            {/* Automated Quality Assurance Gate (Section 20) */}
+            <div
+              style={{
+                padding: 12,
+                borderRadius: 12,
+                background: 'rgba(9, 13, 22, 0.86)',
+                border: `1px solid ${
+                  qaReport.overall === 'FAILED'
+                    ? 'rgba(248, 113, 113, 0.45)'
+                    : qaReport.overall === 'WARNING'
+                      ? 'rgba(244, 197, 107, 0.4)'
+                      : 'rgba(154, 242, 193, 0.35)'
+                }`,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: 12, fontWeight: 800, color: '#FFFFFF' }}>
+                  Pre-Export QA Gate
+                </span>
+                <span
+                  className="badge"
+                  style={{
+                    fontFamily: 'var(--mono)',
+                    color:
+                      qaReport.overall === 'FAILED'
+                        ? '#FCA5A5'
+                        : qaReport.overall === 'WARNING'
+                          ? '#F4C56B'
+                          : '#8DE9B8',
+                  }}
+                >
+                  {qaReport.overall} · {qaReport.passCount} Pass / {qaReport.warningCount} Warn / {qaReport.failedCount} Fail
+                </span>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 140, overflowY: 'auto' }}>
+                {qaReport.items.map((item) => (
+                  <div key={item.code} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 11 }}>
+                    <span style={{ color: '#CBD5E1' }}>{item.label}: {item.detail}</span>
+                    <span
+                      style={{
+                        fontFamily: 'var(--mono)',
+                        fontWeight: 700,
+                        flexShrink: 0,
+                        color:
+                          item.severity === 'FAILED'
+                            ? '#FCA5A5'
+                            : item.severity === 'WARNING'
+                              ? '#F4C56B'
+                              : '#8DE9B8',
+                      }}
+                    >
+                      {item.severity}
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
+
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
               <button
                 type="button"
                 className="btn btn-secondary"
+                disabled={!qaReport.canExport}
                 onClick={() => downloadTextFile(serializeDramaToSrt(segments, true), 'khmer_subtitles.srt')}
               >
                 <Download size={14} /> Export .SRT
@@ -1894,6 +2052,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
               <button
                 type="button"
                 className="btn btn-secondary"
+                disabled={!qaReport.canExport}
                 onClick={() => downloadTextFile(serializeDramaToVtt(segments, true), 'khmer_subtitles.vtt')}
               >
                 <Download size={14} /> Export .VTT
@@ -1901,6 +2060,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
               <button
                 type="button"
                 className="btn btn-secondary"
+                disabled={!qaReport.canExport}
                 onClick={() => downloadTextFile(serializeDramaToAss(segments, projectTitle, true), 'khmer_subtitles.ass')}
               >
                 <Download size={14} /> Export .ASS
@@ -1908,9 +2068,10 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
               <button
                 type="button"
                 className="btn btn-secondary"
+                disabled={!qaReport.canExport}
                 onClick={() =>
                   downloadTextFile(
-                    JSON.stringify({ projectTitle, narrationStyle, aspectRatio, recapSegments }, null, 2),
+                    JSON.stringify({ projectTitle, narrationStyle, aspectRatio, directorPlan, recapSegments }, null, 2),
                     'khmer_recap_plan.json',
                     'application/json'
                   )
@@ -1923,6 +2084,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
               <button
                 type="button"
                 className="btn btn-primary"
+                disabled={!qaReport.canExport}
                 onClick={() => {
                   setShowExportModal(false);
                   handlePushToVideoEditor();
