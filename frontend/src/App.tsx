@@ -29,6 +29,7 @@ import {
   restoreProjectInDb,
   syncProjectToDb,
 } from './services/apiClient';
+import { ProjectSyncQueue, type SyncStatus } from './utils/projectSyncEngine';
 
 const STORAGE_PROJECTS_KEY = 'cuttool_studio_projects_v1';
 const STORAGE_FAVS_KEY = 'cuttool_studio_favs_v1';
@@ -72,6 +73,17 @@ export function App() {
     initialRoute.editorMode ?? null
   );
   const [dbLoaded, setDbLoaded] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('saved');
+  const [syncQueue] = useState(
+    () =>
+      new ProjectSyncQueue({
+        debounceMs: 450,
+        maxRetries: 1,
+        retryDelayMs: 900,
+        transport: syncProjectToDb,
+        onStatusChange: (status) => setSyncStatus(status),
+      })
+  );
   const [createModalTab, setCreateModalTab] = useState<'template' | 'blank' | 'import' | 'campaign' | null>(null);
   const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
     try {
@@ -229,12 +241,25 @@ export function App() {
     };
   }, []);
 
+  // Flush any queued offline/failed project syncs automatically when returning online
+  useEffect(() => {
+    const onOnline = () => {
+      if (syncQueue.getPendingCount() > 0) {
+        void syncQueue.flushNow().then((ok) => {
+          if (ok) showAppToast('Back online — synced pending projects to PostgreSQL.');
+        });
+      }
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [syncQueue]);
+
   const openProject = (proj: StudioProject) => {
     setProjects((prev) => {
       const exists = prev.some((p) => p.id === proj.id);
       return exists ? prev : [proj, ...prev];
     });
-    void syncProjectToDb(proj);
+    syncQueue.enqueue(proj);
     setActiveProjectId(proj.id);
     setActiveEditorPageId(proj.pages[0]?.id || null);
     setPendingUrlMode(null);
@@ -264,7 +289,8 @@ export function App() {
       updatedAt: now,
     };
     setProjects((prev) => [copy, ...prev]);
-    void syncProjectToDb(copy);
+    syncQueue.enqueue(copy);
+    showAppToast(`Duplicated "${source.name}" successfully.`);
   };
 
   const handleDeleteProject = (projectId: string) => {
@@ -352,7 +378,8 @@ export function App() {
       updatedAt: now,
     };
     setProjects((prev) => [savedCopy, ...prev]);
-    void syncProjectToDb(savedCopy);
+    syncQueue.enqueue(savedCopy);
+    showAppToast(`Saved "${savedCopy.name}" to My Templates.`);
   };
 
   const handleMoveProjectToFolder = (projectId: string, folder: string) => {
@@ -360,10 +387,11 @@ export function App() {
       prev.map((p) => {
         if (p.id !== projectId) return p;
         const next = { ...p, folder: folder || undefined, updatedAt: new Date().toISOString() };
-        void syncProjectToDb(next);
+        syncQueue.enqueue(next);
         return next;
       })
     );
+    showAppToast(folder ? `Moved project to "${folder}".` : 'Removed project from folder.');
   };
 
   const handleRenameProject = (projectId: string, newName: string) => {
@@ -371,10 +399,11 @@ export function App() {
       prev.map((p) => {
         if (p.id !== projectId) return p;
         const next = { ...p, name: newName, updatedAt: new Date().toISOString() };
-        void syncProjectToDb(next);
+        syncQueue.enqueue(next);
         return next;
       })
     );
+    showAppToast(`Renamed project to "${newName}".`);
   };
 
   const handleToggleFav = (templateId: string) => {
@@ -440,14 +469,17 @@ export function App() {
         favoriteTemplateIds={favoriteTemplateIds}
         initialShowTour={showTourOnOpen}
         initialPageId={activeEditorPageId}
+        syncStatus={syncStatus}
+        onFlushSync={() => syncQueue.flushNow(effectiveActiveProject.id)}
         onActivePageChange={(pageId) => setActiveEditorPageId(pageId)}
         onTourClosed={() => setShowTourOnOpen(false)}
         onUpdateProject={(updated) => {
           setPendingUrlMode(null);
           setProjects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
-          void syncProjectToDb(updated);
+          syncQueue.enqueue(updated);
         }}
         onBackToDashboard={() => {
+          void syncQueue.flushNow(effectiveActiveProject.id);
           setActiveProjectId(null);
           setActiveEditorPageId(null);
           setPendingUrlMode(null);

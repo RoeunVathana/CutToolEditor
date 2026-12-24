@@ -107,6 +107,7 @@ import { ResizeFrameModal } from '../Modals/ResizeFrameModal';
 import { StudioDialogModal, type StudioDialogConfig } from '../Modals/StudioDialogModal';
 import { StudioAlertToast } from '../Modals/StudioAlertToast';
 import { GuidedTourOverlay } from './GuidedTourOverlay';
+import type { SyncStatus } from '../../utils/projectSyncEngine';
 
 interface EditorWorkspaceProps {
   project: StudioProject;
@@ -114,6 +115,8 @@ interface EditorWorkspaceProps {
   favoriteTemplateIds?: string[];
   initialShowTour?: boolean;
   initialPageId?: string | null;
+  syncStatus?: SyncStatus;
+  onFlushSync?: () => Promise<boolean>;
   onActivePageChange?: (pageId: string) => void;
   onTourClosed?: () => void;
   onUpdateProject: (updated: StudioProject) => void;
@@ -130,6 +133,8 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   favoriteTemplateIds = [],
   initialShowTour = false,
   initialPageId = null,
+  syncStatus = 'saved',
+  onFlushSync,
   onActivePageChange,
   onTourClosed,
   onUpdateProject,
@@ -341,10 +346,21 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
     setSaveState('saving');
     clearCrashDraft();
     setHasUnsavedChanges(false);
-    setTimeout(() => {
-      setSaveState('saved');
-      showToastMsg('All changes saved.');
-    }, 250);
+    if (onFlushSync) {
+      void onFlushSync().then((ok) => {
+        setSaveState('saved');
+        showToastMsg(
+          ok
+            ? 'All changes saved to PostgreSQL.'
+            : 'Saved locally — database sync will retry automatically.'
+        );
+      });
+    } else {
+      setTimeout(() => {
+        setSaveState('saved');
+        showToastMsg('All changes saved.');
+      }, 200);
+    }
   };
 
   useEffect(() => {
@@ -389,10 +405,36 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
     }
     onUpdateProject({
       ...project,
+      status: !project.status || project.status === 'draft' ? 'editing' : project.status,
       pages: nextPages,
       updatedAt: new Date().toISOString(),
     });
     setTimeout(() => setSaveState('saved'), 350);
+  };
+
+  const handleAutoFixAllPreflight = () => {
+    if (preflightIssues.length === 0) return;
+    let fixedCount = 0;
+    const nextPages = project.pages.map((p) => ({
+      ...p,
+      layers: p.layers.map((layer) => {
+        const layerIssues = preflightIssues.filter(
+          (i) => i.pageId === p.id && i.layerId === layer.id
+        );
+        if (layerIssues.length === 0) return layer;
+        fixedCount += layerIssues.length;
+        let updated = { ...layer };
+        for (const issue of layerIssues) {
+          updated = {
+            ...updated,
+            ...buildAutoFixPatch(updated, project.width, project.height, issue.message),
+          };
+        }
+        return updated;
+      }),
+    }));
+    commitPages(nextPages, true);
+    showToastMsg(`Auto-fixed ${fixedCount} preflight issue(s) — ready to export!`);
   };
 
   const handleUndo = () => {
@@ -1399,32 +1441,71 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               padding: '4px 6px',
             }}
           />
-          <span
-            className="badge editor-save-badge"
-            style={{
-              flexShrink: 0,
-              color: !isOnline
-                ? 'var(--warning)'
-                : saveState === 'saving'
-                  ? 'var(--warning)'
-                  : 'var(--success)',
-              background:
-                !isOnline || saveState === 'saving'
-                  ? 'rgba(244, 197, 107, 0.12)'
-                  : 'rgba(141, 233, 184, 0.1)',
-            }}
-          >
-            <span
+          {syncStatus === 'error' ? (
+            <button
+              type="button"
+              className="badge editor-save-badge"
+              onClick={() => handleManualSave()}
+              title="Database sync failed — click to retry now"
               style={{
-                width: 6,
-                height: 6,
-                borderRadius: '50%',
-                background:
-                  !isOnline || saveState === 'saving' ? 'var(--warning)' : 'var(--success)',
+                flexShrink: 0,
+                cursor: 'pointer',
+                color: '#FCA5A5',
+                background: 'rgba(248, 113, 113, 0.16)',
+                borderColor: 'rgba(248, 113, 113, 0.4)',
               }}
-            />
-            {!isOnline ? 'Offline' : saveState === 'saving' ? 'Saving…' : 'Saved'}
-          </span>
+            >
+              <span
+                style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: '50%',
+                  background: '#F87171',
+                }}
+              />
+              Retry Save
+            </button>
+          ) : (
+            <span
+              className="badge editor-save-badge"
+              style={{
+                flexShrink: 0,
+                color:
+                  !isOnline || syncStatus === 'offline'
+                    ? 'var(--warning)'
+                    : saveState === 'saving' || syncStatus === 'saving'
+                      ? 'var(--warning)'
+                      : 'var(--success)',
+                background:
+                  !isOnline || syncStatus === 'offline' || saveState === 'saving' || syncStatus === 'saving'
+                    ? 'rgba(244, 197, 107, 0.12)'
+                    : 'rgba(141, 233, 184, 0.1)',
+              }}
+            >
+              <span
+                className={
+                  isOnline && syncStatus !== 'offline' && saveState !== 'saving' && syncStatus !== 'saving'
+                    ? 'pulse-dot'
+                    : undefined
+                }
+                style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: '50%',
+                  color: 'var(--success)',
+                  background:
+                    !isOnline || syncStatus === 'offline' || saveState === 'saving' || syncStatus === 'saving'
+                      ? 'var(--warning)'
+                      : 'var(--success)',
+                }}
+              />
+              {!isOnline || syncStatus === 'offline'
+                ? 'Offline'
+                : saveState === 'saving' || syncStatus === 'saving'
+                  ? 'Saving…'
+                  : 'Saved'}
+            </span>
+          )}
         </div>
 
         {/* Center: Undo/Redo + Mode Switcher */}
@@ -3296,7 +3377,9 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           activePageId={activePage.id}
           preflightIssues={preflightIssues}
           onClose={() => setExportShareMode(null)}
-          onExportCompleted={(fmt) => {
+          onAutoFixIssues={handleAutoFixAllPreflight}
+          onBeforeExportFlush={onFlushSync}
+          onExportCompleted={(fmt, pageCount = 1) => {
             const snap = createImmutableExportSnapshot(
               project.exportHistory || [],
               project.editorState || DEFAULT_SCHOOL_PROMO_EDITOR_STATE,
@@ -3308,7 +3391,10 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               exportHistory: [snap, ...(project.exportHistory || [])],
               updatedAt: new Date().toISOString(),
             });
-            showToastMsg(`Exported ${fmt.toUpperCase()} (recorded as Export v${snap.version}).`);
+            setHasUnsavedChanges(false);
+            clearCrashDraft();
+            const pagesNote = pageCount > 1 ? ` (${pageCount} pages)` : '';
+            showToastMsg(`Exported ${fmt.toUpperCase()}${pagesNote} — saved as Export v${snap.version}.`);
           }}
         />
       )}

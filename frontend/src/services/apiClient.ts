@@ -31,15 +31,40 @@ export async function fetchProjectsFromDb(): Promise<StudioProject[] | null> {
   }
 }
 
-export async function syncProjectToDb(project: StudioProject): Promise<void> {
+export interface SyncResult {
+  ok: boolean;
+  offline?: boolean;
+  error?: string;
+}
+
+export async function syncProjectToDb(project: StudioProject): Promise<SyncResult> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { ok: false, offline: true, error: 'Browser is offline' };
+  }
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 9000) : null;
   try {
-    await fetch(`${API_BASE_URL}/api/projects`, {
+    const res = await fetch(`${API_BASE_URL}/api/projects`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(project),
+      signal: controller?.signal,
     });
-  } catch {
-    // Graceful offline fallback; localStorage already holds the latest state
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      const msg = body?.error?.message || `Save failed (HTTP ${res.status})`;
+      return { ok: false, error: msg };
+    }
+    return { ok: true };
+  } catch (err) {
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    return {
+      ok: false,
+      offline: isOffline,
+      error: err instanceof Error ? err.message : 'Network error',
+    };
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
   }
 }
 

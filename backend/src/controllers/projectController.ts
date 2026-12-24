@@ -43,15 +43,23 @@ export async function getProjectById(req: Request, res: Response, next: NextFunc
 
 export async function upsertProject(req: Request, res: Response, next: NextFunction) {
   if (!ensureDb(res)) return;
-  try {
-    const proj = req.body;
-    if (!proj || typeof proj.id !== 'string' || typeof proj.name !== 'string') {
-      return res.status(400).json({
-        error: { code: 'VALIDATION_ERROR', message: 'Project id and name are required' },
-      });
-    }
+  const proj = req.body;
+  if (!proj || typeof proj.id !== 'string' || typeof proj.name !== 'string') {
+    return res.status(400).json({
+      error: { code: 'VALIDATION_ERROR', message: 'Project id and name are required' },
+    });
+  }
 
-    await pool!.query(
+  const safeId = proj.id.trim().slice(0, 128);
+  const safeName = proj.name.trim().slice(0, 200) || 'Untitled design';
+  const safeWidth = Math.max(50, Math.min(8192, Math.round(Number(proj.width) || 800)));
+  const safeHeight = Math.max(50, Math.min(8192, Math.round(Number(proj.height) || 800)));
+
+  const client = await pool!.connect();
+  try {
+    await client.query('BEGIN');
+
+    await client.query(
       `INSERT INTO projects (
         id, name, mode, status, folder, width, height, unit, category, format_label, data_json, deleted_at, created_at, updated_at
       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
@@ -69,16 +77,16 @@ export async function upsertProject(req: Request, res: Response, next: NextFunct
         deleted_at = EXCLUDED.deleted_at,
         updated_at = EXCLUDED.updated_at`,
       [
-        proj.id,
-        proj.name,
+        safeId,
+        safeName,
         proj.mode || 'design',
         proj.status || 'draft',
         proj.folder || null,
-        Number(proj.width) || 800,
-        Number(proj.height) || 800,
+        safeWidth,
+        safeHeight,
         proj.unit || 'px',
         proj.category || 'Custom',
-        proj.formatLabel || '800 x 800 px',
+        proj.formatLabel || `${safeWidth} x ${safeHeight} ${proj.unit || 'px'}`,
         JSON.stringify(proj),
         proj.deletedAt || null,
         proj.createdAt || new Date().toISOString(),
@@ -90,13 +98,13 @@ export async function upsertProject(req: Request, res: Response, next: NextFunct
     if (Array.isArray(proj.exportHistory)) {
       for (const exp of proj.exportHistory) {
         if (!exp?.id) continue;
-        await pool!.query(
+        await client.query(
           `INSERT INTO export_snapshots (id, project_id, version, file_name, status, editor_state_json, created_at)
            VALUES ($1,$2,$3,$4,$5,$6,$7)
            ON CONFLICT (id) DO NOTHING`,
           [
             exp.id,
-            proj.id,
+            safeId,
             Number(exp.version) || 1,
             exp.fileName || `export-v${exp.version || 1}.mp4`,
             exp.status || 'completed',
@@ -111,13 +119,13 @@ export async function upsertProject(req: Request, res: Response, next: NextFunct
     if (Array.isArray(proj.checkpoints)) {
       for (const chk of proj.checkpoints) {
         if (!chk?.id) continue;
-        await pool!.query(
+        await client.query(
           `INSERT INTO project_versions (id, project_id, label, pages_json, created_at)
            VALUES ($1,$2,$3,$4,$5)
            ON CONFLICT (id) DO NOTHING`,
           [
             chk.id,
-            proj.id,
+            safeId,
             chk.label || 'Checkpoint',
             JSON.stringify(chk.pages || []),
             chk.timestamp || new Date().toISOString(),
@@ -126,9 +134,13 @@ export async function upsertProject(req: Request, res: Response, next: NextFunct
       }
     }
 
+    await client.query('COMMIT');
     return res.status(200).json({ project: proj, message: 'Project saved to PostgreSQL' });
   } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
     return next(err);
+  } finally {
+    client.release();
   }
 }
 
@@ -180,6 +192,20 @@ export async function listProjectExports(req: Request, res: Response, next: Next
       [id]
     );
     return res.json({ exports: result.rows });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function listProjectVersions(req: Request, res: Response, next: NextFunction) {
+  if (!ensureDb(res)) return;
+  try {
+    const { id } = req.params;
+    const result = await pool!.query(
+      'SELECT id, label, pages_json AS "pages", created_at AS "timestamp" FROM project_versions WHERE project_id = $1 ORDER BY created_at DESC',
+      [id]
+    );
+    return res.json({ versions: result.rows });
   } catch (err) {
     return next(err);
   }
