@@ -9,6 +9,8 @@ import {
   History,
   Loader2,
   Magnet,
+  Maximize2,
+  Minimize2,
   MousePointer2,
   Music,
   Pause,
@@ -244,7 +246,26 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   const [playhead, setPlayhead] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
-  const [aspectRatio, setAspectRatio] = useState<'9:16' | '16:9' | '1:1'>('9:16');
+  const [aspectRatio, setAspectRatio] = useState<'9:16' | '16:9' | '1:1'>('16:9');
+  const [theaterMode, setTheaterMode] = useState(false);
+  const monitorWrapRef = useRef<HTMLDivElement | null>(null);
+  const [monitorBounds, setMonitorBounds] = useState({ w: 860, h: 480 });
+
+  useEffect(() => {
+    const el = monitorWrapRef.current;
+    if (!el) return;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 60 && rect.height > 60) {
+        setMonitorBounds({ w: rect.width, h: rect.height });
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [theaterMode]);
   const [stageFilterId, setStageFilterId] = useState('none');
   const [leftDockTab, setLeftDockTab] = useState<'media' | 'fx'>('media');
   const [selectedClipId, setSelectedClipId] = useState<string | null>(clips[0]?.id || null);
@@ -1030,18 +1051,26 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     ? computeTransitionVisual(activeVideoClip.transition, playhead - activeVideoClip.startSec)
     : { opacity: 1, scale: 1, translateXPercent: 0 };
 
-  const stageDims =
-    aspectRatio === '16:9'
-      ? { width: 460, height: 260 }
-      : aspectRatio === '1:1'
-        ? { width: 320, height: 320 }
-        : { width: 224, height: 368 };
+  const ratioNum = aspectRatio === '16:9' ? 16 / 9 : aspectRatio === '1:1' ? 1 : 9 / 16;
+  const availW = Math.max(240, monitorBounds.w - 12);
+  const availH = Math.max(180, monitorBounds.h - 8);
+  let fittedW = availW;
+  let fittedH = fittedW / ratioNum;
+  if (fittedH > availH) {
+    fittedH = availH;
+    fittedW = fittedH * ratioNum;
+  }
+  const stageDims = {
+    width: Math.round(fittedW),
+    height: Math.round(fittedH),
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden', background: 'var(--bg-app)' }}>
       {/* Upper 3-Column Studio Workspace: Media/FX Dock | Cinematic Monitor | Inspector */}
       <div style={{ display: 'flex', flex: 1, overflow: 'hidden', minHeight: 0 }}>
         {/* Left Media & FX Dock */}
+        {!theaterMode && (
         <aside
           className="video-left-dock"
           style={{
@@ -1212,6 +1241,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             )}
           </div>
         </aside>
+        )}
 
         {/* Center Cinematic Video Preview Stage */}
         <div
@@ -1222,9 +1252,9 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
-            justifyContent: 'center',
-            padding: '12px 16px',
-            gap: 10,
+            justifyContent: 'space-between',
+            padding: '10px 16px 10px',
+            gap: 8,
             overflow: 'hidden',
             position: 'relative',
           }}
@@ -1233,25 +1263,36 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
           <div
             style={{
               width: '100%',
-              maxWidth: 720,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: 8,
               flexWrap: 'wrap',
+              flexShrink: 0,
             }}
           >
-            <div className="pill-tabs" style={{ padding: 2 }}>
-              {(['9:16', '16:9', '1:1'] as const).map((ratio) => (
-                <button
-                  key={ratio}
-                  className={`pill-tab${aspectRatio === ratio ? ' active' : ''}`}
-                  style={{ padding: '4px 9px', fontSize: 11, fontFamily: 'var(--mono)' }}
-                  onClick={() => setAspectRatio(ratio)}
-                >
-                  {ratio}
-                </button>
-              ))}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <div className="pill-tabs" style={{ padding: 2 }}>
+                {(['9:16', '16:9', '1:1'] as const).map((ratio) => (
+                  <button
+                    key={ratio}
+                    className={`pill-tab${aspectRatio === ratio ? ' active' : ''}`}
+                    style={{ padding: '4px 9px', fontSize: 11, fontFamily: 'var(--mono)' }}
+                    onClick={() => setAspectRatio(ratio)}
+                  >
+                    {ratio}
+                  </button>
+                ))}
+              </div>
+              <button
+                className={theaterMode ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                style={{ padding: '4px 8px', fontSize: 11 }}
+                onClick={() => setTheaterMode((v) => !v)}
+                title={theaterMode ? 'Show Side Panels' : 'Theater Mode — Expand Preview Container'}
+              >
+                {theaterMode ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+                {theaterMode ? 'Exit Big' : 'Big Preview'}
+              </button>
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -1293,7 +1334,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
               className="glass-pill"
               style={{
                 position: 'absolute',
-                top: 52,
+                top: 48,
                 left: '50%',
                 transform: 'translateX(-50%)',
                 zIndex: 25,
@@ -1307,157 +1348,166 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             </div>
           )}
 
-          {/* Cinematic Monitor Screen */}
+          {/* Auto-Filling Cinematic Monitor Viewport */}
           <div
+            ref={monitorWrapRef}
             style={{
-              width: stageDims.width,
-              height: stageDims.height,
-              maxWidth: '100%',
-              minHeight: 160,
-              maxHeight: 'calc(100% - 92px)',
-              flex: '0 1 auto',
-              background: 'linear-gradient(180deg, #131B2B 0%, #0A0F1A 100%)',
-              borderRadius: 18,
-              border: '1px solid rgba(255,255,255,0.14)',
-              position: 'relative',
-              overflow: 'hidden',
+              flex: 1,
+              minHeight: 0,
+              width: '100%',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              boxShadow:
-                '0 28px 70px rgba(0,0,0,0.75), 0 0 0 1px rgba(154,242,193,0.14), 0 0 36px rgba(188,166,255,0.08)',
-              transition: 'width 0.22s ease, height 0.22s ease',
+              overflow: 'hidden',
             }}
           >
-            {activeAudioClip?.mediaUrl && (
-              <audio ref={audioRef} src={activeAudioClip.mediaUrl} hidden />
-            )}
-
             <div
               style={{
-                width: '100%',
-                height: '100%',
+                width: stageDims.width,
+                height: stageDims.height,
+                background: 'linear-gradient(180deg, #131B2B 0%, #0A0F1A 100%)',
+                borderRadius: 16,
+                border: '1px solid rgba(255,255,255,0.14)',
+                position: 'relative',
+                overflow: 'hidden',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                opacity: activeTransitionVisual.opacity,
-                transform: `translateX(${activeTransitionVisual.translateXPercent}%) scale(${activeTransitionVisual.scale})`,
+                boxShadow:
+                  '0 28px 70px rgba(0,0,0,0.75), 0 0 0 1px rgba(154,242,193,0.14), 0 0 36px rgba(188,166,255,0.08)',
+                transition: 'width 0.18s ease, height 0.18s ease',
               }}
             >
-              {activeVideoClip?.mediaUrl && !activeVideoClip.isFrozen ? (
-                <video
-                  ref={videoRef}
-                  src={activeVideoClip.mediaUrl}
-                  playsInline
-                  style={{
-                    width: '100%',
-                    height: '100%',
-                    objectFit: 'contain',
-                    filter: activeStageFilterCss,
-                  }}
-                />
-              ) : activeVideoClip?.thumbnailSrc ? (
-                <img
-                  src={activeVideoClip.thumbnailSrc}
-                  alt={activeVideoClip.name}
-                  style={{
-                    width: activeVideoClip.isFrozen ? '100%' : '84%',
-                    height: activeVideoClip.isFrozen ? '100%' : '68%',
-                    objectFit: 'contain',
-                    filter: activeStageFilterCss,
-                    borderRadius: activeVideoClip.isFrozen ? 0 : 12,
-                  }}
-                />
-              ) : (
-                <div style={{ textAlign: 'center', padding: 16 }}>
-                  <Film size={28} color="var(--text-muted)" style={{ marginBottom: 6 }} />
-                  <div className="subtext-meta">
-                    {activeVideoClip?.label || `Blank Gap · ${formatTimecode(playhead)}`}
+              {activeAudioClip?.mediaUrl && (
+                <audio ref={audioRef} src={activeAudioClip.mediaUrl} hidden />
+              )}
+
+              <div
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  opacity: activeTransitionVisual.opacity,
+                  transform: `translateX(${activeTransitionVisual.translateXPercent}%) scale(${activeTransitionVisual.scale})`,
+                }}
+              >
+                {activeVideoClip?.mediaUrl && !activeVideoClip.isFrozen ? (
+                  <video
+                    ref={videoRef}
+                    src={activeVideoClip.mediaUrl}
+                    playsInline
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'contain',
+                      filter: activeStageFilterCss,
+                    }}
+                  />
+                ) : activeVideoClip?.thumbnailSrc ? (
+                  <img
+                    src={activeVideoClip.thumbnailSrc}
+                    alt={activeVideoClip.name}
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'contain',
+                      filter: activeStageFilterCss,
+                      padding: activeVideoClip.isFrozen ? 0 : 14,
+                    }}
+                  />
+                ) : (
+                  <div style={{ textAlign: 'center', padding: 16 }}>
+                    <Film size={32} color="var(--text-muted)" style={{ marginBottom: 6 }} />
+                    <div className="subtext-meta">
+                      {activeVideoClip?.label || `Blank Gap · ${formatTimecode(playhead)}`}
+                    </div>
                   </div>
+                )}
+              </div>
+
+              {activeVideoClip?.isFrozen && (
+                <span
+                  className="glass-pill"
+                  style={{
+                    position: 'absolute',
+                    top: 12,
+                    left: 12,
+                    fontSize: 10.5,
+                    color: '#38bdf8',
+                  }}
+                >
+                  <Snowflake size={11} /> Freeze Frame
+                </span>
+              )}
+
+              {activeText && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: 24,
+                    left: 18,
+                    right: 18,
+                    textAlign: 'center',
+                    fontFamily: 'var(--display)',
+                    fontWeight: 800,
+                    fontSize: Math.max(16, Math.round(stageDims.height * 0.055)),
+                    letterSpacing: '0.02em',
+                    color: '#FFFFFF',
+                    textShadow: '0 2px 14px rgba(0,0,0,0.88)',
+                  }}
+                >
+                  {activeText.label}
+                </div>
+              )}
+
+              {liveDraft.captionsEnabled && (
+                <div
+                  className="subtitle-stage-pill"
+                  style={{
+                    position: 'absolute',
+                    left: 18,
+                    right: 18,
+                    ...captionPositionStyle,
+                    display: 'flex',
+                    justifyContent: 'center',
+                    pointerEvents: 'none',
+                  }}
+                >
+                  <span
+                    style={{
+                      display: 'inline-block',
+                      maxWidth: '100%',
+                      textAlign: 'center',
+                      background: liveDraft.captionBackground,
+                      color: liveDraft.captionColor,
+                      fontFamily: liveDraft.captionFontFamily,
+                      padding:
+                        liveDraft.captionBackground === 'transparent' ? '4px 10px' : '8px 16px',
+                      borderRadius: 12,
+                      border:
+                        liveDraft.captionBackground === 'transparent'
+                          ? 'none'
+                          : '1px solid rgba(255,255,255,0.14)',
+                      boxShadow:
+                        liveDraft.captionBackground === 'transparent'
+                          ? 'none'
+                          : '0 8px 24px rgba(0,0,0,0.42)',
+                      textShadow:
+                        liveDraft.captionBackground === 'transparent'
+                          ? '0 2px 10px rgba(0,0,0,0.92)'
+                          : '0 1px 3px rgba(0,0,0,0.28)',
+                      fontSize: Math.max(13, Math.min(28, liveDraft.captionFontSize * 0.72)),
+                      fontWeight: 600,
+                      lineHeight: 1.4,
+                    }}
+                  >
+                    {activeCaption?.label || liveDraft.captionText}
+                  </span>
                 </div>
               )}
             </div>
-
-            {activeVideoClip?.isFrozen && (
-              <span
-                className="glass-pill"
-                style={{
-                  position: 'absolute',
-                  top: 10,
-                  left: 10,
-                  fontSize: 10,
-                  color: '#38bdf8',
-                }}
-              >
-                <Snowflake size={11} /> Freeze Frame
-              </span>
-            )}
-
-            {activeText && (
-              <div
-                style={{
-                  position: 'absolute',
-                  top: 22,
-                  left: 14,
-                  right: 14,
-                  textAlign: 'center',
-                  fontFamily: 'var(--display)',
-                  fontWeight: 800,
-                  fontSize: 15,
-                  letterSpacing: '0.02em',
-                  color: '#FFFFFF',
-                  textShadow: '0 2px 12px rgba(0,0,0,0.85)',
-                }}
-              >
-                {activeText.label}
-              </div>
-            )}
-
-            {liveDraft.captionsEnabled && (
-              <div
-                className="subtitle-stage-pill"
-                style={{
-                  position: 'absolute',
-                  left: 14,
-                  right: 14,
-                  ...captionPositionStyle,
-                  display: 'flex',
-                  justifyContent: 'center',
-                  pointerEvents: 'none',
-                }}
-              >
-                <span
-                  style={{
-                    display: 'inline-block',
-                    maxWidth: '100%',
-                    textAlign: 'center',
-                    background: liveDraft.captionBackground,
-                    color: liveDraft.captionColor,
-                    fontFamily: liveDraft.captionFontFamily,
-                    padding:
-                      liveDraft.captionBackground === 'transparent' ? '4px 8px' : '7px 13px',
-                    borderRadius: 11,
-                    border:
-                      liveDraft.captionBackground === 'transparent'
-                        ? 'none'
-                        : '1px solid rgba(255,255,255,0.14)',
-                    boxShadow:
-                      liveDraft.captionBackground === 'transparent'
-                        ? 'none'
-                        : '0 8px 24px rgba(0,0,0,0.42)',
-                    textShadow:
-                      liveDraft.captionBackground === 'transparent'
-                        ? '0 2px 10px rgba(0,0,0,0.92)'
-                        : '0 1px 3px rgba(0,0,0,0.28)',
-                    fontSize: Math.max(11.5, Math.min(24, liveDraft.captionFontSize * 0.6)),
-                    fontWeight: 600,
-                    lineHeight: 1.4,
-                  }}
-                >
-                  {activeCaption?.label || liveDraft.captionText}
-                </span>
-              </div>
-            )}
           </div>
 
           {/* Sleek Transport Control Pill */}
@@ -1515,6 +1565,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
         </div>
 
         {/* Right Inspector: Audio & Sub | Clip | Exports */}
+        {!theaterMode && (
         <aside
           className="video-right-inspector"
           style={{
@@ -2232,6 +2283,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             )}
           </div>
         </aside>
+        )}
       </div>
 
       {/* Bottom CapCut Multi-Track Timeline (Trim Handles + Razor Tool + Snap + All 5 Tracks!) */}
