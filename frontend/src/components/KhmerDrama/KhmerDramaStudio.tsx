@@ -165,14 +165,10 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   );
 
   const [segments, setSegments] = useState<DramaSubtitleSegment[]>(
-    initialDraft?.segments && initialDraft.segments.length > 0
-      ? initialDraft.segments
-      : SAMPLE_DRAMA_SEGMENTS
+    Array.isArray(initialDraft?.segments) ? initialDraft.segments : SAMPLE_DRAMA_SEGMENTS
   );
   const [recapSegments, setRecapSegments] = useState<DramaRecapSegment[]>(
-    initialDraft?.recapSegments && initialDraft.recapSegments.length > 0
-      ? initialDraft.recapSegments
-      : SAMPLE_DRAMA_RECAP
+    Array.isArray(initialDraft?.recapSegments) ? initialDraft.recapSegments : SAMPLE_DRAMA_RECAP
   );
   const [glossary, setGlossary] = useState<DramaGlossaryEntry[]>([]);
   const [capabilities, setCapabilities] = useState<DramaCapabilities | null>(null);
@@ -617,12 +613,45 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   };
 
   const handleDeleteActiveBeat = () => {
-    if (!activeRecapBeat || recapSegments.length <= 1) {
-      flashToast('Keep at least 1 recap scene.');
+    const target = activeRecapBeat || recapSegments[recapSegments.length - 1];
+    if (!target) {
+      flashToast('No recap scenes left to delete.');
       return;
     }
-    setRecapSegments((prev) => prev.filter((r) => r.segment_id !== activeRecapBeat.segment_id));
-    flashToast(`Deleted ${activeRecapBeat.segment_id}`);
+    setRecapSegments((prev) => prev.filter((r) => r.segment_id !== target.segment_id));
+    flashToast(`Deleted ${target.segment_id}`);
+  };
+
+  const handleDeleteBeatById = (segmentId: string) => {
+    setRecapSegments((prev) => prev.filter((r) => r.segment_id !== segmentId));
+    flashToast(`Deleted ${segmentId}`);
+  };
+
+  const handleDeleteSubtitleById = (subId: number) => {
+    setSegments((prev) => prev.filter((s) => s.id !== subId));
+    flashToast(`Deleted subtitle #${subId}`);
+  };
+
+  const handleClearEverything = () => {
+    setIsPlaying(false);
+    if (audioRef.current) audioRef.current.pause();
+    if (videoRef.current) videoRef.current.pause();
+    if (videoFileUrl.startsWith('blob:')) {
+      try {
+        URL.revokeObjectURL(videoFileUrl);
+      } catch {
+        // ignore
+      }
+    }
+    setVideoFileUrl('');
+    setVideoFileName('No media loaded');
+    setSegments([]);
+    setRecapSegments([]);
+    setPlayheadMs(0);
+    setActivePipelineStage(-1);
+    setPipelineMessage('');
+    appendLog('Cleared all video, scenes, narration, and subtitles.');
+    flashToast('Cleared everything — workspace is now empty.');
   };
 
   const handleSynthesizePreview = async (id: string, text: string, voice: string) => {
@@ -875,11 +904,52 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   </div>
 
                   <div className="studio-card" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <div style={{ fontWeight: 700, fontSize: 12.5, color: '#FFFFFF', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {videoFileName}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                      <div style={{ fontWeight: 700, fontSize: 12.5, color: '#FFFFFF', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {videoFileName}
+                      </div>
+                      {videoFileUrl && (
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ width: 24, height: 24 }}
+                          title="Remove loaded video"
+                          onClick={() => {
+                            if (videoFileUrl.startsWith('blob:')) URL.revokeObjectURL(videoFileUrl);
+                            setVideoFileUrl('');
+                            setVideoFileName('No media loaded');
+                            setIsPlaying(false);
+                            flashToast('Removed video from stage.');
+                          }}
+                        >
+                          <Trash2 size={12} color="#FCA5A5" />
+                        </button>
+                      )}
                     </div>
                     <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
                       {segments.length} subtitles · {recapSegments.length} recap scenes
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ flex: 1, fontSize: 10.5 }}
+                        onClick={() => {
+                          setSegments(SAMPLE_DRAMA_SEGMENTS);
+                          setRecapSegments(SAMPLE_DRAMA_RECAP);
+                          flashToast('Loaded sample drama episode.');
+                        }}
+                      >
+                        Load Sample
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ flex: 1, fontSize: 10.5, color: '#FCA5A5' }}
+                        onClick={handleClearEverything}
+                      >
+                        <Trash2 size={11} /> Clear All
+                      </button>
                     </div>
                   </div>
 
@@ -1018,11 +1088,22 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       const fit = computeAudioDurationFit(seg.end_ms - seg.start_ms, Math.max(1000, seg.translated_text.length * 65));
                       return (
                         <div key={seg.id} className="studio-card" style={{ padding: 9, display: 'flex', flexDirection: 'column', gap: 5 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, fontFamily: 'var(--mono)' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10, fontFamily: 'var(--mono)' }}>
                             <span style={{ color: '#9AF2C1' }}>#{seg.id} · {formatClockShort(seg.start_ms)}</span>
-                            <span style={{ color: seg.status === 'valid' ? '#8DE9B8' : '#F4C56B' }}>
-                              {seg.status === 'valid' ? '✓' : '⚠'} {fit.atempo}x
-                            </span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <span style={{ color: seg.status === 'valid' ? '#8DE9B8' : '#F4C56B' }}>
+                                {seg.status === 'valid' ? '✓' : '⚠'} {fit.atempo}x
+                              </span>
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                style={{ width: 20, height: 20 }}
+                                title="Delete subtitle"
+                                onClick={() => handleDeleteSubtitleById(seg.id)}
+                              >
+                                <X size={11} color="#FCA5A5" />
+                              </button>
+                            </div>
                           </div>
                           <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{seg.source_text}</div>
                           <textarea
@@ -1173,14 +1254,25 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     <Sparkles size={12} color="#9AF2C1" /> Combine Episodes Recap
                   </button>
                   {batchJobs.map((job) => (
-                    <div key={job.id} className="studio-card" style={{ padding: 9, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div>
-                        <div style={{ fontSize: 12, fontWeight: 700 }}>{job.title}</div>
+                    <div key={job.id} className="studio-card" style={{ padding: 9, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 12, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{job.title}</div>
                         <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>{job.stageLabel}</div>
                       </div>
-                      <span className="badge" style={{ fontSize: 9.5, color: job.status === 'completed' ? '#8DE9B8' : '#BCA6FF' }}>
-                        {job.progress}%
-                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+                        <span className="badge" style={{ fontSize: 9.5, color: job.status === 'completed' ? '#8DE9B8' : '#BCA6FF' }}>
+                          {job.progress}%
+                        </span>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ width: 22, height: 22 }}
+                          title="Delete job"
+                          onClick={() => setBatchJobs((prev) => prev.filter((j) => j.id !== job.id))}
+                        >
+                          <Trash2 size={11} color="#FCA5A5" />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </>
@@ -1624,6 +1716,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11, color: '#FCA5A5' }} onClick={handleDeleteActiveBeat}>
               <Trash2 size={12} /> Del Beat
             </button>
+            <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11, color: '#F87171' }} onClick={handleClearEverything} title="Delete all scenes, narration, subtitles & video">
+              <X size={12} /> Clear All
+            </button>
             <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => setRightTab('script')}>
               <Subtitles size={12} color="#F4C56B" /> Edit Beat
             </button>
@@ -1737,7 +1832,21 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       style={{ flex: 1, background: 'linear-gradient(90deg, #4F46E5, #3B82F6)', color: '#FFFFFF' }}
                     >
                       <span>Scene {i + 1}</span>
-                      <span style={{ fontSize: 9.5, opacity: 0.78 }}>{r.emotion}</span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                        <span style={{ fontSize: 9.5, opacity: 0.78 }}>{r.emotion}</span>
+                        <button
+                          type="button"
+                          onPointerDown={(ev) => ev.stopPropagation()}
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            handleDeleteBeatById(r.segment_id);
+                          }}
+                          title="Delete scene"
+                          style={{ width: 16, height: 16, borderRadius: 999, background: 'rgba(15,18,28,0.65)', color: '#FCA5A5', display: 'grid', placeItems: 'center' }}
+                        >
+                          <X size={10} />
+                        </button>
+                      </span>
                     </div>
                   ))}
 
@@ -1776,6 +1885,18 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         Sub {i + 1}: {s.translated_text || s.source_text}
                       </span>
+                      <button
+                        type="button"
+                        onPointerDown={(ev) => ev.stopPropagation()}
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          handleDeleteSubtitleById(s.id);
+                        }}
+                        title="Delete subtitle"
+                        style={{ width: 16, height: 16, borderRadius: 999, background: 'rgba(15,18,28,0.65)', color: '#FCA5A5', display: 'grid', placeItems: 'center', flexShrink: 0 }}
+                      >
+                        <X size={10} />
+                      </button>
                     </div>
                   ))}
               </div>
