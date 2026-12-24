@@ -2,6 +2,11 @@ import { Router, type Request, type Response } from 'express';
 import { isDbConnected, pool } from '../db/postgres';
 import { getMediaUploadDir } from './mediaRoutes';
 import {
+  executePipelineStep,
+  getProjectPipelineManifest,
+  type PipelineStepRequest,
+} from '../services/khmerDramaPipelineService';
+import {
   analyzeVideoScenesWithFfmpeg,
   clearDramaCache,
   detectDramaCapabilities,
@@ -354,6 +359,48 @@ router.post('/transcribe', async (req: Request, res: Response) => {
       error: {
         code: 'ASR_ERROR',
         message: err instanceof Error ? err.message : 'Chinese ASR transcription failed.',
+      },
+    });
+  }
+});
+
+router.get('/pipeline/status/:projectId', (req: Request, res: Response) => {
+  const projectId = String(req.params.projectId || 'default-project').trim();
+  return res.json({ data: getProjectPipelineManifest(projectId) });
+});
+
+router.post('/pipeline/step', async (req: Request, res: Response) => {
+  const body = req.body as Partial<PipelineStepRequest>;
+  const step = Number(body.step);
+  if (!Number.isInteger(step) || step < 1 || step > 10) {
+    return res.status(400).json({
+      error: { code: 'VALIDATION_ERROR', message: 'step must be an integer between 1 and 10.' },
+    });
+  }
+  try {
+    const artifact = await executePipelineStep({
+      projectId: String(body.projectId || 'default-project'),
+      step,
+      ...(body.title ? { title: body.title } : {}),
+      ...(body.sourceVideoUrl ? { sourceVideoUrl: body.sourceVideoUrl } : {}),
+      ...(body.narrationStyle ? { narrationStyle: body.narrationStyle } : {}),
+      ...(body.selectedVoice ? { selectedVoice: body.selectedVoice } : {}),
+      ...(typeof body.targetDurationSec === 'number'
+        ? { targetDurationSec: body.targetDurationSec }
+        : {}),
+      ...(body.aspectRatio ? { aspectRatio: body.aspectRatio } : {}),
+      ...(body.resolution ? { resolution: body.resolution } : {}),
+      ...(typeof body.bgmDuckPercent === 'number' ? { bgmDuckPercent: body.bgmDuckPercent } : {}),
+      ...(Array.isArray(body.segments) ? { segments: body.segments } : {}),
+      ...(Array.isArray(body.recapSegments) ? { recapSegments: body.recapSegments } : {}),
+      ...(Array.isArray(body.glossary) ? { glossary: body.glossary } : {}),
+    });
+    return res.json({ data: artifact });
+  } catch (err) {
+    return res.status(500).json({
+      error: {
+        code: 'PIPELINE_STEP_ERROR',
+        message: err instanceof Error ? err.message : `Pipeline step ${step} failed.`,
       },
     });
   }

@@ -32,7 +32,6 @@ import { API_BASE_URL, apiPost, persistMediaFile } from '../../services/apiClien
 import type { VideoClip } from '../../types/studio';
 import {
   computeAudioDurationFit,
-  DRAMA_10_STEP_WORKFLOW,
   DRAMA_MODE_COMPARISON,
   DRAMA_PIPELINE_STAGES,
   formatClockShort,
@@ -52,6 +51,13 @@ import {
   type DramaRecapSegment,
   type DramaSubtitleSegment,
 } from '../../utils/khmerDramaEngine';
+import {
+  computePipelineProgressPct,
+  createInitialPipelineState,
+  TEN_STEP_PIPELINE_DEFS,
+  validatePipelineStepDependencies,
+  type PipelineStateMap,
+} from '../../utils/dramaPipelineWorkflow';
 import {
   buildNarrationDirectorPlan,
   buildTriTextRepresentation,
@@ -129,6 +135,8 @@ interface RenderedMp4Info {
 }
 
 interface SavedDramaDraft {
+  pipelineProjectId?: string;
+  pipelineSteps?: PipelineStateMap;
   projectTitle?: string;
   seriesName?: string;
   narrationStyle?: DramaNarrationStyle;
@@ -209,6 +217,17 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const [leftTab, setLeftTab] = useState<LeftDockTab>('media');
   const [rightTab, setRightTab] = useState<RightInspectorTab>('settings');
   const [bigPreview, setBigPreview] = useState(false);
+
+  const [pipelineProjectId, setPipelineProjectId] = useState<string>(
+    () => initialDraft?.pipelineProjectId || `drama-${Date.now().toString(36)}`
+  );
+  const [pipelineSteps, setPipelineSteps] = useState<PipelineStateMap>(
+    initialDraft?.pipelineSteps || createInitialPipelineState()
+  );
+  const [isPipelinePaused, setIsPipelinePaused] = useState<boolean>(false);
+  const [showWorkflowLogs, setShowWorkflowLogs] = useState<boolean>(false);
+  const pipelinePausedRef = useRef<boolean>(false);
+  const pipelineCancelledRef = useRef<boolean>(false);
 
   const [projectTitle, setProjectTitle] = useState(
     initialDraft?.projectTitle || 'Untitled KhmerDrama Project'
@@ -332,6 +351,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     lastPlayedBeatRef.current = null;
   };
 
+  const pipelineProgress = useMemo(
+    () => computePipelineProgressPct(pipelineSteps),
+    [pipelineSteps]
+  );
+
   const directorPlan = useMemo(() => buildNarrationDirectorPlan(narrationStyle), [narrationStyle]);
   const qaReport = useMemo(
     () =>
@@ -362,6 +386,8 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         localStorage.setItem(
           DRAMA_DRAFT_KEY,
           JSON.stringify({
+            pipelineProjectId,
+            pipelineSteps,
             projectTitle,
             seriesName,
             narrationStyle,
@@ -382,6 +408,8 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     }, 350);
     return () => window.clearTimeout(timer);
   }, [
+    pipelineProjectId,
+    pipelineSteps,
     projectTitle,
     seriesName,
     narrationStyle,
@@ -433,7 +461,44 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         if (res.data) setCacheStats(res.data);
       })
       .catch(() => {});
-  }, []);
+
+    // Resume project pipeline manifest from disk if present
+    void fetch(`${API_BASE_URL}/api/drama/pipeline/status/${encodeURIComponent(pipelineProjectId)}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((res: {
+        data?: {
+          manifest?: Record<
+            string,
+            {
+              step: number;
+              status: 'completed' | 'failed';
+              outputFiles: string[];
+              outputUrls: string[];
+              summary: string;
+              updatedAt: string;
+            }
+          >;
+        };
+      }) => {
+        const manifest = res.data?.manifest;
+        if (manifest && Object.keys(manifest).length > 0) {
+          setPipelineSteps((prev) => {
+            const next: PipelineStateMap = { ...prev };
+            Object.values(manifest).forEach((art) => {
+              next[art.step] = {
+                status: art.status,
+                outputFiles: art.outputFiles || [],
+                outputUrls: art.outputUrls || [],
+                summary: art.summary || '',
+                updatedAt: art.updatedAt,
+              };
+            });
+            return next;
+          });
+        }
+      })
+      .catch(() => {});
+  }, [pipelineProjectId]);
 
   // Decode real PCM audio peaks from synthesized Edge-TTS MP3 narration files for authentic waveforms
   useEffect(() => {
@@ -923,6 +988,193 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     flashToast(`Deleted subtitle #${subId}`);
   };
 
+  const handleRunSinglePipelineStep = async (
+    stepNum: number,
+    overrideState?: PipelineStateMap
+  ): Promise<{ ok: boolean; nextState: PipelineStateMap }> => {
+    const currentMap = overrideState || pipelineSteps;
+    const depCheck = validatePipelineStepDependencies(stepNum, currentMap, {
+      hasVideo: Boolean(videoFileUrl && videoFileUrl.includes('/uploads/media/')),
+      hasRecapBeats: recapSegments.length > 0,
+    });
+    if (!depCheck.ok) {
+      flashToast(depCheck.reason);
+      appendLog(`[Step 0${stepNum}] Blocked: ${depCheck.reason}`);
+      return { ok: false, nextState: currentMap };
+    }
+
+    const def = TEN_STEP_PIPELINE_DEFS.find((d) => d.step === stepNum);
+    setPipelineSteps((prev) => ({
+      ...prev,
+      [stepNum]: {
+        ...(prev[stepNum] || { outputFiles: [], outputUrls: [], summary: '' }),
+        status: 'running',
+        error: undefined,
+      },
+    }));
+    setPipelineMessage(`Step ${def?.code || stepNum}/10 · ${def?.title || 'Processing'}…`);
+    setActivePipelineStage(Math.min(5, Math.floor(((stepNum - 1) / 10) * 6)));
+    appendLog(`[Step ${def?.code || stepNum}] Running ${def?.title}…`);
+
+    try {
+      const res = await apiPost<{
+        data: {
+          step: number;
+          status: 'completed' | 'failed';
+          outputFiles: string[];
+          outputUrls: string[];
+          summary: string;
+          updatedAt: string;
+          data?: Record<string, unknown>;
+        };
+      }>('/api/drama/pipeline/step', {
+        projectId: pipelineProjectId,
+        step: stepNum,
+        title: projectTitle,
+        sourceVideoUrl: videoFileUrl.includes('/uploads/media/') ? videoFileUrl : undefined,
+        narrationStyle,
+        selectedVoice,
+        targetDurationSec,
+        aspectRatio,
+        resolution: exportResolution,
+        bgmDuckPercent,
+        segments: segments.map((s) => ({
+          id: s.id,
+          start_ms: s.start_ms,
+          end_ms: s.end_ms,
+          source_text: s.source_text,
+          speaker: s.speaker,
+        })),
+        recapSegments,
+        glossary,
+      });
+
+      const art = res.data;
+      // Sync live workspace state from real backend outputs
+      if (stepNum === 1 && art.data?.probe) {
+        const pr = art.data.probe as MediaProbeInfo;
+        setMediaProbe(pr);
+        if (pr.durationSec > 0) setMediaDurationMs(Math.round(pr.durationSec * 1000));
+      } else if (stepNum === 2 && art.data?.asr) {
+        const asr = art.data.asr as {
+          segments?: Array<{ id: number; start_ms: number; end_ms: number; source_text: string }>;
+        };
+        if (Array.isArray(asr.segments) && asr.segments.length > 0) {
+          setSegments(
+            asr.segments.map((s) => ({
+              id: s.id,
+              start_ms: s.start_ms,
+              end_ms: s.end_ms,
+              source_text: s.source_text,
+              translated_text: '',
+              speaker: 'Speaker 1',
+              voice: selectedVoice,
+              status: 'pending',
+              warnings: [],
+            }))
+          );
+        }
+      } else if (stepNum === 3 && Array.isArray(art.data?.scenes)) {
+        const scList = art.data.scenes as Array<{ keyframeUrl: string }>;
+        setVideoThumbs(scList.map((s) => `${API_BASE_URL}${s.keyframeUrl}`));
+      } else if (stepNum === 4 && Array.isArray(art.data?.recapSegments)) {
+        setRecapSegments(art.data.recapSegments as DramaRecapSegment[]);
+      } else if (stepNum === 6 && Array.isArray(art.data?.beatAudioUrls)) {
+        const audioMap = new Map(
+          (art.data.beatAudioUrls as Array<{ segment_id: string; audioUrl: string }>).map((a) => [
+            a.segment_id,
+            `${API_BASE_URL}${a.audioUrl}`,
+          ])
+        );
+        setRecapSegments((prev) =>
+          prev.map((r) => ({ ...r, audioUrl: audioMap.get(r.segment_id) || r.audioUrl }))
+        );
+      } else if (stepNum === 9 && typeof art.data?.previewUrl === 'string') {
+        flashToast('Preview MP4 ready — click preview.mp4 to inspect or play!');
+      } else if (stepNum === 10 && typeof art.data?.finalMp4Url === 'string') {
+        const pr = art.data.probe as MediaProbeInfo | undefined;
+        if (pr) {
+          setLastRenderedMp4({
+            downloadUrl: art.data.finalMp4Url,
+            fileName: 'final.mp4',
+            sizeBytes: Number(art.data.sizeBytes) || pr.sizeBytes,
+            videoCodecUsed: pr.videoCodec || 'h264',
+            narrationClipCount: recapSegments.length,
+            probe: pr,
+          });
+        }
+      }
+
+      const updatedStep = {
+        status: 'completed' as const,
+        outputFiles: art.outputFiles || [],
+        outputUrls: art.outputUrls || [],
+        summary: art.summary || '',
+        updatedAt: art.updatedAt,
+      };
+      const nextState: PipelineStateMap = { ...currentMap, [stepNum]: updatedStep };
+      setPipelineSteps((prev) => ({ ...prev, [stepNum]: updatedStep }));
+      appendLog(`[Step ${def?.code || stepNum}] ✓ ${art.summary}`);
+      return { ok: true, nextState };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : `Step ${stepNum} failed.`;
+      const failedStep = {
+        ...(currentMap[stepNum] || { outputFiles: [], outputUrls: [], summary: '' }),
+        status: 'failed' as const,
+        error: msg,
+      };
+      const nextState: PipelineStateMap = { ...currentMap, [stepNum]: failedStep };
+      setPipelineSteps((prev) => ({ ...prev, [stepNum]: failedStep }));
+      appendLog(`[Step ${def?.code || stepNum}] ✗ ${msg}`);
+      flashToast(`Step ${def?.code || stepNum} failed: ${msg}`);
+      return { ok: false, nextState };
+    }
+  };
+
+  const handleRunAllPipelineSteps = async (startFromStep = 1) => {
+    if (!videoFileUrl || !videoFileUrl.includes('/uploads/media/')) {
+      flashToast('Step 01 requires importing a local Chinese drama video first.');
+      fileInputRef.current?.click();
+      return;
+    }
+    pipelineCancelledRef.current = false;
+    pipelinePausedRef.current = false;
+    setIsPipelinePaused(false);
+    setIsRunningPipeline(true);
+    let stateCursor: PipelineStateMap = { ...pipelineSteps };
+
+    try {
+      for (let s = startFromStep; s <= 10; s++) {
+        if (pipelineCancelledRef.current) {
+          appendLog('Pipeline cancelled by user.');
+          flashToast('Pipeline cancelled.');
+          break;
+        }
+        while (pipelinePausedRef.current && !pipelineCancelledRef.current) {
+          await new Promise((r) => setTimeout(r, 250));
+        }
+        if (pipelineCancelledRef.current) {
+          appendLog('Pipeline cancelled by user.');
+          flashToast('Pipeline cancelled.');
+          break;
+        }
+        const res = await handleRunSinglePipelineStep(s, stateCursor);
+        stateCursor = res.nextState;
+        if (!res.ok) {
+          appendLog(`Pipeline stopped at Step ${s} due to error. Use Retry to continue.`);
+          break;
+        }
+      }
+      if (!pipelineCancelledRef.current && stateCursor[10]?.status === 'completed') {
+        flashToast('All 10 Pipeline Steps completed! final.mp4 + khmer.srt ready.');
+      }
+    } finally {
+      setIsRunningPipeline(false);
+      setIsPipelinePaused(false);
+      pipelinePausedRef.current = false;
+    }
+  };
+
   const handleClearEverything = () => {
     setIsPlaying(false);
     if (audioRef.current) audioRef.current.pause();
@@ -941,6 +1193,8 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     setLastRenderedMp4(null);
     setSegments([]);
     setRecapSegments([]);
+    setPipelineSteps(createInitialPipelineState());
+    setPipelineProjectId(`drama-${Date.now().toString(36)}`);
     setMediaDurationMs(0);
     setPlayheadMs(0);
     setActivePipelineStage(-1);
@@ -1434,66 +1688,223 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     </div>
                   </div>
 
-                  <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', marginTop: 4 }}>10-STEP WORKFLOW (CLICK ANY STEP)</div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                    {DRAMA_10_STEP_WORKFLOW.map((s) => {
-                      const isDone =
-                        (s.step === 1 && Boolean(videoFileUrl)) ||
-                        (s.step === 2 && segments.some((seg) => seg.status === 'valid')) ||
-                        (s.step === 3 && glossary.length > 0) ||
-                        (s.step === 4 && activePipelineStage >= 2) ||
-                        (s.step === 6 && recapSegments.some((r) => Boolean(r.audioUrl))) ||
-                        (s.step === 9 && isPlaying) ||
-                        (s.step === 10 && qaReport.canExport && activePipelineStage >= 5);
-                      return (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
+                    <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>
+                      10-STEP PIPELINE ({pipelineProgress.completedCount}/10 · {pipelineProgress.percent}%)
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ padding: '2px 6px', fontSize: 10 }}
+                      onClick={() => setShowWorkflowLogs((v) => !v)}
+                    >
+                      {showWorkflowLogs ? 'Hide Logs' : 'Logs'}
+                    </button>
+                  </div>
+
+                  {/* Real Progress Bar */}
+                  <div style={{ height: 5, borderRadius: 99, background: 'rgba(255,255,255,0.07)', overflow: 'hidden' }}>
+                    <div
+                      style={{
+                        width: `${pipelineProgress.percent}%`,
+                        height: '100%',
+                        background: pipelineProgress.failedCount > 0 ? '#F87171' : 'linear-gradient(90deg, #10B981, #9AF2C1)',
+                        transition: 'width 240ms ease',
+                      }}
+                    />
+                  </div>
+
+                  {/* Run All / Pause / Cancel Controls */}
+                  <div style={{ display: 'flex', gap: 5 }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      style={{ flex: 1, fontSize: 10.5 }}
+                      disabled={isRunningPipeline}
+                      onClick={() => void handleRunAllPipelineSteps(1)}
+                    >
+                      {isRunningPipeline ? <Loader2 size={11} className="spin" /> : <Play size={11} />}
+                      {pipelineProgress.completedCount > 0 && pipelineProgress.completedCount < 10
+                        ? 'Resume All'
+                        : 'Run All (01→10)'}
+                    </button>
+                    {isRunningPipeline && (
+                      <>
                         <button
-                          key={s.step}
                           type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ fontSize: 10.5 }}
                           onClick={() => {
-                            if (s.step === 1) fileInputRef.current?.click();
-                            else if (s.step === 2) {
-                              if (videoFileUrl && videoFileUrl.includes('/uploads/media/')) {
-                                void handleTranscribeVideoChinese();
-                              } else {
-                                setLeftTab('subtitles');
-                                void handleTranslateAllSubtitles();
-                              }
-                            } else if (s.step === 3) {
-                              if (videoFileUrl && videoFileUrl.includes('/uploads/media/')) {
-                                void handleAnalyzeVideoScenes();
-                              } else {
-                                setLeftTab('chars');
-                              }
-                            } else if (s.step === 4) void handleRunFullRecapPipeline();
-                            else if (s.step === 5) setRightTab('script');
-                            else if (s.step === 6) setLeftTab('voice');
-                            else if (s.step === 7) setRightTab('settings');
-                            else if (s.step === 8) setWorkMode('dubbing');
-                            else if (s.step === 9) setIsPlaying((p) => !p);
-                            else if (s.step === 10) setShowExportModal(true);
-                          }}
-                          style={{
-                            textAlign: 'left',
-                            padding: '6px 9px',
-                            borderRadius: 8,
-                            background: isDone ? 'rgba(154, 242, 193, 0.08)' : 'rgba(255,255,255,0.03)',
-                            border: `1px solid ${isDone ? 'rgba(154, 242, 193, 0.35)' : 'rgba(255,255,255,0.08)'}`,
-                            fontSize: 11,
-                            cursor: 'pointer',
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            gap: 6,
+                            const next = !pipelinePausedRef.current;
+                            pipelinePausedRef.current = next;
+                            setIsPipelinePaused(next);
+                            flashToast(next ? 'Paused after current step' : 'Resumed pipeline');
                           }}
                         >
-                          <div>
-                            <span style={{ color: '#9AF2C1', fontWeight: 700 }}>{s.step}. {s.title}</span>
-                            <div style={{ color: 'var(--text-muted)', fontSize: 10.5, fontFamily: "'Noto Sans Khmer', var(--sans)" }}>
-                              {s.khmerDesc}
+                          {isPipelinePaused ? 'Resume' : 'Pause'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ fontSize: 10.5, color: '#FCA5A5' }}
+                          onClick={() => {
+                            pipelineCancelledRef.current = true;
+                            pipelinePausedRef.current = false;
+                            setIsPipelinePaused(false);
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    )}
+                  </div>
+
+                  {showWorkflowLogs && (
+                    <div className="studio-card" style={{ padding: 7, maxHeight: 110, overflowY: 'auto', fontFamily: 'var(--mono)', fontSize: 9.5, color: '#94A3B8' }}>
+                      {logs.map((l, idx) => (
+                        <div key={idx}>{l}</div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {TEN_STEP_PIPELINE_DEFS.map((def) => {
+                      const st = pipelineSteps[def.step] || {
+                        status: 'idle',
+                        outputFiles: [],
+                        outputUrls: [],
+                        summary: '',
+                      };
+                      const depCheck = validatePipelineStepDependencies(def.step, pipelineSteps, {
+                        hasVideo: Boolean(videoFileUrl && videoFileUrl.includes('/uploads/media/')),
+                        hasRecapBeats: recapSegments.length > 0,
+                      });
+                      const isDone = st.status === 'completed';
+                      const isRunning = st.status === 'running';
+                      const isFailed = st.status === 'failed';
+                      return (
+                        <div
+                          key={def.step}
+                          style={{
+                            padding: '7px 9px',
+                            borderRadius: 9,
+                            background: isFailed
+                              ? 'rgba(248, 113, 113, 0.08)'
+                              : isRunning
+                                ? 'rgba(59, 130, 246, 0.12)'
+                                : isDone
+                                  ? 'rgba(154, 242, 193, 0.08)'
+                                  : 'rgba(255,255,255,0.03)',
+                            border: `1px solid ${
+                              isFailed
+                                ? 'rgba(248, 113, 113, 0.4)'
+                                : isRunning
+                                  ? 'rgba(96, 165, 250, 0.45)'
+                                  : isDone
+                                    ? 'rgba(154, 242, 193, 0.35)'
+                                    : 'rgba(255,255,255,0.08)'
+                            }`,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 4,
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontSize: 11, fontWeight: 700, color: isFailed ? '#FCA5A5' : '#9AF2C1' }}>
+                                {def.code}. {def.title}
+                              </div>
+                              <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: "'Noto Sans Khmer', var(--sans)" }}>
+                                {def.khmerDesc}
+                              </div>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                              {def.manualReview && (
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-sm"
+                                  style={{ padding: '2px 5px', fontSize: 9.5 }}
+                                  onClick={() => setRightTab('script')}
+                                  title="Manual Override: Edit Khmer recap script"
+                                >
+                                  Edit
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className={isFailed ? 'btn btn-secondary btn-sm' : 'btn btn-ghost btn-sm'}
+                                style={{ padding: '2px 6px', fontSize: 9.5, color: isFailed ? '#FCA5A5' : '#E2E8F0' }}
+                                disabled={isRunningPipeline}
+                                title={depCheck.ok ? `Run Step ${def.code}` : depCheck.reason}
+                                onClick={() => {
+                                  if (def.step === 1 && !videoFileUrl) {
+                                    fileInputRef.current?.click();
+                                    return;
+                                  }
+                                  setIsRunningPipeline(true);
+                                  void handleRunSinglePipelineStep(def.step).finally(() =>
+                                    setIsRunningPipeline(false)
+                                  );
+                                }}
+                              >
+                                {isRunning ? (
+                                  <Loader2 size={11} className="spin" />
+                                ) : isFailed ? (
+                                  <RefreshCw size={10} />
+                                ) : (
+                                  <Play size={10} />
+                                )}
+                                {isFailed ? 'Retry' : isDone ? 'Re-run' : 'Run'}
+                              </button>
                             </div>
                           </div>
-                          {isDone && <CheckCircle2 size={13} color="#8DE9B8" style={{ flexShrink: 0 }} />}
-                        </button>
+
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
+                            {(st.outputUrls.length > 0 ? st.outputFiles : def.outputs).map((fname, fIdx) => {
+                              const realUrl = st.outputUrls[fIdx];
+                              return realUrl ? (
+                                <a
+                                  key={fname}
+                                  href={`${API_BASE_URL}${realUrl}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  style={{
+                                    fontSize: 9.5,
+                                    fontFamily: 'var(--mono)',
+                                    padding: '1px 5px',
+                                    borderRadius: 5,
+                                    background: 'rgba(16, 185, 129, 0.16)',
+                                    color: '#8DE9B8',
+                                    textDecoration: 'none',
+                                  }}
+                                >
+                                  ✓ {fname}
+                                </a>
+                              ) : (
+                                <span
+                                  key={fname}
+                                  style={{
+                                    fontSize: 9.5,
+                                    fontFamily: 'var(--mono)',
+                                    padding: '1px 5px',
+                                    borderRadius: 5,
+                                    background: 'rgba(255,255,255,0.05)',
+                                    color: '#64748B',
+                                  }}
+                                >
+                                  {fname}
+                                </span>
+                              );
+                            })}
+                          </div>
+
+                          {st.error && (
+                            <div style={{ fontSize: 10, color: '#FCA5A5' }}>Error: {st.error}</div>
+                          )}
+                          {!st.error && st.summary && (
+                            <div style={{ fontSize: 10, color: '#CBD5E1' }}>{st.summary}</div>
+                          )}
+                        </div>
                       );
                     })}
                   </div>

@@ -1,0 +1,607 @@
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { getMediaUploadDir } from '../routes/mediaRoutes';
+import {
+  analyzeVideoScenesWithFfmpeg,
+  generateStoryRecapPlan,
+  getDramaTtsDir,
+  probeMediaWithFfmpeg,
+  renderKhmerDramaMp4,
+  resolveFfmpegBinary,
+  resolveSafeFileInDir,
+  synthesizeKhmerVoice,
+  transcribeMediaChineseAsr,
+  type DramaGlossaryEntry,
+  type RecapSegmentPlan,
+  type SubtitleSegmentInput,
+} from './khmerDramaService';
+
+const execFileAsync = promisify(execFile);
+
+const DRAMA_PROJECTS_DIR = path.resolve(process.cwd(), 'uploads', 'drama-projects');
+
+export function getDramaProjectsDir(): string {
+  if (!fs.existsSync(DRAMA_PROJECTS_DIR)) {
+    fs.mkdirSync(DRAMA_PROJECTS_DIR, { recursive: true });
+  }
+  return DRAMA_PROJECTS_DIR;
+}
+
+export function sanitizeProjectId(raw: string): string {
+  const cleaned = String(raw || 'default-project')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  return cleaned || 'default-project';
+}
+
+export function getProjectWorkspaceDir(projectId: string): string {
+  const safeId = sanitizeProjectId(projectId);
+  const dir = path.join(getDramaProjectsDir(), safeId);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  return dir;
+}
+
+export interface PipelineStepArtifact {
+  step: number;
+  status: 'completed' | 'failed';
+  outputFiles: string[];
+  outputUrls: string[];
+  summary: string;
+  updatedAt: string;
+  data?: Record<string, unknown>;
+}
+
+export interface PipelineStepRequest {
+  projectId: string;
+  step: number;
+  title?: string;
+  sourceVideoUrl?: string;
+  narrationStyle?: string;
+  selectedVoice?: string;
+  targetDurationSec?: number;
+  aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
+  resolution?: '720p' | '1080p';
+  bgmDuckPercent?: number;
+  segments?: SubtitleSegmentInput[];
+  recapSegments?: RecapSegmentPlan[];
+  glossary?: DramaGlossaryEntry[];
+}
+
+function toSrtTimestamp(ms: number): string {
+  const safe = Math.max(0, Math.round(ms));
+  const h = String(Math.floor(safe / 3600000)).padStart(2, '0');
+  const m = String(Math.floor((safe % 3600000) / 60000)).padStart(2, '0');
+  const s = String(Math.floor((safe % 60000) / 1000)).padStart(2, '0');
+  const r = String(safe % 1000).padStart(3, '0');
+  return `${h}:${m}:${s},${r}`;
+}
+
+function writeJsonAtomic(filePath: string, payload: unknown): void {
+  const part = `${filePath}.part`;
+  fs.writeFileSync(part, JSON.stringify(payload, null, 2), 'utf8');
+  fs.renameSync(part, filePath);
+}
+
+export function getProjectPipelineManifest(projectId: string): {
+  projectId: string;
+  existingFiles: string[];
+  manifest: Record<string, PipelineStepArtifact>;
+} {
+  const safeId = sanitizeProjectId(projectId);
+  const dir = getProjectWorkspaceDir(safeId);
+  const manifestPath = path.join(dir, 'pipeline_manifest.json');
+  let manifest: Record<string, PipelineStepArtifact> = {};
+  if (fs.existsSync(manifestPath)) {
+    try {
+      manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Record<
+        string,
+        PipelineStepArtifact
+      >;
+    } catch {
+      manifest = {};
+    }
+  }
+  const existingFiles = fs.readdirSync(dir).filter((f) => !f.endsWith('.part'));
+  return { projectId: safeId, existingFiles, manifest };
+}
+
+function saveManifestStep(projectId: string, artifact: PipelineStepArtifact): void {
+  const dir = getProjectWorkspaceDir(projectId);
+  const manifestPath = path.join(dir, 'pipeline_manifest.json');
+  const { manifest } = getProjectPipelineManifest(projectId);
+  manifest[String(artifact.step)] = artifact;
+  writeJsonAtomic(manifestPath, manifest);
+}
+
+/**
+ * Executes one real step (01..10) of the KhmerDrama 10-Step Processing Pipeline,
+ * validates dependencies, writes real artifacts to uploads/drama-projects/<projectId>/,
+ * and updates pipeline_manifest.json for project resume.
+ */
+export async function executePipelineStep(req: PipelineStepRequest): Promise<PipelineStepArtifact> {
+  const safeId = sanitizeProjectId(req.projectId);
+  const dir = getProjectWorkspaceDir(safeId);
+  const urlBase = `/uploads/drama-projects/${safeId}`;
+  const now = new Date().toISOString();
+
+  // Helper to resolve uploaded video
+  const resolveSourceVideo = (): string | null => {
+    if (req.sourceVideoUrl) {
+      const p = resolveSafeFileInDir(getMediaUploadDir(), req.sourceVideoUrl);
+      if (p) return p;
+    }
+    const localCopy = path.join(dir, 'source.mp4');
+    if (fs.existsSync(localCopy)) return localCopy;
+    return null;
+  };
+
+  if (req.step === 1) {
+    // 01. Import Chinese Drama -> source.mp4 + source_meta.json
+    const srcPath = resolveSourceVideo();
+    if (!srcPath) {
+      throw new Error('Step 01 requires an imported video file (MP4/MKV/MOV/WebM).');
+    }
+    const probe = await probeMediaWithFfmpeg(srcPath);
+    const targetCopy = path.join(dir, 'source.mp4');
+    if (path.resolve(srcPath) !== path.resolve(targetCopy)) {
+      fs.copyFileSync(srcPath, targetCopy);
+    }
+    writeJsonAtomic(path.join(dir, 'source_meta.json'), {
+      sourceVideoUrl: req.sourceVideoUrl || `${urlBase}/source.mp4`,
+      probe,
+      importedAt: now,
+    });
+    const art: PipelineStepArtifact = {
+      step: 1,
+      status: 'completed',
+      outputFiles: ['source.mp4', 'source_meta.json'],
+      outputUrls: [`${urlBase}/source.mp4`, `${urlBase}/source_meta.json`],
+      summary: `Imported ${probe.width}×${probe.height} · ${probe.fps || 30}fps · ${probe.durationSec}s (${probe.videoCodec || 'video'}/${probe.audioCodec || 'no-audio'})`,
+      updatedAt: now,
+      data: { probe },
+    };
+    saveManifestStep(safeId, art);
+    return art;
+  }
+
+  if (req.step === 2) {
+    // 02. AI Transcription -> transcript.json + source.srt
+    const srcUrl = req.sourceVideoUrl || '';
+    if (!srcUrl) {
+      throw new Error('Step 02 depends on Step 01: import a Chinese drama video first.');
+    }
+    const asr = await transcribeMediaChineseAsr({
+      mediaUrl: srcUrl,
+      language: 'zh',
+      model: 'tiny',
+    });
+    writeJsonAtomic(path.join(dir, 'transcript.json'), asr);
+    const srtContent = asr.segments
+      .map(
+        (s, idx) =>
+          `${idx + 1}\n${toSrtTimestamp(s.start_ms)} --> ${toSrtTimestamp(s.end_ms)}\n${s.source_text}`
+      )
+      .join('\n\n');
+    fs.writeFileSync(path.join(dir, 'source.srt'), srtContent, 'utf8');
+    const art: PipelineStepArtifact = {
+      step: 2,
+      status: 'completed',
+      outputFiles: ['transcript.json', 'source.srt'],
+      outputUrls: [`${urlBase}/transcript.json`, `${urlBase}/source.srt`],
+      summary: `Faster-Whisper transcribed ${asr.segments.length} Chinese segments (${asr.language})`,
+      updatedAt: now,
+      data: { asr },
+    };
+    saveManifestStep(safeId, art);
+    return art;
+  }
+
+  if (req.step === 3) {
+    // 03. AI Scene Analysis -> scenes.json + characters.json
+    const srcUrl = req.sourceVideoUrl || '';
+    if (!srcUrl) {
+      throw new Error('Step 03 depends on Step 01: import a video first.');
+    }
+    const sceneRes = await analyzeVideoScenesWithFfmpeg({
+      mediaUrl: srcUrl,
+      maxScenes: 6,
+    });
+    const characters = Array.isArray(req.glossary) ? req.glossary : [];
+    writeJsonAtomic(path.join(dir, 'scenes.json'), sceneRes);
+    writeJsonAtomic(path.join(dir, 'characters.json'), {
+      characters,
+      updatedAt: now,
+    });
+    const art: PipelineStepArtifact = {
+      step: 3,
+      status: 'completed',
+      outputFiles: ['scenes.json', 'characters.json'],
+      outputUrls: [`${urlBase}/scenes.json`, `${urlBase}/characters.json`],
+      summary: `Detected ${sceneRes.scenes.length} real scenes (${sceneRes.method}) & ${characters.length} characters`,
+      updatedAt: now,
+      data: { scenes: sceneRes.scenes, method: sceneRes.method },
+    };
+    saveManifestStep(safeId, art);
+    return art;
+  }
+
+  if (req.step === 4) {
+    // 04. AI Story Recap -> recap.json
+    let segments: SubtitleSegmentInput[] = Array.isArray(req.segments) ? req.segments : [];
+    if (segments.length === 0 && fs.existsSync(path.join(dir, 'transcript.json'))) {
+      const tr = JSON.parse(fs.readFileSync(path.join(dir, 'transcript.json'), 'utf8')) as {
+        segments?: SubtitleSegmentInput[];
+      };
+      if (Array.isArray(tr.segments)) segments = tr.segments;
+    }
+    const metaPath = path.join(dir, 'source_meta.json');
+    let mediaDurationMs = 22000;
+    if (fs.existsSync(metaPath)) {
+      const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as {
+        probe?: { durationSec?: number };
+      };
+      if (meta.probe?.durationSec) mediaDurationMs = Math.round(meta.probe.durationSec * 1000);
+    }
+
+    const recap = await generateStoryRecapPlan({
+      title: req.title || 'Chinese Drama Episode',
+      style: req.narrationStyle || 'Cinematic',
+      targetDurationSec: req.targetDurationSec || 120,
+      mediaDurationMs,
+      segments,
+      glossary: Array.isArray(req.glossary) ? req.glossary : [],
+    });
+    writeJsonAtomic(path.join(dir, 'recap.json'), recap);
+    const art: PipelineStepArtifact = {
+      step: 4,
+      status: 'completed',
+      outputFiles: ['recap.json'],
+      outputUrls: [`${urlBase}/recap.json`],
+      summary: `Generated ${recap.recapSegments.length}-beat Khmer recap (${recap.provider})`,
+      updatedAt: now,
+      data: { recapSegments: recap.recapSegments, provider: recap.provider },
+    };
+    saveManifestStep(safeId, art);
+    return art;
+  }
+
+  if (req.step === 5) {
+    // 05. Script Review (Manual Override Approval) -> approved_script.json
+    let beats: RecapSegmentPlan[] = Array.isArray(req.recapSegments) ? req.recapSegments : [];
+    if (beats.length === 0 && fs.existsSync(path.join(dir, 'recap.json'))) {
+      const rec = JSON.parse(fs.readFileSync(path.join(dir, 'recap.json'), 'utf8')) as {
+        recapSegments?: RecapSegmentPlan[];
+      };
+      if (Array.isArray(rec.recapSegments)) beats = rec.recapSegments;
+    }
+    if (beats.length === 0) {
+      throw new Error('Step 05 depends on Step 04: generate or add at least one Khmer recap beat first.');
+    }
+    writeJsonAtomic(path.join(dir, 'approved_script.json'), {
+      approvedAt: now,
+      title: req.title || 'Chinese Drama Episode',
+      narrationStyle: req.narrationStyle || 'Cinematic',
+      recapSegments: beats,
+    });
+    const art: PipelineStepArtifact = {
+      step: 5,
+      status: 'completed',
+      outputFiles: ['approved_script.json'],
+      outputUrls: [`${urlBase}/approved_script.json`],
+      summary: `Approved ${beats.length} Khmer narration beats for voice generation`,
+      updatedAt: now,
+      data: { recapSegments: beats },
+    };
+    saveManifestStep(safeId, art);
+    return art;
+  }
+
+  if (req.step === 6) {
+    // 06. Generate Khmer Voice -> narration.wav (real Edge-TTS MP3s concatenated to 48kHz WAV)
+    const approvedPath = path.join(dir, 'approved_script.json');
+    let beats: RecapSegmentPlan[] = Array.isArray(req.recapSegments) ? req.recapSegments : [];
+    if (beats.length === 0 && fs.existsSync(approvedPath)) {
+      const app = JSON.parse(fs.readFileSync(approvedPath, 'utf8')) as {
+        recapSegments?: RecapSegmentPlan[];
+      };
+      if (Array.isArray(app.recapSegments)) beats = app.recapSegments;
+    }
+    if (beats.length === 0) {
+      throw new Error('Step 06 depends on Step 05: approve the Khmer recap script first.');
+    }
+
+    const voice = req.selectedVoice || 'km-KH-PisethNeural';
+    const beatAudioUrls: Array<{ segment_id: string; audioUrl: string; fileName: string; provider: string }> = [];
+    const beatFilePaths: string[] = [];
+    for (const b of beats) {
+      const tts = await synthesizeKhmerVoice({
+        text: b.narration_km,
+        voice,
+      });
+      beatAudioUrls.push({
+        segment_id: b.segment_id,
+        audioUrl: tts.audioUrl,
+        fileName: tts.fileName,
+        provider: tts.provider,
+      });
+      beatFilePaths.push(path.join(getDramaTtsDir(), tts.fileName));
+    }
+
+    const ffmpegExe = await resolveFfmpegBinary();
+    if (!ffmpegExe) throw new Error('FFmpeg is required to assemble narration.wav.');
+    const narrationWavPath = path.join(dir, 'narration.wav');
+    const args: string[] = ['-y', '-hide_banner', '-loglevel', 'error'];
+    const filterParts: string[] = [];
+    const labels: string[] = [];
+    beatFilePaths.forEach((fp, idx) => {
+      args.push('-i', fp);
+      filterParts.push(`[${idx}:a]aresample=48000,aformat=sample_fmts=s16:channel_layouts=stereo[a${idx}]`);
+      labels.push(`[a${idx}]`);
+    });
+    if (labels.length === 1) {
+      filterParts.push(`${labels[0]}anull[out]`);
+    } else {
+      filterParts.push(`${labels.join('')}concat=n=${labels.length}:v=0:a=1[out]`);
+    }
+    args.push('-filter_complex', filterParts.join(';'), '-map', '[out]', '-acodec', 'pcm_s16le', '-ar', '48000', narrationWavPath);
+    await execFileAsync(ffmpegExe, args, { timeout: 60000 });
+    const wavProbe = await probeMediaWithFfmpeg(narrationWavPath);
+
+    const art: PipelineStepArtifact = {
+      step: 6,
+      status: 'completed',
+      outputFiles: ['narration.wav'],
+      outputUrls: [`${urlBase}/narration.wav`],
+      summary: `Synthesized ${beatAudioUrls.length} Khmer Neural clips → narration.wav (${wavProbe.durationSec}s)`,
+      updatedAt: now,
+      data: { beatAudioUrls, narrationDurationSec: wavProbe.durationSec },
+    };
+    saveManifestStep(safeId, art);
+    return art;
+  }
+
+  if (req.step === 7) {
+    // 07. Smart Video Editing -> timeline.json
+    const approvedPath = path.join(dir, 'approved_script.json');
+    const scenesPath = path.join(dir, 'scenes.json');
+    let beats: RecapSegmentPlan[] = Array.isArray(req.recapSegments) ? req.recapSegments : [];
+    if (beats.length === 0 && fs.existsSync(approvedPath)) {
+      const app = JSON.parse(fs.readFileSync(approvedPath, 'utf8')) as {
+        recapSegments?: RecapSegmentPlan[];
+      };
+      if (Array.isArray(app.recapSegments)) beats = app.recapSegments;
+    }
+    if (beats.length === 0) {
+      throw new Error('Step 07 depends on Step 05/06: approved script beats are required.');
+    }
+    let detectedScenes: Array<{ sceneIndex: number; start_ms: number; end_ms: number; keyframeUrl: string }> = [];
+    if (fs.existsSync(scenesPath)) {
+      const sc = JSON.parse(fs.readFileSync(scenesPath, 'utf8')) as {
+        scenes?: Array<{ sceneIndex: number; start_ms: number; end_ms: number; keyframeUrl: string }>;
+      };
+      if (Array.isArray(sc.scenes)) detectedScenes = sc.scenes;
+    }
+
+    let cursorMs = 0;
+    const timelineClips = beats.map((b, idx) => {
+      const matchedScene = detectedScenes[idx % Math.max(1, detectedScenes.length)];
+      const durMs = Math.max(2500, b.estimated_duration_ms || 4500);
+      const clip = {
+        clipIndex: idx + 1,
+        segment_id: b.segment_id,
+        timelineStartMs: cursorMs,
+        timelineEndMs: cursorMs + durMs,
+        sourceStartMs: matchedScene?.start_ms ?? b.source_clips[0]?.start_ms ?? idx * 4000,
+        sourceEndMs: matchedScene?.end_ms ?? b.source_clips[0]?.end_ms ?? (idx + 1) * 4000,
+        keyframeUrl: matchedScene?.keyframeUrl || null,
+        narration_km: b.narration_km,
+        emotion: b.emotion,
+      };
+      cursorMs += durMs;
+      return clip;
+    });
+
+    writeJsonAtomic(path.join(dir, 'timeline.json'), {
+      aspectRatio: req.aspectRatio || '9:16',
+      totalDurationMs: cursorMs,
+      clips: timelineClips,
+      builtAt: now,
+    });
+
+    const art: PipelineStepArtifact = {
+      step: 7,
+      status: 'completed',
+      outputFiles: ['timeline.json'],
+      outputUrls: [`${urlBase}/timeline.json`],
+      summary: `Matched ${timelineClips.length} real video scenes (${(cursorMs / 1000).toFixed(1)}s timeline)`,
+      updatedAt: now,
+      data: { clips: timelineClips, totalDurationMs: cursorMs },
+    };
+    saveManifestStep(safeId, art);
+    return art;
+  }
+
+  if (req.step === 8) {
+    // 08. Audio Mixing -> mixed_audio.wav
+    const narrationWavPath = path.join(dir, 'narration.wav');
+    if (!fs.existsSync(narrationWavPath)) {
+      throw new Error('Step 08 depends on Step 06: generate Khmer voice (narration.wav) first.');
+    }
+    const ffmpegExe = await resolveFfmpegBinary();
+    if (!ffmpegExe) throw new Error('FFmpeg is required for audio mixing.');
+    const srcVideoPath = resolveSourceVideo();
+    const srcProbe = srcVideoPath ? await probeMediaWithFfmpeg(srcVideoPath) : null;
+    const mixedWavPath = path.join(dir, 'mixed_audio.wav');
+    const bgmGain = Math.max(0.05, Math.min(1, (req.bgmDuckPercent ?? 18) / 100));
+
+    if (srcVideoPath && srcProbe?.hasAudio) {
+      await execFileAsync(
+        ffmpegExe,
+        [
+          '-y',
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-i',
+          srcVideoPath,
+          '-i',
+          narrationWavPath,
+          '-filter_complex',
+          `[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${bgmGain.toFixed(2)}[bgm];[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[nar];[bgm][nar]amix=inputs=2:duration=longest:dropout_transition=2,alimiter=limit=0.95[mix]`,
+          '-map',
+          '[mix]',
+          '-acodec',
+          'pcm_s16le',
+          '-ar',
+          '48000',
+          mixedWavPath,
+        ],
+        { timeout: 60000 }
+      );
+    } else {
+      fs.copyFileSync(narrationWavPath, mixedWavPath);
+    }
+    const mixProbe = await probeMediaWithFfmpeg(mixedWavPath);
+    const art: PipelineStepArtifact = {
+      step: 8,
+      status: 'completed',
+      outputFiles: ['mixed_audio.wav'],
+      outputUrls: [`${urlBase}/mixed_audio.wav`],
+      summary: `Mixed Khmer narration + ${req.bgmDuckPercent ?? 18}% ducked BGM → mixed_audio.wav (${mixProbe.durationSec}s)`,
+      updatedAt: now,
+      data: { durationSec: mixProbe.durationSec },
+    };
+    saveManifestStep(safeId, art);
+    return art;
+  }
+
+  if (req.step === 9) {
+    // 09. Preview & Review -> preview.mp4 (fast preview mux)
+    const mixedWavPath = path.join(dir, 'mixed_audio.wav');
+    const narrationWavPath = path.join(dir, 'narration.wav');
+    const audioSource = fs.existsSync(mixedWavPath)
+      ? mixedWavPath
+      : fs.existsSync(narrationWavPath)
+        ? narrationWavPath
+        : null;
+    if (!audioSource) {
+      throw new Error('Step 09 depends on Step 08 (mixed_audio.wav) or Step 06 (narration.wav).');
+    }
+    const ffmpegExe = await resolveFfmpegBinary();
+    if (!ffmpegExe) throw new Error('FFmpeg is required for preview.mp4.');
+    const srcVideoPath = resolveSourceVideo();
+    const previewPath = path.join(dir, 'preview.mp4');
+    const previewW = req.aspectRatio === '16:9' ? 854 : 480;
+    const previewH = req.aspectRatio === '16:9' ? 480 : 854;
+
+    const args: string[] = ['-y', '-hide_banner', '-loglevel', 'error'];
+    if (srcVideoPath) {
+      args.push('-i', srcVideoPath);
+    } else {
+      args.push('-f', 'lavfi', '-i', `color=c=#070B14:s=${previewW}x${previewH}:r=24:d=8`);
+    }
+    args.push(
+      '-i',
+      audioSource,
+      '-vf',
+      `scale=${previewW}:${previewH}:force_original_aspect_ratio=decrease,pad=${previewW}:${previewH}:(ow-iw)/2:(oh-ih)/2:color=#070B14,setsar=1,format=yuv420p`,
+      '-map',
+      '0:v:0',
+      '-map',
+      '1:a:0',
+      '-c:v',
+      'libx264',
+      '-preset',
+      'ultrafast',
+      '-crf',
+      '28',
+      '-c:a',
+      'aac',
+      '-b:a',
+      '128k',
+      '-movflags',
+      '+faststart',
+      '-shortest',
+      previewPath
+    );
+    await execFileAsync(ffmpegExe, args, { timeout: 90000 });
+    const prevProbe = await probeMediaWithFfmpeg(previewPath);
+    const art: PipelineStepArtifact = {
+      step: 9,
+      status: 'completed',
+      outputFiles: ['preview.mp4'],
+      outputUrls: [`${urlBase}/preview.mp4`],
+      summary: `Preview ready: preview.mp4 (${prevProbe.width}×${prevProbe.height} · ${prevProbe.durationSec}s)`,
+      updatedAt: now,
+      data: { previewUrl: `${urlBase}/preview.mp4`, probe: prevProbe },
+    };
+    saveManifestStep(safeId, art);
+    return art;
+  }
+
+  if (req.step === 10) {
+    // 10. Export Final Video -> final.mp4 + khmer.srt
+    const { manifest } = getProjectPipelineManifest(safeId);
+    const step6 = manifest['6']?.data as
+      | { beatAudioUrls?: Array<{ audioUrl: string }> }
+      | undefined;
+    const narrationAudioUrls = step6?.beatAudioUrls?.map((b) => b.audioUrl) || [];
+
+    const rendered = await renderKhmerDramaMp4({
+      title: req.title || safeId,
+      ...(req.sourceVideoUrl ? { sourceVideoUrl: req.sourceVideoUrl } : {}),
+      narrationAudioUrls,
+      aspectRatio: req.aspectRatio || '9:16',
+      resolution: req.resolution || '720p',
+      bgmDuckPercent: req.bgmDuckPercent ?? 18,
+    });
+
+    const finalMp4Path = path.join(dir, 'final.mp4');
+    fs.copyFileSync(rendered.outputPath, finalMp4Path);
+
+    // Write khmer.srt from approved beats or translated segments
+    const approvedPath = path.join(dir, 'approved_script.json');
+    let beats: RecapSegmentPlan[] = Array.isArray(req.recapSegments) ? req.recapSegments : [];
+    if (beats.length === 0 && fs.existsSync(approvedPath)) {
+      const app = JSON.parse(fs.readFileSync(approvedPath, 'utf8')) as {
+        recapSegments?: RecapSegmentPlan[];
+      };
+      if (Array.isArray(app.recapSegments)) beats = app.recapSegments;
+    }
+    let cursorMs = 0;
+    const khmerSrt = beats
+      .map((b, idx) => {
+        const start = cursorMs;
+        const end = cursorMs + Math.max(2000, b.estimated_duration_ms || 4500);
+        cursorMs = end;
+        return `${idx + 1}\n${toSrtTimestamp(start)} --> ${toSrtTimestamp(end)}\n${b.narration_km}`;
+      })
+      .join('\n\n');
+    fs.writeFileSync(path.join(dir, 'khmer.srt'), khmerSrt, 'utf8');
+
+    const art: PipelineStepArtifact = {
+      step: 10,
+      status: 'completed',
+      outputFiles: ['final.mp4', 'khmer.srt'],
+      outputUrls: [`${urlBase}/final.mp4`, `${urlBase}/khmer.srt`],
+      summary: `Exported final.mp4 (${(rendered.sizeBytes / 1024 / 1024).toFixed(2)} MB · ${rendered.probe.width}×${rendered.probe.height} · ${rendered.probe.videoCodec}/${rendered.probe.audioCodec}) + khmer.srt`,
+      updatedAt: now,
+      data: {
+        finalMp4Url: `${urlBase}/final.mp4`,
+        khmerSrtUrl: `${urlBase}/khmer.srt`,
+        sizeBytes: rendered.sizeBytes,
+        probe: rendered.probe,
+      },
+    };
+    saveManifestStep(safeId, art);
+    return art;
+  }
+
+  throw new Error(`Unsupported pipeline step: ${req.step} (expected 1..10).`);
+}
