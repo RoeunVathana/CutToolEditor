@@ -466,23 +466,38 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
       >
         <div
           style={{
-            padding: '15px 20px',
+            padding: '14px 20px',
             borderBottom: '1px solid var(--border)',
+            background:
+              'linear-gradient(95deg, rgba(154,242,193,0.1) 0%, rgba(188,166,255,0.11) 55%, rgba(10,14,24,0.92) 100%)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <Sparkles size={18} color="var(--accent)" />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
+            <div
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 10,
+                background: 'linear-gradient(135deg, #9AF2C1 0%, #BCA6FF 100%)',
+                color: '#06120B',
+                display: 'grid',
+                placeItems: 'center',
+                boxShadow: '0 6px 18px rgba(154,242,193,0.28)',
+              }}
+            >
+              <Sparkles size={17} />
+            </div>
             <div>
-              <div style={{ fontWeight: 700, fontSize: 15 }}>
+              <div style={{ fontWeight: 800, fontSize: 15, color: '#FFFFFF' }}>
                 {target === 'background'
-                  ? `Remove & Replace Background — ${layer.name}`
-                  : `Object & Face Edit Studio — ${layer.name}`}
+                  ? `Background & Cutout Studio — ${layer.name}`
+                  : `Smart Photo Retouch — ${layer.name}`}
               </div>
-              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                Non-destructive cutout &amp; mask editing • Original image stays recoverable
+              <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 1 }}>
+                Safe non-destructive editing · Your original photo is always kept
               </div>
             </div>
           </div>
@@ -674,13 +689,13 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
               </>
             )}
 
-            {bgStats && (
+            {bgStats && !(target === 'background' && cutoutEngine === 'manual-draw') && (
               <div
                 style={{
                   padding: '8px 12px',
-                  borderRadius: 8,
-                  background: 'rgba(154, 242, 193, 0.12)',
-                  border: '1px solid rgba(154, 242, 193, 0.3)',
+                  borderRadius: 10,
+                  background: 'rgba(154, 242, 193, 0.1)',
+                  border: '1px solid rgba(154, 242, 193, 0.28)',
                   color: 'var(--accent)',
                   fontSize: 12,
                   fontWeight: 600,
@@ -815,39 +830,43 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
                       style={{
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: 8,
-                        fontSize: 12,
+                        gap: 9,
+                        fontSize: 11.5,
                         color: 'var(--text-secondary)',
                         lineHeight: 1.5,
                       }}
                     >
-                      <div>
-                        Draw directly on the left canvas to choose the exact position to remove or keep:
+                      <div
+                        style={{
+                          padding: '9px 11px',
+                          borderRadius: 10,
+                          background: 'rgba(255,255,255,0.03)',
+                          border: '1px solid rgba(255,255,255,0.075)',
+                          color: '#CBD5E1',
+                        }}
+                      >
+                        Paint directly on the photo to <strong style={{ color: '#FCA5A5' }}>Erase</strong> or{' '}
+                        <strong style={{ color: '#9AF2C1' }}>Restore</strong>, trace with{' '}
+                        <strong style={{ color: '#F8FAFC' }}>Cut / Keep Area</strong>, or click holes with{' '}
+                        <strong style={{ color: '#BCA6FF' }}>Magic</strong>.
                       </div>
-                      <ul style={{ margin: 0, paddingLeft: 16, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                        <li><strong>Erase Brush:</strong> paint over any background area to erase it.</li>
-                        <li><strong>Keep / Restore:</strong> paint back original pixels if too much was removed.</li>
-                        <li><strong>Draw Remove Area:</strong> trace an outline to erase everything inside.</li>
-                        <li><strong>Draw Keep Area:</strong> trace around your subject to cut away everything outside.</li>
-                        <li><strong>Magic Click:</strong> click inside any letter hole (O, A, R) to erase it cleanly.</li>
-                      </ul>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginTop: 4 }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
                         <button
-                          className="btn btn-secondary btn-sm"
+                          className="btn btn-primary btn-sm"
                           style={{ fontSize: 11 }}
                           onClick={() => {
                             setCutoutEngine('ai-neural');
                             void handleRemoveBackground('ai-neural');
                           }}
                         >
-                          Auto AI First → Then Draw
+                          <Sparkles size={11} /> AI Auto First
                         </button>
                         <button
                           className="btn btn-secondary btn-sm"
                           style={{ fontSize: 11 }}
                           onClick={() => setDrawSeedSrc(sourceImage)}
                         >
-                          Start from Full Original
+                          Reset to Original
                         </button>
                       </div>
                     </div>

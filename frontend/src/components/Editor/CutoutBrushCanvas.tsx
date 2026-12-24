@@ -452,97 +452,121 @@ export const CutoutBrushCanvas: React.FC<CutoutBrushCanvasProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      {/* Drawing Tool Selector */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+      {/* Single Balanced 5-Tool Pill Strip (Zero awkward 2-row wrapping!) */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 5 }}>
         {[
-          { id: 'erase' as const, label: 'Erase (E)', icon: <Eraser size={13} />, tip: 'Erase Brush (E) — Paint over background to erase' },
-          { id: 'restore' as const, label: 'Restore (B)', icon: <Paintbrush size={13} />, tip: 'Keep / Restore Brush (B) — Paint back original subject' },
-          { id: 'lasso-erase' as const, label: 'Draw Remove (L)', icon: <Lasso size={13} />, tip: 'Draw Remove Area (L) — Trace outline around area to remove' },
-          { id: 'lasso-keep' as const, label: 'Draw Keep (K)', icon: <Scissors size={13} />, tip: 'Draw Keep Area (K) — Trace outline around subject to keep' },
-          { id: 'magic-click' as const, label: 'Magic Click (W)', icon: <Sparkles size={13} />, tip: 'Magic Click (W) — Click inside a hole (O, A, R) to erase it' },
-        ].map((item) => (
-          <button
-            key={item.id}
-            title={item.tip}
-            className={tool === item.id ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
-            style={{ fontSize: 11, padding: '5px 8px' }}
-            onClick={() => setTool(item.id)}
-          >
-            {item.icon} {item.label}
-          </button>
-        ))}
+          { id: 'erase' as const, label: 'Erase', key: 'E', icon: <Eraser size={12} />, tip: 'Erase Brush (E) — Paint over background to erase' },
+          { id: 'restore' as const, label: 'Restore', key: 'B', icon: <Paintbrush size={12} />, tip: 'Keep / Restore Brush (B) — Paint back original subject' },
+          { id: 'lasso-erase' as const, label: 'Cut Area', key: 'L', icon: <Lasso size={12} />, tip: 'Lasso Remove (L) — Trace outline around area to erase' },
+          { id: 'lasso-keep' as const, label: 'Keep Area', key: 'K', icon: <Scissors size={12} />, tip: 'Lasso Keep (K) — Trace outline around subject to keep' },
+          { id: 'magic-click' as const, label: 'Magic', key: 'W', icon: <Sparkles size={12} />, tip: 'Magic Click (W) — Click inside holes (O, A, R) to erase' },
+        ].map((item) => {
+          const active = tool === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              title={item.tip}
+              className={active ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+              style={{
+                fontSize: 11,
+                padding: '6px 4px',
+                gap: 4,
+                borderRadius: 9,
+                justifyContent: 'center',
+              }}
+              onClick={() => setTool(item.id)}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+              <span
+                style={{
+                  fontSize: 9,
+                  fontFamily: 'var(--mono)',
+                  opacity: active ? 0.72 : 0.55,
+                  fontWeight: 800,
+                }}
+              >
+                {item.key}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
-      {/* Brush / Magic Sliders + Undo/Redo + Zoom */}
+      {/* Crisp Symmetrical Brush / Tolerance + History + Zoom Control Bar */}
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: 8,
-          padding: '7px 10px',
-          borderRadius: 8,
-          background: 'var(--bg-surface)',
-          border: '1px solid var(--border)',
+          gap: 10,
+          padding: '8px 11px',
+          borderRadius: 11,
+          background: 'rgba(14, 19, 31, 0.9)',
+          border: '1px solid rgba(255, 255, 255, 0.09)',
+          boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.06)',
         }}
       >
         {(tool === 'erase' || tool === 'restore') && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <label style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6 }}>
-              Size ({brushSize}px)
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 0 }}>
+            <label style={{ fontSize: 11, fontWeight: 600, color: '#CBD5E1', display: 'flex', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}>
+              <span>Size</span>
               <input
                 type="range"
                 min={6}
                 max={120}
                 value={brushSize}
                 onChange={(e) => setBrushSize(Number(e.target.value))}
-                style={{ width: 82 }}
+                style={{ flex: 1, minWidth: 52 }}
               />
+              <span className="prop-val-chip">{brushSize}px</span>
             </label>
-            <label style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6 }}>
-              Hardness ({hardness}%)
+            <label style={{ fontSize: 11, fontWeight: 600, color: '#CBD5E1', display: 'flex', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}>
+              <span>Soft</span>
               <input
                 type="range"
                 min={10}
                 max={100}
                 value={hardness}
                 onChange={(e) => setHardness(Number(e.target.value))}
-                style={{ width: 70 }}
+                style={{ flex: 1, minWidth: 48 }}
               />
+              <span className="prop-val-chip">{hardness}%</span>
             </label>
           </div>
         )}
 
         {tool === 'magic-click' && (
-          <label style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6 }}>
-            Click Tolerance ({magicTolerance})
+          <label style={{ fontSize: 11, fontWeight: 600, color: '#CBD5E1', display: 'flex', alignItems: 'center', gap: 8, flex: 1 }}>
+            <span>Tolerance</span>
             <input
               type="range"
               min={8}
               max={90}
               value={magicTolerance}
               onChange={(e) => setMagicTolerance(Number(e.target.value))}
-              style={{ width: 100 }}
+              style={{ flex: 1, maxWidth: 150 }}
             />
+            <span className="prop-val-chip">{magicTolerance}</span>
           </label>
         )}
 
         {(tool === 'lasso-erase' || tool === 'lasso-keep') && (
-          <span style={{ fontSize: 11, color: 'var(--accent)' }}>
+          <span style={{ fontSize: 11.5, color: 'var(--accent)', fontWeight: 600, flex: 1 }}>
             {tool === 'lasso-keep'
-              ? 'Trace around your subject — everything outside is removed!'
-              : 'Trace around any spot — everything inside is removed!'}
+              ? 'Trace around your subject — outside background is removed'
+              : 'Trace around any spot — inside area is erased'}
           </span>
         )}
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
           <button
             className="icon-btn"
             style={{ width: 26, height: 26 }}
             disabled={historyCounts.past === 0}
             onClick={handleUndoStroke}
-            title="Undo stroke"
+            title="Undo stroke (Ctrl+Z)"
           >
             <Undo2 size={13} />
           </button>
@@ -559,29 +583,29 @@ export const CutoutBrushCanvas: React.FC<CutoutBrushCanvasProps> = ({
             className="icon-btn"
             style={{ width: 26, height: 26 }}
             onClick={handleResetToOriginal}
-            title="Reset to original image"
+            title="Reset to original photo"
           >
             <RotateCcw size={13} />
           </button>
-          <div style={{ width: 1, height: 16, background: 'var(--border)', margin: '0 2px' }} />
+          <div style={{ width: 1, height: 16, background: 'rgba(255,255,255,0.12)', margin: '0 3px' }} />
           <button
             className="icon-btn"
-            style={{ width: 26, height: 26 }}
+            style={{ width: 24, height: 24 }}
             onClick={() => setCanvasZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
-            title="Zoom Out"
+            title="Zoom Out (-)"
           >
-            <ZoomOut size={13} />
+            <ZoomOut size={12} />
           </button>
-          <span style={{ fontSize: 10.5, fontFamily: 'var(--mono)', minWidth: 36, textAlign: 'center' }}>
+          <span style={{ fontSize: 10.5, fontFamily: 'var(--mono)', fontWeight: 700, minWidth: 36, textAlign: 'center', color: '#E2E8F0' }}>
             {Math.round(canvasZoom * 100)}%
           </span>
           <button
             className="icon-btn"
-            style={{ width: 26, height: 26 }}
+            style={{ width: 24, height: 24 }}
             onClick={() => setCanvasZoom((z) => Math.min(3.5, Number((z + 0.25).toFixed(2))))}
-            title="Zoom In"
+            title="Zoom In (+)"
           >
-            <ZoomIn size={13} />
+            <ZoomIn size={12} />
           </button>
         </div>
       </div>
@@ -598,11 +622,12 @@ export const CutoutBrushCanvas: React.FC<CutoutBrushCanvasProps> = ({
           );
         }}
         style={{
-          height: 340,
-          borderRadius: 12,
+          height: 368,
+          borderRadius: 14,
           overflow: 'auto',
           background: backdropCss,
-          border: '1px solid var(--border-strong)',
+          border: '1px solid rgba(255,255,255,0.12)',
+          boxShadow: 'inset 0 0 0 1px rgba(0,0,0,0.45)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -686,12 +711,25 @@ export const CutoutBrushCanvas: React.FC<CutoutBrushCanvasProps> = ({
         )}
       </div>
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-        <span style={{ fontSize: 11.5, color: 'var(--accent)', fontWeight: 500 }}>
+      {/* Single Unified Status & Shortcut Bar */}
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 8,
+          padding: '7px 12px',
+          borderRadius: 10,
+          background: 'rgba(154, 242, 193, 0.08)',
+          border: '1px solid rgba(154, 242, 193, 0.22)',
+        }}
+      >
+        <span style={{ fontSize: 11.5, color: '#9AF2C1', fontWeight: 600 }}>
           {statusNote}
         </span>
-        <span style={{ fontSize: 10.5, color: 'var(--text-muted)', fontFamily: 'var(--mono)' }}>
-          Ctrl+Z Undo • [ ] Size • E/B/L/K/W Tools • +/− Zoom
+        <span style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--mono)' }}>
+          Ctrl+Z Undo · [ ] Size · +/− Zoom
         </span>
       </div>
     </div>

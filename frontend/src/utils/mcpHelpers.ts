@@ -12,38 +12,38 @@ export interface McpQuickPrompt {
 export const MCP_QUICK_AGENT_PROMPTS: McpQuickPrompt[] = [
   {
     id: 'khmer-deck',
-    label: 'Create Khmer Slide Deck Template',
-    badge: 'WRITE DB',
+    label: 'Create Khmer Slide Deck',
+    badge: 'SLIDES',
     prompt: 'Create a 3-slide Khmer school presentation template about Angkor Heritage',
   },
   {
     id: 'audit-project',
-    label: 'Audit Current Project Design',
-    badge: 'QUALITY',
+    label: 'Check Design Quality',
+    badge: 'AUDIT',
     prompt: 'Audit and check my current project design for layout or text issues',
   },
   {
     id: 'search-songs',
-    label: 'Find Upbeat Vlog Music',
-    badge: 'AUDIO',
+    label: 'Find Background Music',
+    badge: 'MUSIC',
     prompt: 'Find vlog background music tracks in the studio library',
   },
   {
     id: 'search-assets',
     label: 'Find Icons & Badges',
-    badge: 'ASSETS',
+    badge: 'ICONS',
     prompt: 'Search icons and badges available in the studio asset library',
   },
   {
     id: 'list-projects',
-    label: 'List PostgreSQL Projects',
+    label: 'View My Studio Projects',
     badge: 'PROJECTS',
     prompt: 'List all active CutTool Studio projects',
   },
   {
     id: 'creative-copy',
-    label: 'Generate Khmer + EN Ad Headlines',
-    badge: 'GEMINI AI',
+    label: 'Write Khmer + EN Headlines',
+    badge: 'COPY',
     prompt: 'Write 3 punchy Khmer and English ad headlines for a modern coffee shop grand opening',
   },
 ];

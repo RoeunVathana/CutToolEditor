@@ -4960,6 +4960,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           projectHeight={project.height}
           projectPages={project.pages}
           onClose={() => setShowAITools(false)}
+          onOpenSlideGenerator={() => setShowAiSlideGen(true)}
           onInsertTextLayer={(text) => {
             const newLayer: CanvasLayer = {
               id: `l-ai-${Date.now()}`,
