@@ -851,15 +851,18 @@ export function createPhotoStudioProject(opts: {
 
 export function createAiGeneratedDesignProject(prompt: string, aiText: string): StudioProject {
   const now = new Date().toISOString();
-  const cleanLines = aiText
-    .split('\n')
-    .map((l) => l.replace(/^[-*•\d.)\s]+/, '').trim())
-    .filter(Boolean);
+  const isDemoPlaceholder = /^\s*\[demo mode\]/i.test(aiText);
+  const cleanLines = isDemoPlaceholder
+    ? []
+    : aiText
+        .split('\n')
+        .map((l) => l.replace(/^[-*•\d.)\s]+/, '').trim())
+        .filter(Boolean);
   const headline = (cleanLines[0] || prompt.trim() || 'CutTool AI Concept').slice(0, 68);
-  const body = (cleanLines.slice(1, 4).join('\n') || 'Generated with CutTool AI Studio. Edit any layer, add images, or switch to Video mode.').slice(
-    0,
-    240
-  );
+  const body = (
+    cleanLines.slice(1, 4).join('\n') ||
+    'Generated with CutTool AI Studio. Click any text or shape to customize typography, colors, images, or slides.'
+  ).slice(0, 240);
 
   const pages: DesignPage[] = [
     {

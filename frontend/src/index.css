@@ -5220,32 +5220,85 @@ select option {
   overflow: hidden;
 }
 
-/* Fullscreen Interactive Presenter Slideshow */
+/* Fullscreen Canva-Style Interactive Presenter Slideshow */
 @keyframes presFade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes presSlide { from { opacity: 0.3; transform: translateX(64px); } to { opacity: 1; transform: translateX(0); } }
 @keyframes presDissolve { from { opacity: 0; transform: scale(1.04); filter: blur(4px); } to { opacity: 1; transform: scale(1); filter: blur(0); } }
 @keyframes presZoom { from { opacity: 0.2; transform: scale(0.86); } to { opacity: 1; transform: scale(1); } }
 @keyframes presFlip { from { opacity: 0.2; transform: scaleX(0.15); } to { opacity: 1; transform: scaleX(1); } }
 @keyframes presWipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes presConfettiFall {
+  0% { transform: translateY(-40px) rotate(0deg); opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translateY(105vh) rotate(680deg); opacity: 0; }
+}
+@keyframes presBubbleRise {
+  0% { transform: translateY(105vh) scale(0.6); opacity: 0; }
+  15% { opacity: 0.85; }
+  85% { opacity: 0.7; }
+  100% { transform: translateY(-120px) scale(1.15); opacity: 0; }
+}
 
 .presenter-backdrop {
   position: fixed;
   inset: 0;
   z-index: 240;
-  background: radial-gradient(circle at 50% 20%, #101727 0%, #05070D 75%);
+  background: radial-gradient(circle at 50% 25%, #0D111C 0%, #040509 78%);
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: center;
   overflow: hidden;
 }
 
-.presenter-top-bar {
-  padding: 10px 20px;
+.presenter-floating-top {
+  position: fixed;
+  top: 14px;
+  right: 16px;
+  z-index: 260;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  background: rgba(7, 10, 18, 0.72);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  gap: 8px;
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+.presenter-floating-top.is-shown {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.presenter-top-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(11, 15, 25, 0.88);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+.presenter-glass-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(11, 15, 25, 0.88);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #F8FAFC;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.presenter-glass-btn:hover {
+  border-color: rgba(154, 242, 193, 0.5);
+  background: rgba(20, 27, 42, 0.96);
 }
 
 .presenter-stage-wrap {
@@ -5254,14 +5307,49 @@ select option {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px 24px;
+  padding: 16px;
 }
+
+.presenter-side-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 25;
+  width: 46px;
+  height: 46px;
+  border-radius: 999px;
+  background: rgba(11, 15, 25, 0.72);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #F8FAFC;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+.presenter-side-nav.is-shown {
+  opacity: 0.92;
+  pointer-events: auto;
+}
+.presenter-side-nav:disabled {
+  opacity: 0.18 !important;
+  cursor: default;
+}
+.presenter-side-nav:not(:disabled):hover {
+  background: rgba(154, 242, 193, 0.2);
+  border-color: #9AF2C1;
+  transform: translateY(-50%) scale(1.06);
+}
+.presenter-side-nav.is-left { left: 18px; }
+.presenter-side-nav.is-right { right: 18px; }
 
 .presenter-slide-frame {
   position: relative;
-  border-radius: 12px;
+  border-radius: 10px;
   overflow: hidden;
-  box-shadow: 0 32px 100px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.12);
+  box-shadow: 0 32px 100px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.1);
 }
 
 .presenter-tr-fade { animation: presFade 0.36s ease both; }
@@ -5271,28 +5359,299 @@ select option {
 .presenter-tr-flip { animation: presFlip 0.42s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .presenter-tr-wipe { animation: presWipe 0.44s ease-out both; }
 
-.presenter-notes-box {
-  margin: 0 auto 8px;
-  width: min(820px, 92vw);
-  max-height: 110px;
+/* Canva Split-Screen Presenter View */
+.presenter-split-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(300px, 0.95fr);
+  gap: 16px;
+  padding: 58px 20px 68px;
+}
+
+.presenter-split-left {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 10px;
+}
+
+.presenter-split-right {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 12px;
   overflow-y: auto;
-  padding: 10px 16px;
+}
+
+.presenter-side-card {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: rgba(15, 20, 32, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.presenter-side-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--accent);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.presenter-inline-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 8px 10px;
   border-radius: 12px;
-  background: rgba(12, 17, 29, 0.94);
+  background: rgba(11, 15, 25, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.presenter-strip-drawer {
+  position: fixed;
+  left: 50%;
+  bottom: 72px;
+  transform: translateX(-50%);
+  z-index: 255;
+  max-width: min(920px, 92vw);
+  display: flex;
+  gap: 9px;
+  overflow-x: auto;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: rgba(10, 14, 24, 0.94);
+  backdrop-filter: blur(22px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.78);
+}
+
+.presenter-strip-thumb {
+  position: relative;
+  padding: 4px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 2px solid transparent;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+.presenter-strip-thumb:hover {
+  border-color: rgba(154, 242, 193, 0.5);
+  transform: translateY(-2px);
+}
+.presenter-strip-thumb.is-active {
+  border-color: #9AF2C1;
+  box-shadow: 0 0 0 2px rgba(154, 242, 193, 0.22);
+}
+
+.presenter-strip-num {
+  position: absolute;
+  left: 7px;
+  bottom: 7px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(6, 9, 16, 0.88);
+  color: #F8FAFC;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 800;
+}
+
+.presenter-floating-dock-wrap {
+  position: fixed;
+  left: 50%;
+  bottom: 14px;
+  transform: translate(-50%, 10px);
+  z-index: 258;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+.presenter-floating-dock-wrap.is-shown {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  pointer-events: auto;
+}
+
+.presenter-pen-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(11, 15, 25, 0.94);
+  backdrop-filter: blur(18px);
   border: 1px solid rgba(154, 242, 193, 0.28);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
 }
 
 .presenter-dock {
-  margin: 0 auto 14px;
   padding: 6px 12px;
   border-radius: 999px;
   background: rgba(11, 15, 25, 0.92);
-  backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(22px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.78);
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
+}
+
+/* Canva Magic Shortcuts Popover & Overlays */
+.presenter-magic-popover {
+  position: fixed;
+  left: 50%;
+  bottom: 72px;
+  transform: translateX(-50%);
+  z-index: 262;
+  width: min(560px, 92vw);
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: rgba(10, 14, 24, 0.96);
+  backdrop-filter: blur(22px);
+  border: 1px solid rgba(188, 166, 255, 0.32);
+  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.82);
+}
+
+.presenter-magic-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.presenter-magic-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.presenter-magic-btn:hover {
+  border-color: rgba(154, 242, 193, 0.45);
+  background: rgba(154, 242, 193, 0.09);
+}
+
+.presenter-magic-kbd {
+  min-width: 34px;
+  padding: 3px 6px;
+  border-radius: 7px;
+  background: rgba(6, 9, 16, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 800;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.presenter-countdown-pill {
+  position: fixed;
+  top: 14px;
+  left: 16px;
+  z-index: 262;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(11, 15, 25, 0.94);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(244, 197, 107, 0.4);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+}
+
+.presenter-magic-center-badge {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 12px 22px;
+  border-radius: 999px;
+  background: rgba(10, 14, 24, 0.88);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(96, 165, 250, 0.4);
+  color: #F8FAFC;
+  font-size: 14px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7);
+}
+
+.presenter-quiet-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(6, 9, 18, 0.72);
+  backdrop-filter: blur(12px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 30;
+}
+
+.presenter-quiet-card {
+  padding: 28px 40px;
+  border-radius: 22px;
+  background: rgba(15, 20, 34, 0.94);
+  border: 1px solid rgba(188, 166, 255, 0.35);
+  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.8);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.presenter-fx-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 265;
+  overflow: hidden;
+}
+
+.presenter-confetti-piece {
+  position: absolute;
+  top: -20px;
+  border-radius: 2px;
+  animation-name: presConfettiFall;
+  animation-timing-function: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  animation-fill-mode: forwards;
+}
+
+.presenter-bubble-piece {
+  position: absolute;
+  bottom: -60px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.65), rgba(56, 189, 248, 0.16) 55%, rgba(188, 166, 255, 0.25));
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  animation-name: presBubbleRise;
+  animation-timing-function: ease-out;
+  animation-fill-mode: forwards;
+}
+
+.presenter-progress-track {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  z-index: 259;
+}
+
+.presenter-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #9AF2C1, #BCA6FF);
+  transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .presenter-laser-dot {
@@ -5304,5 +5663,5 @@ select option {
   background: #FF3B6B;
   box-shadow: 0 0 0 4px rgba(255, 59, 107, 0.35), 0 0 22px #FF3B6B, 0 0 40px rgba(255, 59, 107, 0.75);
   pointer-events: none;
-  z-index: 260;
+  z-index: 270;
 }
