@@ -7,6 +7,7 @@ import {
   Download,
   Film,
   FolderOpen,
+  Keyboard,
   Languages,
   Layers,
   Loader2,
@@ -17,6 +18,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  Scissors,
   Search,
   Settings,
   ShieldCheck,
@@ -28,6 +30,8 @@ import {
   Users,
   Volume2,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { API_BASE_URL, apiPost, persistMediaFile } from '../../services/apiClient';
 import type { VideoClip } from '../../types/studio';
@@ -288,7 +292,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const [playheadMs, setPlayheadMs] = useState<number>(1500);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const [stageZoom, setStageZoom] = useState<number>(1);
   const [timelineZoom, setTimelineZoom] = useState<number>(1);
+  const [showShortcutsModal, setShowShortcutsModal] = useState<boolean>(false);
   const [subtitleFontSize, setSubtitleFontSize] = useState<number>(12);
   const [subtitlePos, setSubtitlePos] = useState<'top' | 'center' | 'bottom'>('bottom');
   const [mutedTracks, setMutedTracks] = useState<Record<string, boolean>>({});
@@ -956,6 +962,139 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       setIsRunningPipeline(false);
     }
   };
+
+  const handleSplitActiveBeat = () => {
+    const target = activeRecapBeat || recapSegments[0];
+    if (!target) {
+      flashToast('No scene beat to split — add or generate a scene first.');
+      return;
+    }
+    const halfDur = Math.max(1500, Math.round(target.estimated_duration_ms / 2));
+    const clip = target.source_clips[0] || { start_ms: 0, end_ms: 4000 };
+    const midSrc = Math.round((clip.start_ms + clip.end_ms) / 2);
+    const words = target.narration_km.trim().split(/\s+/);
+    const midWord = Math.max(1, Math.floor(words.length / 2));
+    const firstText = words.length > 1 ? words.slice(0, midWord).join(' ') : target.narration_km;
+    const secondText = words.length > 1 ? words.slice(midWord).join(' ') : target.narration_km;
+
+    const partA: DramaRecapSegment = {
+      ...target,
+      estimated_duration_ms: halfDur,
+      narration_km: firstText,
+      source_clips: [{ start_ms: clip.start_ms, end_ms: Math.max(clip.start_ms + 500, midSrc) }],
+    };
+    const partB: DramaRecapSegment = {
+      ...target,
+      segment_id: `${target.segment_id}_b_${Date.now().toString(36).slice(-3)}`,
+      estimated_duration_ms: halfDur,
+      narration_km: secondText,
+      source_clips: [{ start_ms: midSrc, end_ms: Math.max(midSrc + 500, clip.end_ms) }],
+      audioUrl: undefined,
+    };
+
+    updateRecapWithUndo((prev) => {
+      const idx = prev.findIndex((r) => r.segment_id === target.segment_id);
+      if (idx < 0) return prev;
+      return [...prev.slice(0, idx), partA, partB, ...prev.slice(idx + 1)];
+    });
+    flashToast(`Split ${target.segment_id} into 2 clips (CapCut Ctrl+B)`);
+  };
+
+  // Global CapCut-style Keyboard Shortcuts (safely ignores form inputs/textareas)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (isTyping) return;
+
+      const key = e.key.toLowerCase();
+      const mod = e.ctrlKey || e.metaKey;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setIsPlaying((p) => !p);
+      } else if (key === 'k') {
+        e.preventDefault();
+        setIsPlaying(false);
+      } else if (key === 'j') {
+        e.preventDefault();
+        seekToMs(playheadMs - 2000);
+      } else if (key === 'l') {
+        e.preventDefault();
+        seekToMs(playheadMs + 2000);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        seekToMs(playheadMs - (e.shiftKey ? 5000 : 500));
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        seekToMs(playheadMs + (e.shiftKey ? 5000 : 500));
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        seekToMs(0);
+      } else if ((mod && key === 'b') || (!mod && key === 'b')) {
+        e.preventDefault();
+        handleSplitActiveBeat();
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        handleDeleteActiveBeat();
+      } else if (mod && key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        const prevSnap = scriptHistoryPast[scriptHistoryPast.length - 1];
+        if (prevSnap) {
+          setScriptHistoryPast((h) => h.slice(0, -1));
+          setScriptHistoryFuture((f) => [recapSegments, ...f.slice(0, 19)]);
+          setRecapSegments(prevSnap);
+          flashToast('Undo (Ctrl+Z)');
+        }
+      } else if ((mod && key === 'y') || (mod && e.shiftKey && key === 'z')) {
+        e.preventDefault();
+        const nextSnap = scriptHistoryFuture[0];
+        if (nextSnap) {
+          setScriptHistoryFuture((f) => f.slice(1));
+          setScriptHistoryPast((h) => [...h.slice(-19), recapSegments]);
+          setRecapSegments(nextSnap);
+          flashToast('Redo (Ctrl+Y)');
+        }
+      } else if (mod && (e.key === '=' || e.key === '+')) {
+        e.preventDefault();
+        setTimelineZoom((z) => Math.min(3, Number((z + 0.2).toFixed(2))));
+      } else if (mod && e.key === '-') {
+        e.preventDefault();
+        setTimelineZoom((z) => Math.max(0.5, Number((z - 0.2).toFixed(2))));
+      } else if (mod && e.key === '0') {
+        e.preventDefault();
+        setTimelineZoom(1);
+        setStageZoom(1);
+      } else if (e.shiftKey && key === 'z') {
+        e.preventDefault();
+        setTimelineZoom(1);
+        setStageZoom(1);
+        flashToast('Zoom Fit 100% (Shift+Z)');
+      } else if (!mod && key === 'm') {
+        e.preventDefault();
+        setMutedTracks((prev) => ({ ...prev, narration: !prev.narration }));
+      } else if (!mod && key === 'f') {
+        e.preventDefault();
+        setBigPreview((v) => !v);
+      } else if (mod && key === 'e') {
+        e.preventDefault();
+        setShowExportModal(true);
+      } else if (e.key === '?') {
+        e.preventDefault();
+        setShowShortcutsModal((v) => !v);
+      } else if (e.key === 'Escape') {
+        setShowShortcutsModal(false);
+        setShowExportModal(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   const handleAddRecapBeat = () => {
     const idx = recapSegments.length + 1;
@@ -2393,9 +2532,49 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 className={bigPreview ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
                 style={{ padding: '4px 8px', fontSize: 11 }}
                 onClick={() => setBigPreview((v) => !v)}
+                title="Toggle Big Preview (F)"
               >
                 {bigPreview ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
                 {bigPreview ? 'Exit Big' : 'Big Preview'}
+              </button>
+              <div className="video-dock-divider" />
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ width: 24, height: 24 }}
+                  title="Zoom Out Preview (Ctrl+Wheel)"
+                  onClick={() => setStageZoom((z) => Math.max(0.5, Number((z - 0.15).toFixed(2))))}
+                >
+                  <ZoomOut size={12} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ padding: '2px 6px', fontSize: 10.5, fontFamily: 'var(--mono)', minWidth: 44 }}
+                  title="Reset Preview Zoom to 100% (Shift+Z)"
+                  onClick={() => setStageZoom(1)}
+                >
+                  {Math.round(stageZoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ width: 24, height: 24 }}
+                  title="Zoom In Preview (Ctrl+Wheel)"
+                  onClick={() => setStageZoom((z) => Math.min(3, Number((z + 0.15).toFixed(2))))}
+                >
+                  <ZoomIn size={12} />
+                </button>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                style={{ padding: '4px 7px', fontSize: 11 }}
+                onClick={() => setShowShortcutsModal(true)}
+                title="CapCut Keyboard Shortcuts (?)"
+              >
+                <Keyboard size={12} color="#9AF2C1" /> Keys
               </button>
             </div>
 
@@ -2438,8 +2617,17 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             </div>
           )}
 
-          {/* Centered Preview Frame */}
-          <div ref={stagePreviewRef} style={{ flex: 1, width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 14, gap: 12, overflow: 'hidden' }}>
+          {/* Centered Preview Frame (Supports CapCut Ctrl+Wheel Zoom In/Out) */}
+          <div
+            ref={stagePreviewRef}
+            onWheel={(e) => {
+              if (!e.ctrlKey && !e.metaKey) return;
+              e.preventDefault();
+              const delta = e.deltaY < 0 ? 0.12 : -0.12;
+              setStageZoom((z) => Math.max(0.5, Math.min(3, Number((z + delta).toFixed(2)))));
+            }}
+            style={{ flex: 1, width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 14, gap: 12, overflow: 'hidden' }}
+          >
             <div
               className="artboard-stage-frame"
               style={{
@@ -2455,6 +2643,10 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
+                transform: `scale(${stageZoom})`,
+                transformOrigin: 'center center',
+                transition: 'transform 120ms ease-out',
+                willChange: 'transform',
               }}
             >
               {videoFileUrl ? (
@@ -2851,6 +3043,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => void handleTranslateAllSubtitles()} disabled={isRunningPipeline}>
               <Languages size={12} color="#BCA6FF" /> Translate Subs
             </button>
+            <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={handleSplitActiveBeat} title="Split Scene Beat (Ctrl+B or B)">
+              <Scissors size={12} color="#60A5FA" /> Split (B)
+            </button>
             <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={handleAddRecapBeat}>
               <Plus size={12} color="#9AF2C1" /> + Scene Beat
             </button>
@@ -2887,7 +3082,34 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 </span>
               ))}
             </div>
-            <input type="range" min={0.6} max={2.4} step={0.1} value={timelineZoom} onChange={(e) => setTimelineZoom(Number(e.target.value))} style={{ width: 84 }} />
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ padding: '2px 6px', fontSize: 10 }}
+              title="Fit Timeline Zoom (Shift+Z)"
+              onClick={() => setTimelineZoom(1)}
+            >
+              Fit
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ width: 22, height: 22 }}
+              title="Zoom Out Timeline (Ctrl+-)"
+              onClick={() => setTimelineZoom((z) => Math.max(0.5, Number((z - 0.2).toFixed(2))))}
+            >
+              <ZoomOut size={12} />
+            </button>
+            <input type="range" min={0.5} max={3.0} step={0.1} value={timelineZoom} onChange={(e) => setTimelineZoom(Number(e.target.value))} style={{ width: 84 }} />
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ width: 22, height: 22 }}
+              title="Zoom In Timeline (Ctrl+=)"
+              onClick={() => setTimelineZoom((z) => Math.min(3, Number((z + 0.2).toFixed(2))))}
+            >
+              <ZoomIn size={12} />
+            </button>
             <span style={{ fontFamily: 'var(--mono)', fontSize: 10.5, color: '#94A3B8', minWidth: 36 }}>
               {Math.round(timelineZoom * 100)}%
             </span>
@@ -2902,14 +3124,20 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           </div>
         </div>
 
-        {/* Tracks (Unified 120fps Pointer Scrubbing + Exact Video Seeking) */}
+        {/* Tracks (Unified 120fps Pointer Scrubbing + CapCut Ctrl+Wheel Horizontal Zoom) */}
         <div
           style={{ flex: 1, overflow: 'auto', position: 'relative', padding: '6px 12px', display: 'flex', flexDirection: 'column', gap: 6, touchAction: 'none' }}
+          onWheel={(e) => {
+            if (!e.ctrlKey && !e.metaKey) return;
+            e.preventDefault();
+            const delta = e.deltaY < 0 ? 0.15 : -0.15;
+            setTimelineZoom((z) => Math.max(0.5, Math.min(3, Number((z + delta).toFixed(2)))));
+          }}
           onPointerDown={(e) => {
             const container = e.currentTarget;
             const updateFromClientX = (clientX: number) => {
               const rect = container.getBoundingClientRect();
-              const x = Math.max(0, clientX - rect.left - 134);
+              const x = Math.max(0, clientX - rect.left + container.scrollLeft - 134);
               const w = Math.max(260, (rect.width - 146) * timelineZoom);
               seekToMs(Math.round(Math.max(0, Math.min(1, x / w)) * mediaDurationMs));
             };
@@ -2925,6 +3153,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             window.addEventListener('pointercancel', onUp);
           }}
         >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: `${Math.max(100, Math.round(timelineZoom * 100))}%`, minWidth: '100%' }}>
           {[
             { key: 'video', label: 'Video', dot: '#6366F1' },
             { key: 'narration', label: 'Narration', dot: '#10B981' },
@@ -3093,13 +3322,14 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
               position: 'absolute',
               top: 0,
               bottom: 4,
-              left: `calc(134px + ${(playheadMs / Math.max(1, mediaDurationMs)) * 100}% * 0.82)`,
+              left: `calc(134px + ${(playheadMs / Math.max(1, mediaDurationMs)) * 100}% * 0.82 * ${timelineZoom})`,
               width: 2,
               background: '#9AF2C1',
               boxShadow: '0 0 12px rgba(154, 242, 193, 0.85)',
               pointerEvents: 'none',
             }}
           />
+          </div>
         </div>
       </div>
 
@@ -3199,6 +3429,67 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 <Film size={15} /> Assemble &amp; Render MP4 in Video Editor
               </button>
             )}
+          </div>
+        </div>
+      )}
+
+      {showShortcutsModal && (
+        <div className="modal-backdrop" onClick={() => setShowShortcutsModal(false)}>
+          <div className="modal-card" style={{ width: 460, maxWidth: '94vw', padding: 20, gap: 12 }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ fontWeight: 800, fontSize: 15, display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Keyboard size={16} color="#9AF2C1" /> CapCut Keyboard Shortcuts
+              </div>
+              <button type="button" className="icon-btn" onClick={() => setShowShortcutsModal(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12 }}>
+              {[
+                ['Space', 'Play / Pause'],
+                ['J / K / L', 'Rewind (-2s) / Pause / Forward (+2s)'],
+                ['← / → (Shift)', 'Step ±0.5s (±5s with Shift)'],
+                ['Home', 'Jump to Start (00:00)'],
+                ['Ctrl + B  or  B', 'Split Active Scene Beat (CapCut)'],
+                ['Delete / Backspace', 'Delete Active Scene Beat'],
+                ['Ctrl + Z / Ctrl + Y', 'Undo / Redo Script & Beats'],
+                ['Ctrl + = / Ctrl + -', 'Zoom In / Zoom Out Timeline'],
+                ['Ctrl + Mouse Wheel', 'Zoom Preview Stage or Timeline'],
+                ['Shift + Z  or  Ctrl + 0', 'Fit Zoom 100%'],
+                ['M', 'Mute / Unmute Narration Track'],
+                ['F', 'Toggle Big Preview'],
+                ['Ctrl + E', 'Open Export MP4 Modal'],
+                ['?', 'Show / Hide Shortcuts'],
+              ].map(([keys, desc]) => (
+                <div
+                  key={keys}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    padding: '5px 8px',
+                    borderRadius: 7,
+                    background: 'rgba(255,255,255,0.03)',
+                    border: '1px solid rgba(255,255,255,0.06)',
+                  }}
+                >
+                  <span style={{ color: '#CBD5E1' }}>{desc}</span>
+                  <kbd
+                    style={{
+                      fontFamily: 'var(--mono)',
+                      fontSize: 10.5,
+                      padding: '2px 7px',
+                      borderRadius: 5,
+                      background: 'rgba(154, 242, 193, 0.14)',
+                      color: '#9AF2C1',
+                      border: '1px solid rgba(154, 242, 193, 0.3)',
+                    }}
+                  >
+                    {keys}
+                  </kbd>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}
