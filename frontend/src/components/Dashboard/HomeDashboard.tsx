@@ -90,16 +90,16 @@ interface HomeDashboardProps {
 }
 
 function getFormatMeta(proj: StudioProject): { label: string; color: string; bg: string } {
-  if (proj.mode === 'video') return { label: 'Video', color: '#D946EF', bg: '#FAE8FF' };
-  if (proj.mode === 'audio') return { label: 'Audio', color: '#059669', bg: '#D1FAE5' };
+  if (proj.mode === 'video') return { label: 'Video', color: '#F472B6', bg: 'rgba(236, 72, 153, 0.18)' };
+  if (proj.mode === 'audio') return { label: 'Audio', color: '#34D399', bg: 'rgba(16, 185, 129, 0.18)' };
   const cat = (proj.category || '').toLowerCase();
-  if (cat.includes('business')) return { label: 'Card', color: '#6366F1', bg: '#EEF2FF' };
-  if (cat.includes('doc') || cat.includes('resume')) return { label: 'Doc', color: '#0D9488', bg: '#CCFBF1' };
-  if (cat.includes('presentation')) return { label: 'Slides', color: '#EA580C', bg: '#FFEDD5' };
-  if (cat.includes('poster') || cat.includes('flyer')) return { label: 'Poster', color: '#9333EA', bg: '#F3E8FF' };
-  if (cat.includes('whiteboard')) return { label: 'Board', color: '#16A34A', bg: '#DCFCE7' };
-  if (cat.includes('photo') || cat.includes('magic')) return { label: 'Photo', color: '#2563EB', bg: '#DBEAFE' };
-  return { label: proj.category || 'Design', color: '#0EA5E9', bg: '#E0F2FE' };
+  if (cat.includes('business')) return { label: 'Card', color: '#818CF8', bg: 'rgba(99, 102, 241, 0.2)' };
+  if (cat.includes('doc') || cat.includes('resume')) return { label: 'Doc', color: '#2DD4BF', bg: 'rgba(20, 184, 166, 0.2)' };
+  if (cat.includes('presentation')) return { label: 'Slides', color: '#FB923C', bg: 'rgba(234, 88, 12, 0.2)' };
+  if (cat.includes('poster') || cat.includes('flyer')) return { label: 'Poster', color: '#C084FC', bg: 'rgba(168, 85, 247, 0.2)' };
+  if (cat.includes('whiteboard')) return { label: 'Board', color: '#4ADE80', bg: 'rgba(34, 197, 94, 0.2)' };
+  if (cat.includes('photo') || cat.includes('magic')) return { label: 'Photo', color: '#60A5FA', bg: 'rgba(59, 130, 246, 0.2)' };
+  return { label: proj.category || 'Design', color: '#9AF2C1', bg: 'rgba(154, 242, 193, 0.16)' };
 }
 
 export const HomeDashboard: React.FC<HomeDashboardProps> = ({
@@ -442,8 +442,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     {
       id: 'templates',
       label: 'Templates',
-      bg: '#EEF0FF',
-      color: '#6366F1',
+      bg: 'rgba(188, 166, 255, 0.14)',
+      color: '#BCA6FF',
       icon: <LayoutTemplate size={24} strokeWidth={2.1} />,
     },
     {
@@ -537,22 +537,22 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     {
       id: 'custom-size',
       label: 'Custom size',
-      bg: '#F1EEFE',
-      color: '#6D28D9',
+      bg: 'rgba(154, 242, 193, 0.13)',
+      color: '#9AF2C1',
       icon: <Scaling size={22} strokeWidth={2.2} />,
     },
     {
       id: 'upload',
       label: 'Upload',
-      bg: '#EEF2FF',
-      color: '#4F46E5',
+      bg: 'rgba(94, 234, 212, 0.13)',
+      color: '#5EEAD4',
       icon: <Upload size={22} strokeWidth={2.2} />,
     },
     {
       id: 'more',
       label: 'More',
-      bg: '#F1F5F9',
-      color: '#6366F1',
+      bg: 'rgba(255, 255, 255, 0.08)',
+      color: '#CBD5E1',
       icon: <MoreHorizontal size={24} strokeWidth={2.3} />,
     },
   ];
@@ -586,8 +586,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             >
               <Star
                 size={14}
-                color={proj.isFavorite ? '#F59E0B' : '#475569'}
-                fill={proj.isFavorite ? '#F59E0B' : 'none'}
+                color={proj.isFavorite ? '#F4C56B' : '#94A3B8'}
+                fill={proj.isFavorite ? '#F4C56B' : 'none'}
               />
             </button>
           )}
@@ -633,7 +633,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             style={{
               fontSize: 13,
               fontWeight: 700,
-              color: '#0F172A',
+              color: '#F8FAFC',
               whiteSpace: 'nowrap',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
@@ -649,7 +649,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               alignItems: 'center',
               gap: 5,
               fontSize: 11.5,
-              color: '#64748B',
+              color: '#8494AE',
               whiteSpace: 'nowrap',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
@@ -804,7 +804,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 >
                   <Download size={14} /> Download JSON
                 </button>
-                <div style={{ height: 1, background: '#F1F5F9', margin: '4px 6px' }} />
+                <div style={{ height: 1, background: 'rgba(255,255,255,0.08)', margin: '4px 6px' }} />
                 <button
                   type="button"
                   className="ct-light-menu-btn danger"
@@ -881,7 +881,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           >
             <Plus size={22} strokeWidth={2.6} />
           </button>
-          <span style={{ fontSize: 10.5, fontWeight: 700, color: '#475569' }}>Create</span>
+          <span style={{ fontSize: 10.5, fontWeight: 700, color: '#94A3B8' }}>Create</span>
         </div>
 
         <button
@@ -895,7 +895,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         >
           <span className="ct-rail-new-pill">New</span>
           <span className="ct-rail-icon-box">
-            <Sparkles size={19} color="#7C3AED" />
+            <Sparkles size={19} color="#BCA6FF" />
           </span>
           <span>CutTool AI</span>
         </button>
@@ -1061,7 +1061,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             title="Admin PostgreSQL Command Center"
           >
             <span className="ct-rail-icon-box" style={{ height: 34 }}>
-              <Shield size={18} color="#4F46E5" />
+              <Shield size={18} color="#9AF2C1" />
             </span>
           </button>
 
@@ -1086,8 +1086,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   width: 7,
                   height: 7,
                   borderRadius: '50%',
-                  background: '#10B981',
-                  border: '1.5px solid #F4F5FB',
+                  background: '#9AF2C1',
+                  border: '1.5px solid #0B0F18',
                 }}
               />
             </span>
@@ -1105,13 +1105,14 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               width: 36,
               height: 36,
               borderRadius: '50%',
-              background: 'linear-gradient(135deg, #6366F1 0%, #8B5CF6 100%)',
+              background: 'linear-gradient(135deg, rgba(154,242,193,0.28), rgba(188,166,255,0.34))',
+              border: '1.5px solid rgba(154, 242, 193, 0.45)',
               color: '#FFFFFF',
               fontSize: 12,
               fontWeight: 800,
               display: 'grid',
               placeItems: 'center',
-              boxShadow: '0 4px 12px rgba(99, 102, 241, 0.34)',
+              boxShadow: '0 4px 14px rgba(154, 242, 193, 0.2)',
             }}
           >
             CT
@@ -1123,8 +1124,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               style={{ position: 'absolute', left: 66, bottom: 44, width: 290, padding: 14 }}
               onClick={(e) => e.stopPropagation()}
             >
-              <div style={{ fontWeight: 800, fontSize: 13.5, marginBottom: 8 }}>Studio Live Status</div>
-              <div style={{ fontSize: 12, color: '#475569', lineHeight: 1.65 }}>
+              <div style={{ fontWeight: 800, fontSize: 13.5, marginBottom: 8, color: '#F8FAFC' }}>Studio Live Status</div>
+              <div style={{ fontSize: 12, color: '#B6C3D8', lineHeight: 1.65 }}>
                 • PostgreSQL 18 autosave is connected.<br />
                 • AI Neural HD Background Cutout is ready.<br />
                 • CapCut-style Multi-Track Video Engine ready.
@@ -1142,10 +1143,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 <CutToolLogo size={30} glow={false} />
                 <div>
                   <div style={{ fontWeight: 800, fontSize: 13 }}>CutTool Studio</div>
-                  <div style={{ fontSize: 11, color: '#64748B' }}>{rolePerms.label} Workspace</div>
+                  <div style={{ fontSize: 11, color: '#8494AE' }}>{rolePerms.label} Workspace</div>
                 </div>
               </div>
-              <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#64748B', marginBottom: 5 }}>
+              <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#94A3B8', marginBottom: 5 }}>
                 Access Role
               </label>
               <select
@@ -1220,7 +1221,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             <div className="ct-hero-search-wrap">
               <Search
                 size={18}
-                color="#475569"
+                color="#8494AE"
                 style={{
                   position: 'absolute',
                   left: 18,
@@ -1250,8 +1251,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     width: 26,
                     height: 26,
                     borderRadius: 999,
-                    background: '#F1F5F9',
-                    color: '#475569',
+                    background: 'rgba(255,255,255,0.08)',
+                    color: '#CBD5E1',
                     display: 'grid',
                     placeItems: 'center',
                   }}
@@ -1293,8 +1294,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                       background: cat.bg,
                       color: cat.color,
                       boxShadow: cat.bg.startsWith('linear')
-                        ? '0 8px 18px rgba(15, 23, 42, 0.12)'
-                        : 'inset 0 0 0 1px rgba(15, 23, 42, 0.06)',
+                        ? '0 10px 22px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255,255,255,0.22)'
+                        : 'inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 8px 18px rgba(0, 0, 0, 0.34)',
                     }}
                   >
                     {cat.icon}
@@ -1391,7 +1392,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     marginBottom: 16,
                   }}
                 >
-                  <h2 style={{ margin: 0, fontSize: 21, fontWeight: 800, color: '#0F172A', letterSpacing: '-0.02em' }}>
+                  <h2 style={{ margin: 0, fontSize: 21, fontWeight: 800, color: '#F8FAFC', letterSpacing: '-0.02em' }}>
                     Recently opened
                   </h2>
                   <button
@@ -1403,7 +1404,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     style={{
                       fontSize: 13.5,
                       fontWeight: 700,
-                      color: '#475569',
+                      color: '#9AF2C1',
                       padding: '5px 10px',
                       borderRadius: 8,
                     }}
@@ -1417,15 +1418,15 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     style={{
                       padding: '44px 20px',
                       borderRadius: 18,
-                      background: '#F8FAFC',
-                      border: '1.5px dashed #CBD5E1',
+                      background: 'rgba(18, 24, 38, 0.65)',
+                      border: '1.5px dashed rgba(255,255,255,0.14)',
                       textAlign: 'center',
                     }}
                   >
-                    <div style={{ fontWeight: 700, fontSize: 15, color: '#0F172A' }}>
+                    <div style={{ fontWeight: 700, fontSize: 15, color: '#F8FAFC' }}>
                       {q ? `No designs match "${search}"` : 'No recent designs yet'}
                     </div>
-                    <div style={{ fontSize: 13, color: '#64748B', marginTop: 4, marginBottom: 16 }}>
+                    <div style={{ fontSize: 13, color: '#8494AE', marginTop: 4, marginBottom: 16 }}>
                       Click any format icon above or create a blank canvas to start designing.
                     </div>
                     <button
@@ -1453,13 +1454,13 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     marginBottom: 16,
                   }}
                 >
-                  <h2 style={{ margin: 0, fontSize: 19, fontWeight: 800, color: '#0F172A', letterSpacing: '-0.02em' }}>
+                  <h2 style={{ margin: 0, fontSize: 19, fontWeight: 800, color: '#F8FAFC', letterSpacing: '-0.02em' }}>
                     Start from a studio template
                   </h2>
                   <button
                     type="button"
                     onClick={() => setRailSection('templates')}
-                    style={{ fontSize: 13.5, fontWeight: 700, color: '#6D28D9', padding: '5px 10px' }}
+                    style={{ fontSize: 13.5, fontWeight: 700, color: '#9AF2C1', padding: '5px 10px' }}
                   >
                     Browse all templates →
                   </button>
@@ -1491,16 +1492,16 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                           >
                             <Star
                               size={14}
-                              color={isFav ? '#F59E0B' : '#475569'}
-                              fill={isFav ? '#F59E0B' : 'none'}
+                              color={isFav ? '#F4C56B' : '#94A3B8'}
+                              fill={isFav ? '#F4C56B' : 'none'}
                             />
                           </button>
                         </div>
                         <div style={{ padding: '0 2px' }}>
-                          <div style={{ fontSize: 13, fontWeight: 700, color: '#0F172A', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          <div style={{ fontSize: 13, fontWeight: 700, color: '#F8FAFC', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                             {tpl.name}
                           </div>
-                          <div style={{ fontSize: 11.5, color: '#64748B', marginTop: 2 }}>
+                          <div style={{ fontSize: 11.5, color: '#8494AE', marginTop: 2 }}>
                             {tpl.category} · {tpl.formatLabel}
                           </div>
                         </div>
@@ -1537,7 +1538,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     </button>
                   ))}
                 </div>
-                <span style={{ fontSize: 12.5, fontWeight: 600, color: '#64748B' }}>
+                <span style={{ fontSize: 12.5, fontWeight: 600, color: '#8494AE' }}>
                   {filteredTemplates.length} templates ready to copy
                 </span>
               </div>
@@ -1564,14 +1565,14 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                         >
                           <Star
                             size={14}
-                            color={isFav ? '#F59E0B' : '#475569'}
+                            color={isFav ? '#F59E0B' : '#94A3B8'}
                             fill={isFav ? '#F59E0B' : 'none'}
                           />
                         </button>
                       </div>
                       <div style={{ padding: '0 2px' }}>
-                        <div style={{ fontSize: 13, fontWeight: 700, color: '#0F172A' }}>{tpl.name}</div>
-                        <div style={{ fontSize: 11.5, color: '#64748B', marginTop: 2 }}>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: '#F8FAFC' }}>{tpl.name}</div>
+                        <div style={{ fontSize: 11.5, color: '#8494AE', marginTop: 2 }}>
                           {tpl.category} · {tpl.formatLabel}
                         </div>
                       </div>
@@ -1596,10 +1597,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 }}
               >
                 <div>
-                  <h1 style={{ margin: 0, fontSize: 26, fontWeight: 800, color: '#0F172A' }}>
+                  <h1 style={{ margin: 0, fontSize: 26, fontWeight: 800, color: '#F8FAFC' }}>
                     Your Projects
                   </h1>
-                  <div style={{ fontSize: 13, color: '#64748B', marginTop: 2 }}>
+                  <div style={{ fontSize: 13, color: '#8494AE', marginTop: 2 }}>
                     All designs, videos, saved templates, folders &amp; PostgreSQL synced drafts.
                   </div>
                 </div>
@@ -1716,10 +1717,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   style={{
                     padding: '48px 20px',
                     borderRadius: 18,
-                    background: '#F8FAFC',
-                    border: '1.5px dashed #CBD5E1',
+                    background: 'rgba(18, 24, 38, 0.65)',
+                    border: '1.5px dashed rgba(255,255,255,0.14)',
                     textAlign: 'center',
-                    color: '#64748B',
+                    color: '#8494AE',
                   }}
                 >
                   {projectTab === 'trash'
@@ -1737,10 +1738,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             <section style={{ display: 'flex', flexDirection: 'column', gap: 24, paddingTop: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
                 <div>
-                  <h1 style={{ margin: 0, fontSize: 26, fontWeight: 800, color: '#0F172A' }}>
+                  <h1 style={{ margin: 0, fontSize: 26, fontWeight: 800, color: '#F8FAFC' }}>
                     Brand Hub &amp; Studio Assets
                   </h1>
-                  <div style={{ fontSize: 13, color: '#64748B', marginTop: 2 }}>
+                  <div style={{ fontSize: 13, color: '#8494AE', marginTop: 2 }}>
                     Brand colors, typography, and live PostgreSQL Admin Icons &amp; Audio tracks.
                   </div>
                 </div>
@@ -1750,8 +1751,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16 }}>
-                <div style={{ padding: 20, borderRadius: 18, background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
-                  <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 12 }}>Brand Colors</div>
+                <div className="panel-section" style={{ padding: 20 }}>
+                  <div style={{ fontWeight: 800, fontSize: 14, color: '#F8FAFC', marginBottom: 6 }}>Brand Colors</div>
                   <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                     {DEFAULT_BRAND_KIT.colors.map((c) => (
                       <div key={c} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5 }}>
@@ -1761,33 +1762,33 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                             height: 44,
                             borderRadius: 12,
                             background: c,
-                            border: '1px solid rgba(15, 23, 42, 0.14)',
-                            boxShadow: '0 4px 10px rgba(15,23,42,0.08)',
+                            border: '1px solid rgba(255, 255, 255, 0.2)',
+                            boxShadow: '0 4px 12px rgba(0,0,0,0.4)',
                           }}
                         />
-                        <span style={{ fontSize: 10.5, fontFamily: 'var(--mono)', color: '#475569' }}>{c}</span>
+                        <span style={{ fontSize: 10.5, fontFamily: 'var(--mono)', color: '#94A3B8' }}>{c}</span>
                       </div>
                     ))}
                   </div>
                 </div>
 
-                <div style={{ padding: 20, borderRadius: 18, background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
-                  <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 10 }}>Brand Typography</div>
-                  <div style={{ fontFamily: 'var(--display)', fontSize: 24, fontWeight: 800, color: '#0F172A' }}>
+                <div className="panel-section" style={{ padding: 20 }}>
+                  <div style={{ fontWeight: 800, fontSize: 14, color: '#F8FAFC', marginBottom: 4 }}>Brand Typography</div>
+                  <div style={{ fontFamily: 'var(--display)', fontSize: 24, fontWeight: 800, color: '#9AF2C1' }}>
                     Space Grotesk · Khmer OS
                   </div>
-                  <div style={{ fontSize: 13, color: '#475569', marginTop: 6 }}>
+                  <div style={{ fontSize: 13, color: '#B6C3D8', marginTop: 4 }}>
                     Ready across English &amp; Khmer headings, body copy, and video subtitles.
                   </div>
                 </div>
               </div>
 
               <div>
-                <h2 style={{ margin: '0 0 12px', fontSize: 17, fontWeight: 800 }}>
+                <h2 style={{ margin: '0 0 12px', fontSize: 17, fontWeight: 800, color: '#F8FAFC' }}>
                   Admin PostgreSQL Icons &amp; Graphics ({brandAssets.length})
                 </h2>
                 {brandAssets.length === 0 ? (
-                  <div style={{ padding: 24, borderRadius: 14, background: '#F8FAFC', color: '#64748B', fontSize: 13 }}>
+                  <div className="panel-section" style={{ padding: 24, color: '#8494AE', fontSize: 13 }}>
                     Upload logos, icons, or stickers in Admin Console to make them searchable across all designs.
                   </div>
                 ) : (
@@ -1796,6 +1797,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                       <button
                         key={a.id}
                         type="button"
+                        className="asset-tile"
+                        style={{ padding: 12 }}
                         onClick={() =>
                           onCreateProject(
                             createPhotoStudioProject({
@@ -1807,19 +1810,9 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                             })
                           )
                         }
-                        style={{
-                          padding: 12,
-                          borderRadius: 14,
-                          background: '#F8FAFC',
-                          border: '1px solid #E2E8F0',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'center',
-                          gap: 8,
-                        }}
                       >
                         <img src={a.dataUrl} alt={a.name} style={{ width: 56, height: 56, objectFit: 'contain' }} />
-                        <span style={{ fontSize: 11.5, fontWeight: 600, color: '#334155', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <span style={{ fontSize: 11.5, fontWeight: 600, color: '#E2E8F0', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {a.name}
                         </span>
                       </button>
@@ -1829,23 +1822,12 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               </div>
 
               <div>
-                <h2 style={{ margin: '0 0 12px', fontSize: 17, fontWeight: 800 }}>
+                <h2 style={{ margin: '0 0 12px', fontSize: 17, fontWeight: 800, color: '#F8FAFC' }}>
                   Studio Audio &amp; Music Library ({brandSongs.length})
                 </h2>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 10 }}>
                   {brandSongs.slice(0, 8).map((s) => (
-                    <div
-                      key={s.id}
-                      style={{
-                        padding: '10px 12px',
-                        borderRadius: 12,
-                        background: '#F8FAFC',
-                        border: '1px solid #E2E8F0',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 10,
-                      }}
-                    >
+                    <div key={s.id} className="capcut-song-row">
                       <span
                         style={{
                           width: 36,
@@ -1866,10 +1848,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                         )}
                       </span>
                       <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ fontSize: 12.5, fontWeight: 700, color: '#0F172A', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        <div style={{ fontSize: 12.5, fontWeight: 700, color: '#F8FAFC', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                           {s.title}
                         </div>
-                        <div style={{ fontSize: 11, color: '#64748B' }}>
+                        <div style={{ fontSize: 11, color: '#8494AE' }}>
                           {s.artist} · {s.category}
                         </div>
                       </div>
@@ -1884,10 +1866,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           {railSection === 'magic' && (
             <section style={{ display: 'flex', flexDirection: 'column', gap: 22, paddingTop: 8 }}>
               <div>
-                <h1 style={{ margin: 0, fontSize: 26, fontWeight: 800, color: '#0F172A' }}>
+                <h1 style={{ margin: 0, fontSize: 26, fontWeight: 800, color: '#F8FAFC' }}>
                   Magic Lab Studio
                 </h1>
-                <div style={{ fontSize: 13.5, color: '#64748B', marginTop: 3 }}>
+                <div style={{ fontSize: 13.5, color: '#8494AE', marginTop: 3 }}>
                   One-click AI Background Cutout, Photo Studio, Multi-Track Video Cutter, and CutTool AI Generator.
                 </div>
               </div>
@@ -1931,13 +1913,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 ).map((tool) => (
                   <div
                     key={tool.id}
+                    className="panel-section"
                     style={{
                       padding: 22,
                       borderRadius: 20,
-                      background: '#F8FAFC',
-                      border: '1px solid #E2E8F0',
-                      display: 'flex',
-                      flexDirection: 'column',
                       gap: 12,
                     }}
                   >
@@ -1954,8 +1933,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     >
                       {tool.icon}
                     </span>
-                    <div style={{ fontWeight: 800, fontSize: 16, color: '#0F172A' }}>{tool.title}</div>
-                    <div style={{ fontSize: 13, color: '#475569', lineHeight: 1.55, flex: 1 }}>{tool.desc}</div>
+                    <div style={{ fontWeight: 800, fontSize: 16, color: '#F8FAFC' }}>{tool.title}</div>
+                    <div style={{ fontSize: 13, color: '#B6C3D8', lineHeight: 1.55, flex: 1 }}>{tool.desc}</div>
                     <button
                       type="button"
                       className="ct-btn-violet"
@@ -1993,11 +1972,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             <div
               style={{
                 padding: '18px 22px',
-                borderBottom: '1px solid #F1F5F9',
+                borderBottom: '1px solid rgba(255,255,255,0.09)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                background: 'linear-gradient(95deg, #EEF6FF 0%, #F5EEFF 100%)',
+                background: 'linear-gradient(95deg, rgba(154,242,193,0.12) 0%, rgba(188,166,255,0.14) 100%)',
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -2006,8 +1985,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     width: 34,
                     height: 34,
                     borderRadius: 10,
-                    background: 'linear-gradient(135deg, #7C3AED, #4F46E5)',
-                    color: '#FFFFFF',
+                    background: 'linear-gradient(135deg, #9AF2C1, #BCA6FF)',
+                    color: '#061015',
                     display: 'grid',
                     placeItems: 'center',
                   }}
@@ -2015,8 +1994,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   <Sparkles size={17} />
                 </span>
                 <div>
-                  <div style={{ fontWeight: 800, fontSize: 15.5, color: '#0F172A' }}>CutTool AI Studio</div>
-                  <div style={{ fontSize: 11.5, color: '#64748B' }}>
+                  <div style={{ fontWeight: 800, fontSize: 15.5, color: '#F8FAFC' }}>CutTool AI Studio</div>
+                  <div style={{ fontSize: 11.5, color: '#94A3B8' }}>
                     Describe a design, campaign, or video headline — turn it into an editable project.
                   </div>
                 </div>
@@ -2024,7 +2003,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setShowAiModal(false)}
-                style={{ width: 30, height: 30, borderRadius: 999, background: '#FFFFFF', color: '#475569', display: 'grid', placeItems: 'center' }}
+                style={{ width: 30, height: 30, borderRadius: 999, background: 'rgba(255,255,255,0.08)', color: '#CBD5E1', display: 'grid', placeItems: 'center' }}
               >
                 <X size={16} />
               </button>
@@ -2092,10 +2071,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   style={{
                     padding: 14,
                     borderRadius: 14,
-                    background: '#F8FAFC',
-                    border: '1px solid #E2E8F0',
+                    background: 'rgba(255,255,255,0.04)',
+                    border: '1px solid rgba(255,255,255,0.1)',
                     fontSize: 13,
-                    color: '#1E293B',
+                    color: '#E2E8F0',
                     whiteSpace: 'pre-wrap',
                     lineHeight: 1.6,
                   }}
@@ -2104,7 +2083,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 </div>
               )}
 
-              {aiError && <div style={{ fontSize: 11.5, color: '#64748B' }}>{aiError}</div>}
+              {aiError && <div style={{ fontSize: 11.5, color: '#94A3B8' }}>{aiError}</div>}
             </div>
           </div>
         </div>
@@ -2119,16 +2098,16 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ fontWeight: 800, fontSize: 17 }}>CutTool Studio Quick Guide</div>
+              <div style={{ fontWeight: 800, fontSize: 17, color: '#F8FAFC' }}>CutTool Studio Quick Guide</div>
               <button
                 type="button"
                 onClick={() => setShowHelpModal(false)}
-                style={{ width: 28, height: 28, borderRadius: 999, background: '#F1F5F9', color: '#475569', display: 'grid', placeItems: 'center' }}
+                style={{ width: 28, height: 28, borderRadius: 999, background: 'rgba(255,255,255,0.08)', color: '#CBD5E1', display: 'grid', placeItems: 'center' }}
               >
                 <X size={15} />
               </button>
             </div>
-            <div style={{ fontSize: 13, color: '#334155', lineHeight: 1.7 }}>
+            <div style={{ fontSize: 13, color: '#B6C3D8', lineHeight: 1.7 }}>
               • Click any colorful icon (<strong>Business Card</strong>, <strong>Doc</strong>, <strong>Presentation</strong>, <strong>Resume</strong>, <strong>Poster</strong>, <strong>Video</strong>) to instantly open an editable starter project.<br />
               • Click <strong>Photo editor</strong> or <strong>Magic Layers</strong> to upload any photo for AI Background Cutout &amp; filters.<br />
               • Press <strong>Ctrl + K</strong> anytime to search designs or templates.<br />
