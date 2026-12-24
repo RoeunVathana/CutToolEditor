@@ -367,26 +367,38 @@ select option {
   padding: 8px 10px 4px;
 }
 
-/* Inputs */
-.input {
+/* Inputs & Selects */
+.input,
+.select {
   width: 100%;
   min-width: 0;
   padding: 7px 11px;
   border-radius: 9px;
-  background: linear-gradient(180deg, rgba(10, 14, 23, 0.94) 0%, rgba(14, 20, 32, 0.92) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: linear-gradient(180deg, rgba(10, 14, 23, 0.96) 0%, rgba(14, 20, 32, 0.95) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
-  color: var(--text-primary);
+  color: #F3F5F7;
   font-size: 12.5px;
+  font-family: var(--sans);
   transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+.select {
+  cursor: pointer;
+  color-scheme: dark;
+}
+.select option {
+  background: #0F1523;
+  color: #F3F5F7;
 }
 .input::placeholder {
   color: var(--text-muted);
 }
-.input:hover {
-  border-color: rgba(255, 255, 255, 0.2);
+.input:hover,
+.select:hover {
+  border-color: rgba(255, 255, 255, 0.22);
 }
-.input:focus {
+.input:focus,
+.select:focus {
   border-color: rgba(154, 242, 193, 0.72);
   background: rgba(11, 16, 28, 0.99);
   box-shadow: 0 0 0 3px rgba(154, 242, 193, 0.14), inset 0 1px 2px rgba(0, 0, 0, 0.4);
