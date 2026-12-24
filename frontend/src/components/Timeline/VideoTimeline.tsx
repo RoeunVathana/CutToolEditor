@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   ArrowLeftToLine,
@@ -38,6 +38,8 @@ import {
   Volume2,
   VolumeX,
   Wand2,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import type {
   ClipMotion,
@@ -60,7 +62,9 @@ import { apiPost, searchStudioAssets, type StudioLibraryAsset } from '../../serv
 import { buildWavMixBuffer, parseSubtitles } from '../../utils/subtitleParser';
 import { isTextInputTarget } from '../../utils/keyboardHelpers';
 import {
+  clampTimelinePxPerSec,
   computeClipAnimationFrame,
+  computeFocalZoomScrollLeft,
   computeOverlayAnimationFrame,
   computeRulerStepSec,
   computeSourcePlaybackTime,
@@ -70,8 +74,11 @@ import {
   minutesSecondsToSec,
   rippleDeleteClip,
   secToMinutesSeconds,
+  sliderToTimelineZoom,
   snapTimeToTargets,
   splitClipAtTime,
+  TIMELINE_DEFAULT_PX_PER_SEC,
+  timelineZoomToSlider,
   trimClipLeft,
   trimClipRight,
   trimLeftToPlayhead,
@@ -390,7 +397,13 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     };
   }, [leftDockTab, stickerQuery]);
   const [selectedClipId, setSelectedClipId] = useState<string | null>(clips[0]?.id || null);
-  const [pxPerSec, setPxPerSec] = useState(54);
+  const [pxPerSec, setPxPerSec] = useState(TIMELINE_DEFAULT_PX_PER_SEC);
+  const pxPerSecRef = useRef(pxPerSec);
+  const playheadRef = useRef(playhead);
+  const pendingScrollLeftRef = useRef<number | null>(null);
+  const [monitorZoom, setMonitorZoom] = useState(1);
+  const [monitorPan, setMonitorPan] = useState({ x: 0, y: 0 });
+  const [isPanningMonitor, setIsPanningMonitor] = useState(false);
   const [showDurationMenu, setShowDurationMenu] = useState(false);
   const initialDurParts = secToMinutesSeconds(targetDurationSec ?? 60);
   const [customMinInput, setCustomMinInput] = useState(initialDurParts.minutes);
@@ -509,9 +522,137 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     const viewW = timelineScrollRef.current?.clientWidth
       ? Math.max(360, timelineScrollRef.current.clientWidth - 168)
       : 920;
-    const idealPx = Math.max(2, Math.min(80, Math.floor(viewW / Math.max(10, durSec))));
+    const idealPx = clampTimelinePxPerSec(Math.min(110, viewW / Math.max(8, durSec)));
+    pendingScrollLeftRef.current = 0;
     setPxPerSec(idealPx);
   };
+
+  useEffect(() => {
+    pxPerSecRef.current = pxPerSec;
+  }, [pxPerSec]);
+
+  useEffect(() => {
+    playheadRef.current = playhead;
+  }, [playhead]);
+
+  // Apply focal-point scrollLeft synchronously before browser paint so playhead/cursor stays pixel-locked!
+  useLayoutEffect(() => {
+    if (pendingScrollLeftRef.current !== null && timelineScrollRef.current) {
+      timelineScrollRef.current.scrollLeft = pendingScrollLeftRef.current;
+      pendingScrollLeftRef.current = null;
+    }
+  }, [pxPerSec]);
+
+  const applyTimelineZoom = (
+    nextRawPx: number,
+    customAnchor?: { sec: number; viewportOffsetPx: number }
+  ) => {
+    const nextPx = clampTimelinePxPerSec(nextRawPx);
+    const oldPx = pxPerSecRef.current;
+    if (Math.abs(nextPx - oldPx) < 0.01) return;
+
+    const scroller = timelineScrollRef.current;
+    if (scroller) {
+      let anchorSec = playheadRef.current;
+      let anchorOffsetPx: number;
+      if (customAnchor) {
+        anchorSec = customAnchor.sec;
+        anchorOffsetPx = customAnchor.viewportOffsetPx;
+      } else {
+        const visibleTrackW = Math.max(120, scroller.clientWidth - 160);
+        const curPlayheadScreenX = playheadRef.current * oldPx - scroller.scrollLeft;
+        anchorOffsetPx =
+          curPlayheadScreenX >= 0 && curPlayheadScreenX <= visibleTrackW
+            ? curPlayheadScreenX
+            : Math.round(visibleTrackW * 0.45);
+      }
+      pendingScrollLeftRef.current = computeFocalZoomScrollLeft(nextPx, anchorSec, anchorOffsetPx);
+    }
+    setPxPerSec(nextPx);
+  };
+
+  const stepTimelineZoom = (direction: 'in' | 'out') => {
+    const factor = direction === 'in' ? 1.32 : 1 / 1.32;
+    applyTimelineZoom(pxPerSecRef.current * factor);
+  };
+
+  const applyMonitorZoom = (nextZoom: number) => {
+    const clamped = Number(Math.max(0.5, Math.min(3, nextZoom)).toFixed(2));
+    setMonitorZoom(clamped);
+    if (clamped <= 1) {
+      setMonitorPan({ x: 0, y: 0 });
+    }
+  };
+
+  const startMonitorPan = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (monitorZoom <= 1 || e.button !== 0) return;
+    e.preventDefault();
+    setIsPanningMonitor(true);
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const orig = { ...monitorPan };
+    const onMove = (ev: MouseEvent) => {
+      const maxOffset = Math.round(280 * (monitorZoom - 1));
+      setMonitorPan({
+        x: Math.max(-maxOffset, Math.min(maxOffset, orig.x + (ev.clientX - startX))),
+        y: Math.max(-maxOffset, Math.min(maxOffset, orig.y + (ev.clientY - startY))),
+      });
+    };
+    const onUp = () => {
+      setIsPanningMonitor(false);
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  // Real CapCut / Premiere Pro Ctrl/Alt + Wheel (and Trackpad Pinch) Cursor-Anchored Timeline Zoom
+  useEffect(() => {
+    const scroller = timelineScrollRef.current;
+    if (!scroller) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) {
+        e.preventDefault();
+        const rect = scroller.getBoundingClientRect();
+        const oldPx = pxPerSecRef.current;
+        const viewportOffsetPx = Math.max(0, e.clientX - rect.left - 146);
+        const secUnderCursor = Math.max(0, (scroller.scrollLeft + viewportOffsetPx) / oldPx);
+        const factor = Math.exp(-e.deltaY * 0.0024);
+        const nextPx = clampTimelinePxPerSec(oldPx * factor);
+        if (Math.abs(nextPx - oldPx) < 0.01) return;
+        pendingScrollLeftRef.current = computeFocalZoomScrollLeft(
+          nextPx,
+          secUnderCursor,
+          viewportOffsetPx
+        );
+        setPxPerSec(nextPx);
+      } else if (e.shiftKey && Math.abs(e.deltaY) > 0) {
+        e.preventDefault();
+        scroller.scrollLeft += e.deltaY;
+      }
+    };
+    scroller.addEventListener('wheel', onWheel, { passive: false });
+    return () => scroller.removeEventListener('wheel', onWheel);
+  }, []);
+
+  // Real Ctrl + Wheel / Pinch Zoom directly on the Video Monitor Viewport
+  useEffect(() => {
+    const wrap = monitorWrapRef.current;
+    if (!wrap) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const factor = Math.exp(-e.deltaY * 0.0022);
+      setMonitorZoom((prev) => {
+        const next = Number(Math.max(0.5, Math.min(3, prev * factor)).toFixed(2));
+        if (next <= 1) setMonitorPan({ x: 0, y: 0 });
+        return next;
+      });
+    };
+    wrap.addEventListener('wheel', onWheel, { passive: false });
+    return () => wrap.removeEventListener('wheel', onWheel);
+  }, []);
 
   const applyCustomVideoLength = (nextSec: number | undefined) => {
     onChangeTargetDuration?.(nextSec);
@@ -1212,12 +1353,19 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
           setSelectedClipId(null);
           flashCutNotice(`Deleted "${selectedClip.label}".`);
         }
-      } else if (!mod && (e.key === '+' || e.key === '=')) {
+      } else if (e.key === '+' || e.key === '=') {
         e.preventDefault();
-        setPxPerSec((z) => Math.min(110, z + 10));
-      } else if (!mod && e.key === '-') {
+        stepTimelineZoom('in');
+      } else if (e.key === '-') {
         e.preventDefault();
-        setPxPerSec((z) => Math.max(30, z - 10));
+        stepTimelineZoom('out');
+      } else if (!mod && e.shiftKey && lower === 'z') {
+        e.preventDefault();
+        fitTimelineToDuration(effectiveDurationSec);
+      } else if (mod && e.key === '0') {
+        e.preventDefault();
+        applyTimelineZoom(TIMELINE_DEFAULT_PX_PER_SEC);
+        applyMonitorZoom(1);
       } else if (mod && e.shiftKey && lower === 'r') {
         e.preventDefault();
         resetToLastExport();
@@ -2104,6 +2252,41 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                 {theaterMode ? 'Exit Big' : 'Big Preview'}
               </button>
 
+              {/* Smooth Video Preview Monitor Zoom Controls */}
+              <div
+                className="pill-tabs"
+                style={{ padding: 2, gap: 1, alignItems: 'center' }}
+                title="Zoom Video Preview (Ctrl + Scroll · Drag to Pan · Double-click to Reset)"
+              >
+                <button
+                  type="button"
+                  className="pill-tab"
+                  style={{ padding: '3px 6px' }}
+                  onClick={() => applyMonitorZoom(monitorZoom / 1.2)}
+                  aria-label="Zoom out video monitor"
+                >
+                  <ZoomOut size={11} />
+                </button>
+                <button
+                  type="button"
+                  className={`pill-tab${monitorZoom !== 1 ? ' active' : ''}`}
+                  style={{ padding: '3px 6px', fontSize: 10.5, fontFamily: 'var(--mono)', minWidth: 40 }}
+                  onClick={() => applyMonitorZoom(1)}
+                  title="Reset monitor zoom to 100%"
+                >
+                  {Math.round(monitorZoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  className="pill-tab"
+                  style={{ padding: '3px 6px' }}
+                  onClick={() => applyMonitorZoom(monitorZoom * 1.2)}
+                  aria-label="Zoom in video monitor"
+                >
+                  <ZoomIn size={11} />
+                </button>
+              </div>
+
               {/* Custom Video Length (Minutes / Seconds) Popover Trigger */}
               <div style={{ position: 'relative' }}>
                 <button
@@ -2281,6 +2464,10 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
           {/* Auto-Filling Cinematic Monitor Viewport */}
           <div
             ref={monitorWrapRef}
+            onMouseDown={startMonitorPan}
+            onDoubleClick={() => {
+              if (monitorZoom !== 1) applyMonitorZoom(1);
+            }}
             style={{
               flex: 1,
               minHeight: 0,
@@ -2289,6 +2476,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
               alignItems: 'center',
               justifyContent: 'center',
               overflow: 'hidden',
+              cursor: monitorZoom > 1 ? (isPanningMonitor ? 'grabbing' : 'grab') : 'default',
             }}
           >
             <div
@@ -2306,9 +2494,10 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                 boxShadow: isMorphingSize
                   ? '0 28px 70px rgba(0,0,0,0.8), 0 0 0 2px rgba(154,242,193,0.65), 0 0 48px rgba(154,242,193,0.28)'
                   : '0 28px 70px rgba(0,0,0,0.75), 0 0 0 1px rgba(154,242,193,0.14), 0 0 36px rgba(188,166,255,0.08)',
-                transform: isMorphingSize ? 'scale(0.965)' : 'scale(1)',
-                transition:
-                  'width 0.36s cubic-bezier(0.22, 1, 0.36, 1), height 0.36s cubic-bezier(0.22, 1, 0.36, 1), transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.34s ease',
+                transform: `translate(${monitorPan.x}px, ${monitorPan.y}px) scale(${isMorphingSize ? Number((monitorZoom * 0.965).toFixed(3)) : monitorZoom})`,
+                transition: isPanningMonitor
+                  ? 'none'
+                  : 'width 0.36s cubic-bezier(0.22, 1, 0.36, 1), height 0.36s cubic-bezier(0.22, 1, 0.36, 1), transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.34s ease',
               }}
             >
               {activeAudioClip?.mediaUrl && (
@@ -4039,25 +4228,75 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             {generatingCaptions ? '…' : 'AI Sub'}
           </button>
 
-          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+          {/* CapCut / Premiere Pro Focal-Point Timeline Zoom Cluster */}
+          <div
+            style={{
+              marginLeft: 'auto',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 5,
+              flexShrink: 0,
+              padding: '2px 6px',
+              borderRadius: 9,
+              background: 'rgba(255,255,255,0.035)',
+              border: '1px solid var(--border)',
+            }}
+            title="Timeline Zoom: Ctrl + Scroll over timeline, +/- keys, or drag slider (Shift+Z to Fit)"
+          >
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              style={{ padding: '3px 7px', fontSize: 10.5 }}
+              style={{ padding: '2px 6px', fontSize: 10.5 }}
               onClick={() => fitTimelineToDuration(effectiveDurationSec)}
-              title="Fit entire video length into timeline view"
+              title="Fit entire video into view (Shift+Z)"
             >
               Fit
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ width: 22, height: 22 }}
+              onClick={() => stepTimelineZoom('out')}
+              title="Zoom Out Timeline (-)"
+              aria-label="Zoom out timeline"
+            >
+              <ZoomOut size={12} />
             </button>
             <input
               type="range"
               aria-label="Timeline Zoom"
-              min={2}
-              max={110}
-              value={pxPerSec}
-              onChange={(e) => setPxPerSec(Number(e.target.value))}
-              style={{ width: 80 }}
+              min={0}
+              max={100}
+              step={0.5}
+              value={timelineZoomToSlider(pxPerSec)}
+              onChange={(e) => applyTimelineZoom(sliderToTimelineZoom(Number(e.target.value)))}
+              style={{ width: 96 }}
             />
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ width: 22, height: 22 }}
+              onClick={() => stepTimelineZoom('in')}
+              title="Zoom In Timeline (+)"
+              aria-label="Zoom in timeline"
+            >
+              <ZoomIn size={12} />
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{
+                padding: '2px 6px',
+                fontSize: 10.5,
+                fontFamily: 'var(--mono)',
+                color: 'var(--accent)',
+                minWidth: 44,
+              }}
+              onClick={() => applyTimelineZoom(TIMELINE_DEFAULT_PX_PER_SEC)}
+              title="Reset timeline zoom to 100% (Ctrl+0)"
+            >
+              {Math.round((pxPerSec / TIMELINE_DEFAULT_PX_PER_SEC) * 100)}%
+            </button>
           </div>
         </div>
 
@@ -4072,31 +4311,56 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             cursor: timelineTool === 'razor' ? 'crosshair' : 'default',
           }}
         >
-          {/* Clickable / Draggable Precision Time Ruler (Adaptive MM:SS Ticks up to 60 min!) */}
-          <div
-            ref={rulerRef}
-            onMouseDown={startScrubRuler}
-            title="Click or drag anywhere along ruler to scrub playhead"
-            style={{
-              marginLeft: 132,
-              width: totalDuration * pxPerSec,
-              height: 24,
-              position: 'relative',
-              borderBottom: '1px solid var(--border-strong)',
-              marginBottom: 5,
-              cursor: 'ew-resize',
-              userSelect: 'none',
-            }}
-          >
-            {(() => {
-              const { majorSec, minorSec } = computeRulerStepSec(pxPerSec);
-              const ticks: number[] = [];
-              for (let s = 0; s <= totalDuration; s += minorSec) {
-                ticks.push(s);
-              }
-              return ticks.map((sec) => {
-                const isMajor = sec % majorSec === 0;
-                return (
+          {/* Sticky Ruler Row: Live Timecode Corner + Adaptive Sub-Second Precision Time Ruler */}
+          <div style={{ display: 'flex', alignItems: 'flex-end', marginBottom: 5, width: 132 + totalDuration * pxPerSec }}>
+            <div
+              style={{
+                position: 'sticky',
+                left: 0,
+                zIndex: 18,
+                width: 132,
+                height: 24,
+                flexShrink: 0,
+                background: 'var(--bg-panel)',
+                borderBottom: '1px solid var(--border-strong)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                paddingRight: 10,
+                fontSize: 10,
+                fontFamily: 'var(--mono)',
+                color: 'var(--accent)',
+              }}
+            >
+              <span>{formatTimecode(playhead)}</span>
+              <span style={{ color: 'var(--text-muted)', fontSize: 9 }}>Ctrl+Scroll</span>
+            </div>
+
+            <div
+              ref={rulerRef}
+              onMouseDown={startScrubRuler}
+              title="Click or drag along ruler to scrub · Ctrl + Wheel to zoom right at your cursor"
+              style={{
+                width: totalDuration * pxPerSec,
+                height: 24,
+                position: 'relative',
+                borderBottom: '1px solid var(--border-strong)',
+                cursor: 'ew-resize',
+                userSelect: 'none',
+                flexShrink: 0,
+              }}
+            >
+              {(() => {
+                const { majorSec, minorSec } = computeRulerStepSec(pxPerSec);
+                const showTenths = majorSec < 1;
+                const majorSteps = Math.max(1, Math.round(majorSec / minorSec));
+                const totalSteps = Math.min(2400, Math.floor(totalDuration / minorSec));
+                const ticks: Array<{ sec: number; isMajor: boolean }> = [];
+                for (let idx = 0; idx <= totalSteps; idx += 1) {
+                  const sec = Number((idx * minorSec).toFixed(2));
+                  ticks.push({ sec, isMajor: idx % majorSteps === 0 });
+                }
+                return ticks.map(({ sec, isMajor }) => (
                   <div
                     key={sec}
                     style={{
@@ -4104,7 +4368,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                       left: sec * pxPerSec,
                       bottom: 0,
                       height: isMajor ? 12 : 6,
-                      borderLeft: `1px solid ${isMajor ? 'rgba(255,255,255,0.24)' : 'rgba(255,255,255,0.08)'}`,
+                      borderLeft: `1px solid ${isMajor ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.09)'}`,
                     }}
                   >
                     {isMajor && (
@@ -4119,48 +4383,56 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                           whiteSpace: 'nowrap',
                         }}
                       >
-                        {formatRulerMark(sec)}
+                        {formatRulerMark(sec, showTenths)}
                       </span>
                     )}
                   </div>
-                );
-              });
-            })()}
+                ));
+              })()}
 
-            {/* Custom End-of-Video Marker Flag */}
-            {targetDurationSec && (
+              {/* Custom End-of-Video Marker Flag */}
+              {targetDurationSec && (
+                <div
+                  title={`Custom video end (${formatRulerMark(targetDurationSec)})`}
+                  style={{
+                    position: 'absolute',
+                    left: targetDurationSec * pxPerSec,
+                    top: 0,
+                    bottom: -180,
+                    width: 1.5,
+                    background: 'rgba(188, 166, 255, 0.72)',
+                    pointerEvents: 'none',
+                    zIndex: 9,
+                  }}
+                />
+              )}
+
+              {/* Playhead Handle */}
               <div
-                title={`Custom video end (${formatRulerMark(targetDurationSec)})`}
                 style={{
                   position: 'absolute',
-                  left: targetDurationSec * pxPerSec,
-                  top: 0,
-                  bottom: -180,
-                  width: 1.5,
-                  background: 'rgba(188, 166, 255, 0.72)',
+                  left: playhead * pxPerSec - 6,
+                  bottom: -1,
+                  width: 12,
+                  height: 12,
+                  borderRadius: '3px 3px 6px 6px',
+                  background: 'var(--accent)',
+                  boxShadow: '0 0 10px rgba(154, 242, 193, 0.75)',
                   pointerEvents: 'none',
-                  zIndex: 9,
                 }}
               />
-            )}
-
-            {/* Playhead Handle */}
-            <div
-              style={{
-                position: 'absolute',
-                left: playhead * pxPerSec - 6,
-                bottom: -1,
-                width: 12,
-                height: 12,
-                borderRadius: '3px 3px 6px 6px',
-                background: 'var(--accent)',
-                boxShadow: '0 0 10px rgba(154, 242, 193, 0.75)',
-                pointerEvents: 'none',
-              }}
-            />
+            </div>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, position: 'relative' }}>
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+              position: 'relative',
+              width: 132 + totalDuration * pxPerSec,
+            }}
+          >
             {/* Continuous Mint Playhead Line */}
             <div
               aria-hidden="true"
@@ -4203,7 +4475,12 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                 <div key={tr.id} style={{ display: 'flex', alignItems: 'center', height: 30 }}>
                   <div
                     style={{
+                      position: 'sticky',
+                      left: 0,
+                      zIndex: 15,
                       width: 132,
+                      height: 30,
+                      background: 'var(--bg-panel)',
                       fontSize: 11.5,
                       fontWeight: 600,
                       color: isMuted ? 'var(--text-muted)' : 'var(--text-secondary)',
@@ -4349,50 +4626,82 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                             </div>
                           )}
 
-                          {/* Mini Thumbnail Strip for Video Clips */}
+                          {/* Dynamic Filmstrip Thumbnails for Zoomed Video Clips */}
                           {clip.track === 'video' && clip.thumbnailSrc && (
-                            <img
-                              src={clip.thumbnailSrc}
-                              alt=""
-                              draggable={false}
-                              style={{
-                                width: 18,
-                                height: 18,
-                                borderRadius: 3,
-                                objectFit: 'cover',
-                                flexShrink: 0,
-                                border: '1px solid rgba(255,255,255,0.35)',
-                              }}
-                            />
-                          )}
-
-                          {(clip.track === 'audio' || clip.track === 'sfx') && (
                             <span
-                              aria-hidden="true"
                               style={{
                                 display: 'inline-flex',
                                 alignItems: 'center',
-                                gap: 1.5,
-                                height: 14,
-                                opacity: 0.85,
+                                gap: 2,
                                 flexShrink: 0,
                               }}
                             >
-                              {[4, 10, 7, 13, 6, 11, 8, 12, 5, 9].map((h, i) => (
-                                <span
-                                  key={i}
+                              {Array.from({
+                                length: Math.min(8, Math.max(1, Math.floor(clipWidthPx / 110))),
+                              }).map((_, fi) => (
+                                <img
+                                  key={fi}
+                                  src={clip.thumbnailSrc}
+                                  alt=""
+                                  draggable={false}
                                   style={{
-                                    width: 2,
-                                    height: h,
-                                    background: '#FFFFFF',
-                                    borderRadius: 1,
+                                    width: 20,
+                                    height: 18,
+                                    borderRadius: 3,
+                                    objectFit: 'cover',
+                                    flexShrink: 0,
+                                    border: '1px solid rgba(255,255,255,0.35)',
                                   }}
                                 />
                               ))}
                             </span>
                           )}
 
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', flex: 1 }}>
+                          {/* Dynamic Zoom-Responsive Full-Width Audio Waveform */}
+                          {(clip.track === 'audio' || clip.track === 'sfx') && (
+                            <span
+                              aria-hidden="true"
+                              style={{
+                                position: 'absolute',
+                                inset: '3px 10px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 2,
+                                opacity: 0.34,
+                                pointerEvents: 'none',
+                                overflow: 'hidden',
+                              }}
+                            >
+                              {Array.from({
+                                length: Math.min(160, Math.max(8, Math.floor((clipWidthPx - 20) / 4))),
+                              }).map((_, i) => {
+                                const h = 4 + Math.round(Math.abs(Math.sin(i * 0.72 + clip.startSec) * Math.cos(i * 0.29)) * 14);
+                                return (
+                                  <span
+                                    key={i}
+                                    style={{
+                                      width: 2,
+                                      height: h,
+                                      background: '#FFFFFF',
+                                      borderRadius: 1,
+                                      flexShrink: 0,
+                                    }}
+                                  />
+                                );
+                              })}
+                            </span>
+                          )}
+
+                          <span
+                            style={{
+                              position: 'relative',
+                              zIndex: 1,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              flex: 1,
+                              textShadow: '0 1px 4px rgba(0,0,0,0.65)',
+                            }}
+                          >
                             {clip.label}
                           </span>
 

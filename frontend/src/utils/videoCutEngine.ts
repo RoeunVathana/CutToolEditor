@@ -593,18 +593,70 @@ export function secToMinutesSeconds(totalSec: number): { minutes: number; second
   };
 }
 
-export function formatRulerMark(sec: number): string {
-  const total = Math.max(0, Math.round(sec));
+export const TIMELINE_MIN_PX_PER_SEC = 2;
+export const TIMELINE_DEFAULT_PX_PER_SEC = 54;
+export const TIMELINE_MAX_PX_PER_SEC = 360;
+
+export function clampTimelinePxPerSec(px: number): number {
+  if (!Number.isFinite(px)) return TIMELINE_DEFAULT_PX_PER_SEC;
+  return Number(Math.max(TIMELINE_MIN_PX_PER_SEC, Math.min(TIMELINE_MAX_PX_PER_SEC, px)).toFixed(2));
+}
+
+/**
+ * Logarithmic mapping between slider [0..100] and pxPerSec [2..360] so zooming feels
+ * smooth & constant-rate across the entire range — just like CapCut & Premiere Pro.
+ */
+export function sliderToTimelineZoom(sliderVal: number): number {
+  const t = Math.max(0, Math.min(100, sliderVal)) / 100;
+  const minLog = Math.log(TIMELINE_MIN_PX_PER_SEC);
+  const maxLog = Math.log(TIMELINE_MAX_PX_PER_SEC);
+  return clampTimelinePxPerSec(Math.exp(minLog + t * (maxLog - minLog)));
+}
+
+export function timelineZoomToSlider(pxPerSec: number): number {
+  const clamped = clampTimelinePxPerSec(pxPerSec);
+  const minLog = Math.log(TIMELINE_MIN_PX_PER_SEC);
+  const maxLog = Math.log(TIMELINE_MAX_PX_PER_SEC);
+  return Number((((Math.log(clamped) - minLog) / (maxLog - minLog)) * 100).toFixed(1));
+}
+
+/**
+ * Compute new `scrollLeft` so the focal point `anchorSec` stays locked at the exact
+ * same horizontal viewport offset (`anchorOffsetPx`) after changing `pxPerSec`.
+ */
+export function computeFocalZoomScrollLeft(
+  newPxPerSec: number,
+  anchorSec: number,
+  anchorOffsetPx: number
+): number {
+  return Math.max(0, Math.round(anchorSec * newPxPerSec - anchorOffsetPx));
+}
+
+export function formatRulerMark(sec: number, showTenths = false): string {
+  const safe = Math.max(0, sec);
+  if (showTenths) {
+    const m = Math.floor(safe / 60);
+    const rem = safe - m * 60;
+    const whole = Math.floor(rem);
+    const tenths = Math.round((rem - whole) * 10);
+    if (tenths === 10) {
+      return `${m}:${String(whole + 1).padStart(2, '0')}.0`;
+    }
+    return `${m}:${String(whole).padStart(2, '0')}.${tenths}`;
+  }
+  const total = Math.round(safe);
   const m = Math.floor(total / 60);
   const s = String(total % 60).padStart(2, '0');
   return `${m}:${s}`;
 }
 
 /**
- * Choose clean major tick spacing (in seconds) based on timeline zoom so multi-minute
- * timelines (1m, 5m, 10m, 30m) stay legible and fast to render.
+ * Choose clean major & minor tick spacing (in seconds) based on timeline zoom —
+ * from 60-minute overview all the way down to 0.1s frame-level precision.
  */
 export function computeRulerStepSec(pxPerSec: number): { majorSec: number; minorSec: number } {
+  if (pxPerSec >= 180) return { majorSec: 0.5, minorSec: 0.1 };
+  if (pxPerSec >= 85) return { majorSec: 1, minorSec: 0.25 };
   if (pxPerSec >= 42) return { majorSec: 2, minorSec: 1 };
   if (pxPerSec >= 18) return { majorSec: 5, minorSec: 1 };
   if (pxPerSec >= 8) return { majorSec: 10, minorSec: 5 };

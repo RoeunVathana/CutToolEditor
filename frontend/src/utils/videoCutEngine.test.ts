@@ -4,6 +4,7 @@ import {
   applyTransitionEasing,
   clampVideoDurationSec,
   computeClipAnimationFrame,
+  computeFocalZoomScrollLeft,
   computeOverlayAnimationFrame,
   computeRulerStepSec,
   computeSourcePlaybackTime,
@@ -14,8 +15,12 @@ import {
   minutesSecondsToSec,
   rippleDeleteClip,
   secToMinutesSeconds,
+  sliderToTimelineZoom,
   snapTimeToTargets,
   splitClipAtTime,
+  TIMELINE_MAX_PX_PER_SEC,
+  TIMELINE_MIN_PX_PER_SEC,
+  timelineZoomToSlider,
   trimClipLeft,
   trimClipRight,
   trimLeftToPlayhead,
@@ -163,5 +168,22 @@ describe('videoCutEngine — CapCut-style splitting, trimming, ripple delete & p
     const junctions = findVideoCutJunctions(sampleClips);
     expect(junctions).toHaveLength(1);
     expect(junctions[0]).toMatchObject({ cutSec: 10, prevClipId: 'v1', nextClipId: 'v2' });
+  });
+
+  it('computes logarithmic CapCut timeline zoom, focal-point anchoring, and sub-second ruler ticks', () => {
+    expect(sliderToTimelineZoom(0)).toBe(TIMELINE_MIN_PX_PER_SEC);
+    expect(sliderToTimelineZoom(100)).toBe(TIMELINE_MAX_PX_PER_SEC);
+    const midPx = sliderToTimelineZoom(50);
+    expect(midPx).toBeGreaterThan(20);
+    expect(midPx).toBeLessThan(35);
+    expect(timelineZoomToSlider(midPx)).toBeCloseTo(50, 0);
+
+    // Anchoring 4.5s at 240px from left viewport edge at 200px/s -> scrollLeft = 900 - 240 = 660
+    expect(computeFocalZoomScrollLeft(200, 4.5, 240)).toBe(660);
+    expect(computeFocalZoomScrollLeft(20, 1, 200)).toBe(0);
+
+    expect(computeRulerStepSec(200)).toEqual({ majorSec: 0.5, minorSec: 0.1 });
+    expect(computeRulerStepSec(100)).toEqual({ majorSec: 1, minorSec: 0.25 });
+    expect(formatRulerMark(4.5, true)).toBe('0:04.5');
   });
 });
