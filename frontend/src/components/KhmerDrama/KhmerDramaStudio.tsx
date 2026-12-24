@@ -963,139 +963,6 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     }
   };
 
-  const handleSplitActiveBeat = () => {
-    const target = activeRecapBeat || recapSegments[0];
-    if (!target) {
-      flashToast('No scene beat to split — add or generate a scene first.');
-      return;
-    }
-    const halfDur = Math.max(1500, Math.round(target.estimated_duration_ms / 2));
-    const clip = target.source_clips[0] || { start_ms: 0, end_ms: 4000 };
-    const midSrc = Math.round((clip.start_ms + clip.end_ms) / 2);
-    const words = target.narration_km.trim().split(/\s+/);
-    const midWord = Math.max(1, Math.floor(words.length / 2));
-    const firstText = words.length > 1 ? words.slice(0, midWord).join(' ') : target.narration_km;
-    const secondText = words.length > 1 ? words.slice(midWord).join(' ') : target.narration_km;
-
-    const partA: DramaRecapSegment = {
-      ...target,
-      estimated_duration_ms: halfDur,
-      narration_km: firstText,
-      source_clips: [{ start_ms: clip.start_ms, end_ms: Math.max(clip.start_ms + 500, midSrc) }],
-    };
-    const partB: DramaRecapSegment = {
-      ...target,
-      segment_id: `${target.segment_id}_b_${Date.now().toString(36).slice(-3)}`,
-      estimated_duration_ms: halfDur,
-      narration_km: secondText,
-      source_clips: [{ start_ms: midSrc, end_ms: Math.max(midSrc + 500, clip.end_ms) }],
-      audioUrl: undefined,
-    };
-
-    updateRecapWithUndo((prev) => {
-      const idx = prev.findIndex((r) => r.segment_id === target.segment_id);
-      if (idx < 0) return prev;
-      return [...prev.slice(0, idx), partA, partB, ...prev.slice(idx + 1)];
-    });
-    flashToast(`Split ${target.segment_id} into 2 clips (CapCut Ctrl+B)`);
-  };
-
-  // Global CapCut-style Keyboard Shortcuts (safely ignores form inputs/textareas)
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const isTyping =
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable);
-      if (isTyping) return;
-
-      const key = e.key.toLowerCase();
-      const mod = e.ctrlKey || e.metaKey;
-
-      if (e.code === 'Space') {
-        e.preventDefault();
-        setIsPlaying((p) => !p);
-      } else if (key === 'k') {
-        e.preventDefault();
-        setIsPlaying(false);
-      } else if (key === 'j') {
-        e.preventDefault();
-        seekToMs(playheadMs - 2000);
-      } else if (key === 'l') {
-        e.preventDefault();
-        seekToMs(playheadMs + 2000);
-      } else if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        seekToMs(playheadMs - (e.shiftKey ? 5000 : 500));
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        seekToMs(playheadMs + (e.shiftKey ? 5000 : 500));
-      } else if (e.key === 'Home') {
-        e.preventDefault();
-        seekToMs(0);
-      } else if ((mod && key === 'b') || (!mod && key === 'b')) {
-        e.preventDefault();
-        handleSplitActiveBeat();
-      } else if (e.key === 'Delete' || e.key === 'Backspace') {
-        e.preventDefault();
-        handleDeleteActiveBeat();
-      } else if (mod && key === 'z' && !e.shiftKey) {
-        e.preventDefault();
-        const prevSnap = scriptHistoryPast[scriptHistoryPast.length - 1];
-        if (prevSnap) {
-          setScriptHistoryPast((h) => h.slice(0, -1));
-          setScriptHistoryFuture((f) => [recapSegments, ...f.slice(0, 19)]);
-          setRecapSegments(prevSnap);
-          flashToast('Undo (Ctrl+Z)');
-        }
-      } else if ((mod && key === 'y') || (mod && e.shiftKey && key === 'z')) {
-        e.preventDefault();
-        const nextSnap = scriptHistoryFuture[0];
-        if (nextSnap) {
-          setScriptHistoryFuture((f) => f.slice(1));
-          setScriptHistoryPast((h) => [...h.slice(-19), recapSegments]);
-          setRecapSegments(nextSnap);
-          flashToast('Redo (Ctrl+Y)');
-        }
-      } else if (mod && (e.key === '=' || e.key === '+')) {
-        e.preventDefault();
-        setTimelineZoom((z) => Math.min(3, Number((z + 0.2).toFixed(2))));
-      } else if (mod && e.key === '-') {
-        e.preventDefault();
-        setTimelineZoom((z) => Math.max(0.5, Number((z - 0.2).toFixed(2))));
-      } else if (mod && e.key === '0') {
-        e.preventDefault();
-        setTimelineZoom(1);
-        setStageZoom(1);
-      } else if (e.shiftKey && key === 'z') {
-        e.preventDefault();
-        setTimelineZoom(1);
-        setStageZoom(1);
-        flashToast('Zoom Fit 100% (Shift+Z)');
-      } else if (!mod && key === 'm') {
-        e.preventDefault();
-        setMutedTracks((prev) => ({ ...prev, narration: !prev.narration }));
-      } else if (!mod && key === 'f') {
-        e.preventDefault();
-        setBigPreview((v) => !v);
-      } else if (mod && key === 'e') {
-        e.preventDefault();
-        setShowExportModal(true);
-      } else if (e.key === '?') {
-        e.preventDefault();
-        setShowShortcutsModal((v) => !v);
-      } else if (e.key === 'Escape') {
-        setShowShortcutsModal(false);
-        setShowExportModal(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  });
-
   const handleAddRecapBeat = () => {
     const idx = recapSegments.length + 1;
     const startMs = Math.min(Math.max(0, mediaDurationMs - 3000), playheadMs);
@@ -1359,6 +1226,139 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     setRecapSegments(updater);
     setPipelineSteps((prev) => invalidateDownstreamSteps(5, prev));
   };
+
+  const handleSplitActiveBeat = () => {
+    const target = activeRecapBeat || recapSegments[0];
+    if (!target) {
+      flashToast('No scene beat to split — add or generate a scene first.');
+      return;
+    }
+    const halfDur = Math.max(1500, Math.round(target.estimated_duration_ms / 2));
+    const clip = target.source_clips[0] || { start_ms: 0, end_ms: 4000 };
+    const midSrc = Math.round((clip.start_ms + clip.end_ms) / 2);
+    const words = target.narration_km.trim().split(/\s+/);
+    const midWord = Math.max(1, Math.floor(words.length / 2));
+    const firstText = words.length > 1 ? words.slice(0, midWord).join(' ') : target.narration_km;
+    const secondText = words.length > 1 ? words.slice(midWord).join(' ') : target.narration_km;
+
+    const partA: DramaRecapSegment = {
+      ...target,
+      estimated_duration_ms: halfDur,
+      narration_km: firstText,
+      source_clips: [{ start_ms: clip.start_ms, end_ms: Math.max(clip.start_ms + 500, midSrc) }],
+    };
+    const partB: DramaRecapSegment = {
+      ...target,
+      segment_id: `${target.segment_id}_b_${Date.now().toString(36).slice(-3)}`,
+      estimated_duration_ms: halfDur,
+      narration_km: secondText,
+      source_clips: [{ start_ms: midSrc, end_ms: Math.max(midSrc + 500, clip.end_ms) }],
+      audioUrl: undefined,
+    };
+
+    updateRecapWithUndo((prev) => {
+      const idx = prev.findIndex((r) => r.segment_id === target.segment_id);
+      if (idx < 0) return prev;
+      return [...prev.slice(0, idx), partA, partB, ...prev.slice(idx + 1)];
+    });
+    flashToast(`Split ${target.segment_id} into 2 clips (CapCut Ctrl+B)`);
+  };
+
+  // Global CapCut-style Keyboard Shortcuts (safely ignores form inputs/textareas)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (isTyping) return;
+
+      const key = e.key.toLowerCase();
+      const mod = e.ctrlKey || e.metaKey;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setIsPlaying((p) => !p);
+      } else if (key === 'k') {
+        e.preventDefault();
+        setIsPlaying(false);
+      } else if (key === 'j') {
+        e.preventDefault();
+        seekToMs(playheadMs - 2000);
+      } else if (key === 'l') {
+        e.preventDefault();
+        seekToMs(playheadMs + 2000);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        seekToMs(playheadMs - (e.shiftKey ? 5000 : 500));
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        seekToMs(playheadMs + (e.shiftKey ? 5000 : 500));
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        seekToMs(0);
+      } else if ((mod && key === 'b') || (!mod && key === 'b')) {
+        e.preventDefault();
+        handleSplitActiveBeat();
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        handleDeleteActiveBeat();
+      } else if (mod && key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        const prevSnap = scriptHistoryPast[scriptHistoryPast.length - 1];
+        if (prevSnap) {
+          setScriptHistoryPast((h) => h.slice(0, -1));
+          setScriptHistoryFuture((f) => [recapSegments, ...f.slice(0, 19)]);
+          setRecapSegments(prevSnap);
+          flashToast('Undo (Ctrl+Z)');
+        }
+      } else if ((mod && key === 'y') || (mod && e.shiftKey && key === 'z')) {
+        e.preventDefault();
+        const nextSnap = scriptHistoryFuture[0];
+        if (nextSnap) {
+          setScriptHistoryFuture((f) => f.slice(1));
+          setScriptHistoryPast((h) => [...h.slice(-19), recapSegments]);
+          setRecapSegments(nextSnap);
+          flashToast('Redo (Ctrl+Y)');
+        }
+      } else if (mod && (e.key === '=' || e.key === '+')) {
+        e.preventDefault();
+        setTimelineZoom((z) => Math.min(3, Number((z + 0.2).toFixed(2))));
+      } else if (mod && e.key === '-') {
+        e.preventDefault();
+        setTimelineZoom((z) => Math.max(0.5, Number((z - 0.2).toFixed(2))));
+      } else if (mod && e.key === '0') {
+        e.preventDefault();
+        setTimelineZoom(1);
+        setStageZoom(1);
+      } else if (e.shiftKey && key === 'z') {
+        e.preventDefault();
+        setTimelineZoom(1);
+        setStageZoom(1);
+        flashToast('Zoom Fit 100% (Shift+Z)');
+      } else if (!mod && key === 'm') {
+        e.preventDefault();
+        setMutedTracks((prev) => ({ ...prev, narration: !prev.narration }));
+      } else if (!mod && key === 'f') {
+        e.preventDefault();
+        setBigPreview((v) => !v);
+      } else if (mod && key === 'e') {
+        e.preventDefault();
+        setShowExportModal(true);
+      } else if (e.key === '?') {
+        e.preventDefault();
+        setShowShortcutsModal((v) => !v);
+      } else if (e.key === 'Escape') {
+        setShowShortcutsModal(false);
+        setShowExportModal(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   const handleClearEverything = () => {
     setIsPlaying(false);
