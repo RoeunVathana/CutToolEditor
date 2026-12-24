@@ -1,7 +1,7 @@
 import type { StudioProject } from '../types/studio';
 
 export type StudioEditorMode = StudioProject['mode'];
-export type AppView = 'dashboard' | 'gallery' | 'editor' | 'admin';
+export type AppView = 'dashboard' | 'gallery' | 'editor' | 'admin' | 'drama';
 export type DashboardTab = 'active' | 'favorites' | 'templates' | 'trash';
 
 export interface StudioRoute {
@@ -14,7 +14,7 @@ export interface StudioRoute {
 
 const ROUTE_STORAGE_KEY = 'cuttool_last_route_v1';
 const VALID_DASHBOARD_TABS: DashboardTab[] = ['active', 'favorites', 'templates', 'trash'];
-const VALID_EDITOR_MODES: StudioEditorMode[] = ['design', 'video', 'audio', 'template'];
+const VALID_EDITOR_MODES: StudioEditorMode[] = ['design', 'video', 'audio', 'template', 'drama'];
 
 export const DEFAULT_STUDIO_ROUTE: StudioRoute = {
   view: 'dashboard',
@@ -45,6 +45,10 @@ export function parseStudioHash(rawHash: string): StudioRoute | null {
     return { view: 'admin', dashboardTab: 'active', projectId: null };
   }
 
+  if (head === 'drama') {
+    return { view: 'drama', dashboardTab: 'active', projectId: null };
+  }
+
   if (head === 'dashboard') {
     const rawTab = parts[1] as DashboardTab | undefined;
     const tab: DashboardTab =
@@ -73,6 +77,7 @@ export function parseStudioHash(rawHash: string): StudioRoute | null {
 export function buildStudioHash(route: StudioRoute): string {
   if (route.view === 'gallery') return '#/gallery';
   if (route.view === 'admin') return '#/admin';
+  if (route.view === 'drama') return '#/drama';
 
   if (route.view === 'editor' && route.projectId) {
     const idSeg = encodeURIComponent(route.projectId);

@@ -119,6 +119,30 @@ CREATE TABLE IF NOT EXISTS studio_templates (
   uploaded_by TEXT NOT NULL DEFAULT 'admin',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS drama_glossary_entries (
+  id TEXT PRIMARY KEY,
+  series_name TEXT NOT NULL DEFAULT 'Default Series',
+  zh TEXT NOT NULL,
+  km TEXT NOT NULL,
+  gender TEXT NOT NULL DEFAULT 'neutral',
+  role TEXT NOT NULL DEFAULT 'character',
+  voice TEXT NOT NULL DEFAULT 'km-KH-PisethNeural',
+  notes TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS drama_jobs (
+  id TEXT PRIMARY KEY,
+  mode TEXT NOT NULL DEFAULT 'recap',
+  title TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'queued',
+  progress INTEGER NOT NULL DEFAULT 0,
+  payload_json JSONB NOT NULL,
+  result_json JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `;
 
 export async function initDatabase(): Promise<boolean> {

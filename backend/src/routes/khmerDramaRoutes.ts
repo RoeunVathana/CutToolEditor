@@ -1,0 +1,236 @@
+import { Router, type Request, type Response } from 'express';
+import { isDbConnected, pool } from '../db/postgres';
+import {
+  detectDramaCapabilities,
+  generateStoryRecapPlan,
+  synthesizeKhmerVoice,
+  translateSubtitlesZeroDrift,
+  type DramaGlossaryEntry,
+  type SubtitleSegmentInput,
+} from '../services/khmerDramaService';
+
+const router = Router();
+
+const memoryGlossary: DramaGlossaryEntry[] = [
+  {
+    id: 'gloss-001',
+    seriesName: 'The Hidden Heir',
+    zh: '林凡',
+    km: 'លីន ហ្វាន',
+    gender: 'male',
+    role: 'main_character',
+    voice: 'km-KH-PisethNeural',
+    notes: 'Protagonist — speaks calmly and confidently',
+  },
+  {
+    id: 'gloss-002',
+    seriesName: 'The Hidden Heir',
+    zh: '陈总',
+    km: 'ថៅកែ ឈិន',
+    gender: 'male',
+    role: 'boss',
+    voice: 'km-KH-PisethNeural',
+    notes: 'Corporate director',
+  },
+  {
+    id: 'gloss-003',
+    seriesName: 'The Hidden Heir',
+    zh: '苏晴',
+    km: 'ស៊ូ ឈីង',
+    gender: 'female',
+    role: 'female_lead',
+    voice: 'km-KH-SreymomNeural',
+    notes: 'Female lead',
+  },
+];
+
+router.get('/capabilities', async (_req: Request, res: Response) => {
+  try {
+    const caps = await detectDramaCapabilities();
+    res.json({ data: caps });
+  } catch (err) {
+    res.status(500).json({
+      error: {
+        code: 'CAPABILITIES_ERROR',
+        message: err instanceof Error ? err.message : 'Failed to probe capabilities',
+      },
+    });
+  }
+});
+
+router.get('/glossary', async (req: Request, res: Response) => {
+  const series = typeof req.query.series === 'string' ? req.query.series.trim() : '';
+  if (isDbConnected() && pool) {
+    try {
+      const sql = series
+        ? 'SELECT id, series_name AS "seriesName", zh, km, gender, role, voice, notes FROM drama_glossary_entries WHERE series_name = $1 ORDER BY created_at ASC'
+        : 'SELECT id, series_name AS "seriesName", zh, km, gender, role, voice, notes FROM drama_glossary_entries ORDER BY created_at ASC';
+      const result = series ? await pool.query(sql, [series]) : await pool.query(sql);
+      if (result.rows.length > 0) {
+        return res.json({ data: { entries: result.rows, source: 'postgresql' } });
+      }
+    } catch {
+      // Fallback to in-memory seed
+    }
+  }
+  const filtered = series
+    ? memoryGlossary.filter((g) => g.seriesName === series)
+    : memoryGlossary;
+  return res.json({ data: { entries: filtered, source: 'memory' } });
+});
+
+router.post('/glossary', async (req: Request, res: Response) => {
+  const body = req.body as Partial<DramaGlossaryEntry>;
+  const zh = String(body.zh || '').trim();
+  const km = String(body.km || '').trim();
+  if (!zh || !km) {
+    return res.status(400).json({
+      error: { code: 'VALIDATION_ERROR', message: 'Both Chinese (zh) and Khmer (km) terms are required.' },
+    });
+  }
+
+  const entry: DramaGlossaryEntry = {
+    id: body.id || `gloss-${Date.now()}`,
+    seriesName: String(body.seriesName || 'Default Series').trim(),
+    zh,
+    km,
+    gender: body.gender === 'female' || body.gender === 'male' ? body.gender : 'neutral',
+    role: String(body.role || 'character').trim(),
+    voice: String(body.voice || 'km-KH-PisethNeural').trim(),
+    notes: String(body.notes || '').trim(),
+  };
+
+  if (isDbConnected() && pool) {
+    try {
+      await pool.query(
+        `INSERT INTO drama_glossary_entries (id, series_name, zh, km, gender, role, voice, notes)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         ON CONFLICT (id) DO UPDATE SET
+           series_name = EXCLUDED.series_name,
+           zh = EXCLUDED.zh,
+           km = EXCLUDED.km,
+           gender = EXCLUDED.gender,
+           role = EXCLUDED.role,
+           voice = EXCLUDED.voice,
+           notes = EXCLUDED.notes`,
+        [entry.id, entry.seriesName, entry.zh, entry.km, entry.gender, entry.role, entry.voice, entry.notes || '']
+      );
+      return res.status(201).json({ data: { entry } });
+    } catch {
+      // Fallback below
+    }
+  }
+
+  const idx = memoryGlossary.findIndex((g) => g.id === entry.id);
+  if (idx >= 0) memoryGlossary[idx] = entry;
+  else memoryGlossary.push(entry);
+  return res.status(201).json({ data: { entry } });
+});
+
+router.delete('/glossary/:id', async (req: Request, res: Response) => {
+  const id = String(req.params.id || '').trim();
+  if (!id) {
+    return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Missing glossary ID' } });
+  }
+  if (isDbConnected() && pool) {
+    try {
+      await pool.query('DELETE FROM drama_glossary_entries WHERE id = $1', [id]);
+    } catch {
+      // continue
+    }
+  }
+  const idx = memoryGlossary.findIndex((g) => g.id === id);
+  if (idx >= 0) memoryGlossary.splice(idx, 1);
+  return res.json({ data: { deletedId: id } });
+});
+
+router.post('/translate-subtitles', async (req: Request, res: Response) => {
+  const body = req.body as {
+    segments?: SubtitleSegmentInput[];
+    glossary?: DramaGlossaryEntry[];
+    style?: string;
+  };
+  if (!Array.isArray(body.segments) || body.segments.length === 0) {
+    return res.status(400).json({
+      error: { code: 'VALIDATION_ERROR', message: 'segments array is required.' },
+    });
+  }
+
+  try {
+    const result = await translateSubtitlesZeroDrift({
+      segments: body.segments,
+      glossary: Array.isArray(body.glossary) ? body.glossary : memoryGlossary,
+      ...(body.style ? { style: body.style } : {}),
+    });
+    return res.json({ data: result });
+  } catch (err) {
+    return res.status(500).json({
+      error: {
+        code: 'TRANSLATE_ERROR',
+        message: err instanceof Error ? err.message : 'Subtitle translation failed',
+      },
+    });
+  }
+});
+
+router.post('/generate-recap', async (req: Request, res: Response) => {
+  const body = req.body as {
+    title?: string;
+    style?: string;
+    targetDurationSec?: number;
+    mediaDurationMs?: number;
+    segments?: SubtitleSegmentInput[];
+    glossary?: DramaGlossaryEntry[];
+  };
+  const title = String(body.title || 'Chinese Drama Episode').trim();
+  const style = String(body.style || 'Cinematic').trim();
+  const targetDurationSec = Math.max(30, Math.min(1800, Number(body.targetDurationSec) || 180));
+  const mediaDurationMs = Math.max(15000, Number(body.mediaDurationMs) || 180000);
+
+  try {
+    const result = await generateStoryRecapPlan({
+      title,
+      style,
+      targetDurationSec,
+      mediaDurationMs,
+      segments: Array.isArray(body.segments) ? body.segments : [],
+      glossary: Array.isArray(body.glossary) ? body.glossary : memoryGlossary,
+    });
+    return res.json({ data: result });
+  } catch (err) {
+    return res.status(500).json({
+      error: {
+        code: 'RECAP_ERROR',
+        message: err instanceof Error ? err.message : 'Story recap generation failed',
+      },
+    });
+  }
+});
+
+router.post('/tts', async (req: Request, res: Response) => {
+  const body = req.body as { text?: string; voice?: string; rate?: string; pitch?: string };
+  const text = String(body.text || '').trim();
+  if (!text) {
+    return res.status(400).json({
+      error: { code: 'VALIDATION_ERROR', message: 'Text is required for voice synthesis.' },
+    });
+  }
+  try {
+    const result = await synthesizeKhmerVoice({
+      text,
+      voice: String(body.voice || 'km-KH-PisethNeural'),
+      ...(body.rate ? { rate: body.rate } : {}),
+      ...(body.pitch ? { pitch: body.pitch } : {}),
+    });
+    return res.json({ data: result });
+  } catch (err) {
+    return res.status(500).json({
+      error: {
+        code: 'TTS_ERROR',
+        message: err instanceof Error ? err.message : 'Voice synthesis failed',
+      },
+    });
+  }
+});
+
+export default router;

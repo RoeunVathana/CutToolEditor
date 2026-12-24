@@ -24,6 +24,7 @@ import { StudioDialogModal, type StudioDialogConfig } from './components/Modals/
 import { StudioAlertToast } from './components/Modals/StudioAlertToast';
 import { StudioLoadingScreen } from './components/Modals/StudioLoadingScreen';
 import { EditorWorkspace } from './components/Editor/EditorWorkspace';
+import { KhmerDramaStudio } from './components/KhmerDrama/KhmerDramaStudio';
 import {
   deleteProjectInDb,
   fetchProjectsFromDb,
@@ -629,7 +630,30 @@ export function App() {
 
   return (
     <>
-      {effectiveView === 'gallery' ? (
+      {effectiveView === 'drama' ? (
+        <KhmerDramaStudio
+          onBack={() => setView('dashboard')}
+          onSendToVideoEditor={({ title, clips, aspectRatio }) => {
+            const dims =
+              aspectRatio === '9:16'
+                ? { width: 1080, height: 1920 }
+                : aspectRatio === '1:1'
+                  ? { width: 1080, height: 1080 }
+                  : aspectRatio === '4:5'
+                    ? { width: 1080, height: 1350 }
+                    : { width: 1920, height: 1080 };
+            const base = createBlankProject({
+              name: `${title} (Khmer Recap)`,
+              width: dims.width,
+              height: dims.height,
+              unit: 'px',
+              mode: 'video',
+              formatLabel: `${dims.width} × ${dims.height} px · ${aspectRatio}`,
+            });
+            openProject({ ...base, videoClips: clips });
+          }}
+        />
+      ) : effectiveView === 'gallery' ? (
         <TemplateGallery
           favoriteTemplateIds={favoriteTemplateIds}
           onBack={() => setView('dashboard')}
@@ -647,6 +671,7 @@ export function App() {
           onOpenCreateNew={(tab = 'template') => setCreateModalTab(tab)}
           onCreateProject={(proj) => openProject(proj)}
           onOpenGallery={() => setView('gallery')}
+          onOpenKhmerDrama={() => setView('drama')}
           onOpenAdmin={(nextAdminTab = 'projects') => {
             if (!getRolePermissions(userRole).canAccessAdmin) {
               showAppToast('Admin Dashboard requires Owner role. Switch to Owner in the left sidebar.');

@@ -919,7 +919,7 @@ export function createBlankProject(opts: {
   width: number;
   height: number;
   unit: 'px' | 'in' | 'mm';
-  mode: 'design' | 'video' | 'audio' | 'template';
+  mode: StudioProject['mode'];
   formatLabel: string;
   background?: string;
   fps?: number;

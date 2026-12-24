@@ -2,7 +2,7 @@ import type { EditorState, ExportSnapshot } from './editor';
 
 export type Unit = 'px' | 'in' | 'mm';
 
-export type ProjectMode = 'design' | 'video' | 'audio' | 'template';
+export type ProjectMode = 'design' | 'video' | 'audio' | 'template' | 'drama';
 
 export type UserRole = 'owner' | 'editor' | 'reviewer' | 'viewer';
 

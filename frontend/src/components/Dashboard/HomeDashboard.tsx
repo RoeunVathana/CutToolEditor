@@ -88,6 +88,7 @@ interface HomeDashboardProps {
   onOpenCreateNew: (initialTab?: 'template' | 'blank' | 'import' | 'campaign') => void;
   onCreateProject: (project: StudioProject) => void;
   onOpenGallery: () => void;
+  onOpenKhmerDrama?: () => void;
   onOpenAdmin: (initialTab?: 'projects' | 'templates') => void;
   onOpenProject: (projectId: string) => void;
   onDuplicateProject: (projectId: string) => void;
@@ -125,6 +126,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   onChangeRole,
   onOpenCreateNew,
   onCreateProject,
+  onOpenKhmerDrama,
   onOpenAdmin,
   onOpenProject,
   onDuplicateProject,
@@ -1146,6 +1148,21 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           </span>
           <span>Magic Lab</span>
         </button>
+
+        {onOpenKhmerDrama && (
+          <button
+            type="button"
+            className="ct-rail-item"
+            onClick={onOpenKhmerDrama}
+            title="KhmerDrama AI Studio — Chinese Drama Recap, Dubbing & Subtitles"
+          >
+            <span className="ct-rail-new-pill">AI</span>
+            <span className="ct-rail-icon-box">
+              <Film size={19} color="#9AF2C1" />
+            </span>
+            <span>Drama AI</span>
+          </button>
+        )}
 
         <div className="ct-rail-desktop-only" style={{ position: 'relative' }}>
           <button
