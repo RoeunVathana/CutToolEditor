@@ -1763,7 +1763,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
               ))}
             </div>
 
-            <div style={{ flex: 1, overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div className="kd-sidebar-scroll">
               {/* MEDIA IMPORT */}
               {leftTab === 'media' && (
                 <>
@@ -2741,7 +2741,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
               </div>
             </div>
 
-            <div style={{ flex: 1, overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 11 }}>
+            <div className="kd-sidebar-scroll" style={{ gap: 11 }}>
               {rightTab === 'settings' && (
                 <>
                   <div className="panel-section">
