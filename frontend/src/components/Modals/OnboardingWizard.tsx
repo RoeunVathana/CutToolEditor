@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ArrowRight, FilePlus2, Film, Layers, Music, Sparkles, X } from 'lucide-react';
 import type { TemplateItem } from '../../types/studio';
 import { TEMPLATE_GALLERY } from '../../data/presets';
+import { CutToolLogo } from '../Brand/CutToolLogo';
 
 type GoalId = 'social' | 'product' | 'video' | 'audio' | 'presentation' | 'template';
 
@@ -86,24 +87,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
           }}
         >
           <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
-            <div
-              style={{
-                width: 42,
-                height: 42,
-                borderRadius: 11,
-                background: 'linear-gradient(135deg, #9AF2C1 0%, #BCA6FF 100%)',
-                color: '#090B0F',
-                fontWeight: 900,
-                fontSize: 19,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                boxShadow: '0 8px 20px rgba(154, 242, 193, 0.25)',
-                flexShrink: 0,
-              }}
-            >
-              C
-            </div>
+            <CutToolLogo size={46} />
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span style={{ fontWeight: 800, fontSize: 19, letterSpacing: '-0.02em' }}>

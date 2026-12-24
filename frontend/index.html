@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/cuttool-logo.svg" />
     <title>CutTool Studio — Visual &amp; Video Design Editor</title>
     <style>
       html, body {
@@ -42,16 +43,12 @@
         animation: prebootSpin 1.4s linear infinite;
       }
       .preboot-logo {
-        width: 56px;
-        height: 56px;
+        width: 58px;
+        height: 58px;
         border-radius: 16px;
-        background: linear-gradient(135deg, #9AF2C1 0%, #5EEAD4 50%, #BCA6FF 100%);
-        color: #060911;
-        font-size: 28px;
-        font-weight: 900;
         display: grid;
         place-items: center;
-        box-shadow: 0 12px 34px rgba(154, 242, 193, 0.35);
+        filter: drop-shadow(0 12px 28px rgba(154, 242, 193, 0.35));
       }
       .preboot-title {
         font-size: 16px;
@@ -70,7 +67,9 @@
       <div class="preboot-splash" role="status" aria-label="Loading CutTool Studio">
         <div class="preboot-orb">
           <div class="preboot-ring"></div>
-          <div class="preboot-logo">C</div>
+          <div class="preboot-logo">
+            <img src="/cuttool-logo.svg" alt="CutTool Studio" width="58" height="58" />
+          </div>
         </div>
         <div class="preboot-title">CutTool Studio</div>
       </div>

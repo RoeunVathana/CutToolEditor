@@ -99,6 +99,7 @@ import type { ProjectStatus } from '../../types/studio';
 import { StudioCanvas } from '../Canvas/StudioCanvas';
 import { LayersPanel } from './LayersPanel';
 import { MediaLibraryPanel } from './MediaLibraryPanel';
+import { CutToolLogo } from '../Brand/CutToolLogo';
 import { PropertiesPanel } from './PropertiesPanel';
 import { ObjectImageEditorModal } from './ObjectImageEditorModal';
 import { VideoTimeline } from '../Timeline/VideoTimeline';
@@ -1711,8 +1712,19 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           boxShadow: '0 8px 28px rgba(0, 0, 0, 0.35)',
         }}
       >
-        {/* Left: Back + Editable Title + Status Pill */}
+        {/* Left: Brand Mark + Back + Editable Title + Status Pill */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0, flexShrink: 1 }}>
+          <button
+            type="button"
+            onClick={() => {
+              if (hasUnsavedChanges) setShowExitGuard(true);
+              else onBackToDashboard();
+            }}
+            title="CutTool Studio — Back to Dashboard"
+            style={{ padding: 0, background: 'transparent', border: 'none', cursor: 'pointer', flexShrink: 0 }}
+          >
+            <CutToolLogo size={28} glow={false} />
+          </button>
           <button
             className="btn btn-secondary btn-sm"
             onClick={() => {

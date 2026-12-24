@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <defs>
+    <linearGradient id="ctBg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#172238" />
+      <stop offset="55%" stop-color="#0C1220" />
+      <stop offset="100%" stop-color="#070B13" />
+    </linearGradient>
+    <linearGradient id="ctRim" x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9AF2C1" stop-opacity="0.88" />
+      <stop offset="50%" stop-color="#5EEAD4" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#BCA6FF" stop-opacity="0.88" />
+    </linearGradient>
+    <radialGradient id="ctGlow" cx="30%" cy="24%" r="72%">
+      <stop offset="0%" stop-color="#9AF2C1" stop-opacity="0.22" />
+      <stop offset="55%" stop-color="#BCA6FF" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#070B13" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="ctArc" x1="16" y1="14" x2="46" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A7F3D0" />
+      <stop offset="46%" stop-color="#5EEAD4" />
+      <stop offset="100%" stop-color="#BCA6FF" />
+    </linearGradient>
+    <linearGradient id="ctBlade" x1="14" y1="44" x2="49" y2="19" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9AF2C1" stop-opacity="0" />
+      <stop offset="28%" stop-color="#FFFFFF" stop-opacity="0.95" />
+      <stop offset="72%" stop-color="#9AF2C1" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#BCA6FF" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="ctSpark" x1="36" y1="26" x2="47" y2="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="55%" stop-color="#9AF2C1" />
+      <stop offset="100%" stop-color="#BCA6FF" />
+    </linearGradient>
+    <mask id="ctCutMask">
+      <rect width="64" height="64" fill="#FFFFFF" />
+      <line x1="10" y1="46" x2="52" y2="17" stroke="#000000" stroke-width="4.4" stroke-linecap="round" />
+    </mask>
+  </defs>
+
+  <!-- Obsidian Squircle Container -->
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#ctBg)" />
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#ctGlow)" />
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" stroke="url(#ctRim)" stroke-width="1.5" />
+
+  <!-- Bold Precision-Cut "C" Arc -->
+  <path
+    d="M 43.5 21.6 A 15.5 15.5 0 1 0 43.5 42.4"
+    stroke="url(#ctArc)"
+    stroke-width="8.2"
+    stroke-linecap="round"
+    mask="url(#ctCutMask)"
+  />
+
+  <!-- Diagonal Razor-Blade Light Beam -->
+  <line x1="14" y1="43.5" x2="48.5" y2="19.5" stroke="url(#ctBlade)" stroke-width="2" stroke-linecap="round" />
+
+  <!-- 4-Point AI Creative Spark inside Aperture -->
+  <path
+    d="M 41.5 25.5 Q 41.5 32 48 32 Q 41.5 32 41.5 38.5 Q 41.5 32 35 32 Q 41.5 32 41.5 25.5 Z"
+    fill="url(#ctSpark)"
+  />
+</svg>

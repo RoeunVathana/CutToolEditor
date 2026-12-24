@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Sparkles } from 'lucide-react';
+import { CutToolLogo } from '../Brand/CutToolLogo';
 
 export interface StudioLoadingScreenProps {
   title?: string;
@@ -111,7 +112,9 @@ export const StudioLoadingScreen: React.FC<StudioLoadingScreenProps> = ({
           <div className="studio-loader-sonar delay" />
           <div className="studio-loader-ring-outer" />
           <div className="studio-loader-ring-dashed" />
-          <div className="studio-loader-core">C</div>
+          <div className="studio-loader-core">
+            <CutToolLogo size={66} glow={false} />
+          </div>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>

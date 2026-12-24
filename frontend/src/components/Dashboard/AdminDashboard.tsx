@@ -38,6 +38,7 @@ import { formatRelativeTime } from '../../utils/canvasHelpers';
 import { StudioDialogModal, type StudioDialogConfig } from '../Modals/StudioDialogModal';
 import { StudioAlertToast } from '../Modals/StudioAlertToast';
 import { StudioLoadingScreen } from '../Modals/StudioLoadingScreen';
+import { CutToolLogo } from '../Brand/CutToolLogo';
 
 interface AdminOverviewData {
   system: {
@@ -377,27 +378,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </button>
           <div style={{ width: 1, height: 22, background: 'var(--border)' }} />
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div
-              style={{
-                width: 34,
-                height: 34,
-                borderRadius: 10,
-                background: 'linear-gradient(135deg, #9AF2C1 0%, #5EEAD4 50%, #BCA6FF 100%)',
-                color: '#050911',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                boxShadow: '0 6px 20px rgba(154, 242, 193, 0.3)',
-              }}
-            >
-              <Shield size={17} strokeWidth={2.4} />
-            </div>
+            <CutToolLogo size={36} />
             <div>
               <div className="display-title" style={{ fontWeight: 800, fontSize: 15, lineHeight: 1.15 }}>
                 CutTool <span className="gradient-text-mint">Admin</span>
               </div>
-              <div className="subtext-meta" style={{ fontSize: 10.5 }}>
-                PostgreSQL Command Center
+              <div
+                className="subtext-meta"
+                style={{ fontSize: 10.5, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+              >
+                <Shield size={10} color="var(--accent)" /> PostgreSQL Command Center
               </div>
             </div>
           </div>

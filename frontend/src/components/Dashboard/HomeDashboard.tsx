@@ -28,6 +28,7 @@ import { formatRelativeTime } from '../../utils/canvasHelpers';
 import { STATUS_META } from '../../services/lifecycleService';
 import { getRolePermissions, ROLE_MATRIX } from '../../services/roleService';
 import { StudioDialogModal, type StudioDialogConfig } from '../Modals/StudioDialogModal';
+import { CutToolLogo } from '../Brand/CutToolLogo';
 
 interface HomeDashboardProps {
   projects: StudioProject[];
@@ -172,58 +173,13 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         }}
       >
         {/* Brand Wordmark */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '2px 4px' }}>
-          <div
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: 11,
-              background: 'linear-gradient(135deg, #9AF2C1 0%, #5EEAD4 48%, #BCA6FF 100%)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#06110B',
-              fontFamily: 'var(--display)',
-              fontWeight: 800,
-              fontSize: 18,
-              boxShadow:
-                '0 6px 20px rgba(154, 242, 193, 0.28), inset 0 1px 0 rgba(255,255,255,0.55)',
-            }}
-          >
-            C
-          </div>
-          <div style={{ minWidth: 0 }}>
-            <div
-              className="display-title"
-              style={{
-                fontWeight: 800,
-                fontSize: 15.5,
-                lineHeight: 1.15,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-              }}
-            >
-              <span>CutTool</span>
-              <span
-                style={{
-                  fontSize: 9,
-                  fontWeight: 800,
-                  letterSpacing: '0.08em',
-                  padding: '2px 5px',
-                  borderRadius: 5,
-                  background: 'linear-gradient(135deg, rgba(154,242,193,0.18), rgba(188,166,255,0.22))',
-                  border: '1px solid rgba(154,242,193,0.32)',
-                  color: 'var(--accent)',
-                }}
-              >
-                STUDIO
-              </span>
-            </div>
-            <div className="subtext-meta" style={{ fontSize: 11, marginTop: 2 }}>
-              Design · AI Cutout · Video
-            </div>
-          </div>
+        <div style={{ padding: '2px 4px' }}>
+          <CutToolLogo
+            variant="wordmark"
+            size={40}
+            badge="STUDIO"
+            subtitle="Design · AI Cutout · Video"
+          />
         </div>
 
         {/* Primary CTA */}

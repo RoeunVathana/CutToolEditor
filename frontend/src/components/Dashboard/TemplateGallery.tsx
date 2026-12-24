@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ArrowLeft, Eye, Search, Star } from 'lucide-react';
 import type { TemplateItem } from '../../types/studio';
 import { TEMPLATE_GALLERY } from '../../data/presets';
+import { CutToolLogo } from '../Brand/CutToolLogo';
 
 interface TemplateGalleryProps {
   favoriteTemplateIds: string[];
@@ -70,7 +71,8 @@ export const TemplateGallery: React.FC<TemplateGalleryProps> = ({
           <button className="btn btn-secondary btn-sm" onClick={onBack}>
             <ArrowLeft size={15} /> Dashboard
           </button>
-          <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <CutToolLogo size={32} />
             <div className="display-title" style={{ fontWeight: 800, fontSize: 17 }}>
               Template <span className="gradient-text">Gallery</span>
             </div>

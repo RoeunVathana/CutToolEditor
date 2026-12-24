@@ -1552,22 +1552,16 @@ select option {
 
 .studio-loader-core {
   position: relative;
-  width: 62px;
-  height: 62px;
+  width: 66px;
+  height: 66px;
   border-radius: 18px;
-  background: linear-gradient(135deg, #9AF2C1 0%, #5EEAD4 48%, #BCA6FF 100%);
-  color: #060911;
-  font-family: var(--display);
-  font-size: 30px;
-  font-weight: 900;
-  letter-spacing: -0.04em;
+  background: transparent;
   display: grid;
   place-items: center;
   overflow: hidden;
   box-shadow:
-    0 12px 34px rgba(154, 242, 193, 0.36),
-    0 0 28px rgba(188, 166, 255, 0.28),
-    inset 0 1px 1px rgba(255, 255, 255, 0.75);
+    0 12px 34px rgba(154, 242, 193, 0.34),
+    0 0 28px rgba(188, 166, 255, 0.28);
   animation: loaderLogoFloat 2.4s ease-in-out infinite;
 }
 
