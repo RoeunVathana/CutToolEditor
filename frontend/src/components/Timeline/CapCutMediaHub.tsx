@@ -55,6 +55,13 @@ export type CapCutHubTab =
   | 'transitions'
   | 'filters';
 
+export type HoverPreviewPayload =
+  | { kind: 'effect'; id: string; label: string }
+  | { kind: 'filter'; id: string; label: string }
+  | { kind: 'transition'; id: ClipTransition; label: string }
+  | { kind: 'text'; tpl: VideoTextTemplate }
+  | { kind: 'sticker'; name: string; dataUrl: string };
+
 interface CapCutMediaHubProps {
   initialTab?: CapCutHubTab;
   previewThumbSrc?: string;
@@ -70,6 +77,7 @@ interface CapCutMediaHubProps {
   isDraftModified: boolean;
   latestExportVersion?: number;
   hasInsertCanvasScene: boolean;
+  onHoverPreview?: (preview: HoverPreviewPayload | null) => void;
   onSelectFilter: (filterId: string, label: string) => void;
   onSelectEffect: (effectId: string, label: string) => void;
   onApplyTransition: (transitionId: ClipTransition) => void;
@@ -144,6 +152,7 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
   isDraftModified,
   latestExportVersion,
   hasInsertCanvasScene,
+  onHoverPreview,
   onSelectFilter,
   onSelectEffect,
   onApplyTransition,
@@ -290,7 +299,11 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
   });
 
   return (
-    <aside className="capcut-browser" aria-label="Creative Media Hub">
+    <aside
+      className="capcut-browser"
+      aria-label="Creative Media Hub"
+      onMouseLeave={() => onHoverPreview?.(null)}
+    >
       {/* CapCut-Style Top Horizontal Icon-over-Label Ribbon */}
       <div className="capcut-ribbon" role="tablist">
         {RIBBON_TABS.map((item) => (
@@ -300,7 +313,10 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
             role="tab"
             aria-selected={tab === item.id}
             className={`capcut-ribbon-btn${tab === item.id ? ' active' : ''}`}
-            onClick={() => setTab(item.id)}
+            onClick={() => {
+              onHoverPreview?.(null);
+              setTab(item.id);
+            }}
           >
             {item.icon}
             <span>{item.label}</span>
@@ -673,7 +689,10 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
                 <div
                   key={tpl.id}
                   className="capcut-tile"
+                  onMouseEnter={() => onHoverPreview?.({ kind: 'text', tpl })}
+                  onMouseLeave={() => onHoverPreview?.(null)}
                   onClick={() => {
+                    onHoverPreview?.(null);
                     if (tpl.overlayAnimation === 'credits-roll') onAddCreditsRoll();
                     else onAddStyledText(tpl);
                   }}
@@ -688,6 +707,7 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
                     }}
                   >
                     <span
+                      className={`cc-txt-${tpl.overlayAnimation}`}
                       style={{
                         fontFamily: tpl.fontFamily,
                         color: tpl.color,
@@ -695,10 +715,12 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
                         fontWeight: 800,
                         lineHeight: 1.25,
                         textShadow: '0 2px 10px rgba(0,0,0,0.85)',
+                        display: 'inline-block',
                       }}
                     >
                       {tpl.sampleText}
                     </span>
+                    <span className="capcut-hover-tag">LIVE</span>
                     <span className="capcut-tile-plus">
                       <Plus size={13} strokeWidth={2.5} />
                     </span>
@@ -811,11 +833,21 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
                   {visibleStickers.slice(0, 27).map((item) => {
                     const isFav = favs.includes(`sticker:${item.id}`);
                     return (
-                      <div key={item.id} className="capcut-tile">
+                      <div
+                        key={item.id}
+                        className="capcut-tile"
+                        onMouseEnter={() =>
+                          onHoverPreview?.({ kind: 'sticker', name: item.name, dataUrl: item.dataUrl })
+                        }
+                        onMouseLeave={() => onHoverPreview?.(null)}
+                      >
                         <div
                           className="capcut-tile-thumb"
                           style={{ padding: 10, background: '#1D2434' }}
-                          onClick={() => onAddStickerOverlay(item.name, item.dataUrl, 'top-right')}
+                          onClick={() => {
+                            onHoverPreview?.(null);
+                            onAddStickerOverlay(item.name, item.dataUrl, 'top-right');
+                          }}
                         >
                           <span className="capcut-tile-pro" aria-hidden="true">◆</span>
                           <button
@@ -830,15 +862,18 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
                             <Star size={11} fill={isFav ? '#FACC15' : 'none'} color={isFav ? '#FACC15' : undefined} />
                           </button>
                           <img
+                            className="cc-sticker-img"
                             src={item.dataUrl}
                             alt={item.name}
                             style={{ maxWidth: '82%', maxHeight: '82%', objectFit: 'contain' }}
                           />
+                          <span className="capcut-hover-tag">LIVE</span>
                           <button
                             type="button"
                             className="capcut-tile-plus"
                             onClick={(e) => {
                               e.stopPropagation();
+                              onHoverPreview?.(null);
                               onAddStickerOverlay(item.name, item.dataUrl, 'top-right');
                             }}
                             title={`Add "${item.name}" to video`}
@@ -897,14 +932,25 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
               {visibleEffects.map((ef) => {
                 const active = stageEffectId === ef.id;
                 const isFav = favs.includes(`effect:${ef.id}`);
+                const imgAnimClass =
+                  ef.id === 'rgb-glitch' || ef.id === 'cyber-pulse'
+                    ? 'cc-fx-img-glitch'
+                    : ef.id === 'color-invert'
+                      ? 'cc-fx-img-invert'
+                      : ef.id !== 'none'
+                        ? 'cc-fx-img-zoom'
+                        : '';
                 return (
                   <div
                     key={ef.id}
                     className={`capcut-tile${active ? ' active' : ''}`}
+                    onMouseEnter={() => onHoverPreview?.({ kind: 'effect', id: ef.id, label: ef.label })}
+                    onMouseLeave={() => onHoverPreview?.(null)}
                     onClick={() => onSelectEffect(ef.id, ef.label)}
                   >
                     <div className="capcut-tile-thumb">
                       <img
+                        className={imgAnimClass}
                         src={previewImg}
                         alt={ef.label}
                         style={{
@@ -914,10 +960,11 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
                           filter: ef.cssFilter || undefined,
                         }}
                       />
-                      {/* Live miniature effect preview overlay on the card itself! */}
+                      {/* Live animated miniature effect preview overlay on hover! */}
                       {ef.overlayStyle === 'star-frame' && (
                         <div
                           aria-hidden="true"
+                          className="cc-fx-ov-starframe"
                           style={{
                             position: 'absolute',
                             inset: 0,
@@ -931,6 +978,7 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
                       {ef.overlayStyle === 'neon-border' && (
                         <div
                           aria-hidden="true"
+                          className="cc-fx-ov-neon"
                           style={{
                             position: 'absolute',
                             inset: 0,
@@ -954,11 +1002,13 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
                       {ef.overlayStyle === 'scanlines' && (
                         <div
                           aria-hidden="true"
+                          className="cc-fx-ov-scanlines"
                           style={{
                             position: 'absolute',
                             inset: 0,
                             background:
                               'repeating-linear-gradient(0deg, rgba(0,0,0,0.34) 0px, rgba(0,0,0,0.34) 2px, transparent 2px, transparent 4px)',
+                            backgroundSize: '100% 8px',
                             pointerEvents: 'none',
                           }}
                         />
@@ -966,11 +1016,12 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
                       {ef.overlayStyle === 'prism' && (
                         <div
                           aria-hidden="true"
+                          className="cc-fx-ov-prism"
                           style={{
                             position: 'absolute',
-                            inset: 0,
+                            inset: '-20%',
                             background:
-                              'linear-gradient(125deg, rgba(236,72,153,0.42) 0%, transparent 48%, rgba(56,189,248,0.42) 100%)',
+                              'linear-gradient(125deg, rgba(236,72,153,0.45) 0%, transparent 45%, rgba(56,189,248,0.45) 100%)',
                             pointerEvents: 'none',
                           }}
                         />
@@ -978,6 +1029,7 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
                       {ef.overlayStyle === 'warm-flare' && (
                         <div
                           aria-hidden="true"
+                          className="cc-fx-ov-flare"
                           style={{
                             position: 'absolute',
                             inset: 0,
@@ -987,7 +1039,35 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
                           }}
                         />
                       )}
+                      {ef.overlayStyle === 'mist' && (
+                        <div
+                          aria-hidden="true"
+                          className="cc-fx-ov-mist"
+                          style={{
+                            position: 'absolute',
+                            inset: 0,
+                            background:
+                              'radial-gradient(circle at 50% 45%, rgba(233, 213, 255, 0.35) 0%, rgba(147, 197, 253, 0.25) 70%, transparent 100%)',
+                            pointerEvents: 'none',
+                          }}
+                        />
+                      )}
+                      {ef.overlayStyle === 'grain' && (
+                        <div
+                          aria-hidden="true"
+                          className="cc-fx-ov-grain"
+                          style={{
+                            position: 'absolute',
+                            inset: -6,
+                            backgroundImage: 'radial-gradient(rgba(255,255,255,0.28) 1px, transparent 0)',
+                            backgroundSize: '5px 5px',
+                            opacity: 0.45,
+                            pointerEvents: 'none',
+                          }}
+                        />
+                      )}
                       <span className="capcut-tile-pro" aria-hidden="true">◆</span>
+                      <span className="capcut-hover-tag">LIVE</span>
                       <button
                         type="button"
                         className={`capcut-tile-fav${isFav ? ' is-fav' : ''}`}
@@ -1052,19 +1132,44 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
                   <div
                     key={tr.id}
                     className={`capcut-tile${active ? ' active' : ''}`}
-                    onClick={() => onApplyTransition(tr.id)}
+                    onMouseEnter={() => onHoverPreview?.({ kind: 'transition', id: tr.id, label: tr.label })}
+                    onMouseLeave={() => onHoverPreview?.(null)}
+                    onClick={() => {
+                      onHoverPreview?.(null);
+                      onApplyTransition(tr.id);
+                    }}
                   >
-                    <div
-                      className="capcut-tile-thumb"
-                      style={{
-                        background: tr.gradient,
-                        fontSize: 24,
-                        fontWeight: 800,
-                        color: '#FFFFFF',
-                        textShadow: '0 4px 14px rgba(0,0,0,0.55)',
-                      }}
-                    >
-                      <span>{tr.symbol}</span>
+                    <div className="capcut-tile-thumb" style={{ background: tr.gradient }}>
+                      <img
+                        className={`cc-tr-${tr.id}`}
+                        src={previewImg}
+                        alt={tr.label}
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          objectFit: 'cover',
+                        }}
+                      />
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          position: 'absolute',
+                          top: 5,
+                          left: 5,
+                          width: 20,
+                          height: 20,
+                          borderRadius: 6,
+                          background: 'rgba(8, 12, 20, 0.78)',
+                          color: '#9AF2C1',
+                          fontSize: 11,
+                          fontWeight: 800,
+                          display: 'grid',
+                          placeItems: 'center',
+                        }}
+                      >
+                        {tr.symbol}
+                      </span>
+                      <span className="capcut-hover-tag">LIVE</span>
                       <span className="capcut-tile-plus">
                         {active ? <Check size={12} strokeWidth={3} /> : <Plus size={12} strokeWidth={2.6} />}
                       </span>
@@ -1122,10 +1227,13 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
                   <div
                     key={f.id}
                     className={`capcut-tile${active ? ' active' : ''}`}
+                    onMouseEnter={() => onHoverPreview?.({ kind: 'filter', id: f.id, label: f.label })}
+                    onMouseLeave={() => onHoverPreview?.(null)}
                     onClick={() => onSelectFilter(f.id, f.label)}
                   >
                     <div className="capcut-tile-thumb">
                       <img
+                        className="cc-filter-img"
                         src={previewImg}
                         alt={f.label}
                         style={{
@@ -1135,7 +1243,9 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
                           filter: f.css !== 'none' ? f.css : undefined,
                         }}
                       />
+                      <span className="cc-filter-sheen" aria-hidden="true" />
                       <span className="capcut-tile-pro" aria-hidden="true">◆</span>
+                      <span className="capcut-hover-tag">LIVE</span>
                       <button
                         type="button"
                         className={`capcut-tile-fav${isFav ? ' is-fav' : ''}`}

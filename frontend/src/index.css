@@ -2073,3 +2073,281 @@ select option {
     display: none !important;
   }
 }
+
+/* ================================================================
+   CapCut Pro Live Hover Preview Animations (Cards + Main Monitor)
+   ================================================================ */
+@keyframes ccVhsScroll {
+  0% { background-position: 0 0; }
+  100% { background-position: 0 24px; }
+}
+
+@keyframes ccGlitchJitter {
+  0%, 100% { transform: translate(0, 0) scale(1); filter: contrast(1.22) saturate(1.45) hue-rotate(0deg); }
+  20% { transform: translate(-3px, 1px) scale(1.04); filter: contrast(1.35) saturate(1.8) hue-rotate(28deg); }
+  40% { transform: translate(3px, -2px) scale(1.02); filter: contrast(1.28) saturate(1.6) hue-rotate(-32deg); }
+  60% { transform: translate(-2px, -1px) scale(1.05); filter: contrast(1.4) saturate(1.9) hue-rotate(16deg); }
+  80% { transform: translate(2px, 2px) scale(1.01); filter: contrast(1.2) saturate(1.4) hue-rotate(-14deg); }
+}
+
+@keyframes ccNeonPulse {
+  0%, 100% { box-shadow: inset 0 0 0 3px rgba(154, 242, 193, 0.82), inset 0 0 18px rgba(188, 166, 255, 0.45); }
+  50% { box-shadow: inset 0 0 0 5px rgba(94, 234, 212, 1), inset 0 0 34px rgba(188, 166, 255, 0.88); }
+}
+
+@keyframes ccStarFramePulse {
+  0%, 100% { border-color: rgba(239, 68, 68, 0.92); box-shadow: inset 0 0 0 2px #FDE68A, inset 0 0 14px rgba(245, 158, 11, 0.4); }
+  50% { border-color: rgba(251, 191, 36, 0.98); box-shadow: inset 0 0 0 3px #FFFFFF, inset 0 0 26px rgba(239, 68, 68, 0.72); }
+}
+
+@keyframes ccPrismSweep {
+  0% { transform: translateX(-60%) rotate(-12deg); opacity: 0.35; }
+  50% { transform: translateX(0%) rotate(-12deg); opacity: 0.9; }
+  100% { transform: translateX(60%) rotate(-12deg); opacity: 0.35; }
+}
+
+@keyframes ccFlareBreathe {
+  0%, 100% { transform: scale(1) translate(0, 0); opacity: 0.65; }
+  50% { transform: scale(1.22) translate(8%, 6%); opacity: 1; }
+}
+
+@keyframes ccVignetteZoom {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.1); }
+}
+
+@keyframes ccInvertCycle {
+  0%, 100% { filter: invert(0.15) hue-rotate(0deg); }
+  50% { filter: invert(1) hue-rotate(180deg); }
+}
+
+@keyframes ccMistDrift {
+  0%, 100% { transform: translateX(-6%) scale(1.04); opacity: 0.55; }
+  50% { transform: translateX(6%) scale(1.12); opacity: 0.92; }
+}
+
+@keyframes ccGrainFlicker {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(-2px, 1px); }
+  50% { transform: translate(2px, -1px); }
+  75% { transform: translate(-1px, -2px); }
+  100% { transform: translate(1px, 2px); }
+}
+
+@keyframes ccFilterWipeSweep {
+  0% { transform: translateX(-120%) skewX(-18deg); }
+  100% { transform: translateX(220%) skewX(-18deg); }
+}
+
+@keyframes ccStickerBounce {
+  0%, 100% { transform: translateY(0) scale(1) rotate(0deg); }
+  35% { transform: translateY(-5px) scale(1.14) rotate(-5deg); }
+  68% { transform: translateY(-2px) scale(1.08) rotate(5deg); }
+}
+
+/* Cut Transition Hover Loop Keyframes */
+@keyframes ccTrFade {
+  0%, 100% { opacity: 1; }
+  45%, 55% { opacity: 0.08; }
+}
+
+@keyframes ccTrDissolve {
+  0%, 100% { opacity: 1; transform: scale(1); filter: blur(0px); }
+  50% { opacity: 0.25; transform: scale(1.1); filter: blur(2px); }
+}
+
+@keyframes ccTrFlash {
+  0%, 100% { filter: brightness(1); }
+  45% { filter: brightness(2.6); }
+  60% { filter: brightness(1.15); }
+}
+
+@keyframes ccTrZoom {
+  0% { transform: scale(0.72); opacity: 0.4; }
+  45%, 100% { transform: scale(1.06); opacity: 1; }
+}
+
+@keyframes ccTrZoomOut {
+  0% { transform: scale(1.38); opacity: 0.45; }
+  45%, 100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes ccTrSlideLeft {
+  0% { transform: translateX(42%); opacity: 0.3; }
+  50%, 100% { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes ccTrSlideRight {
+  0% { transform: translateX(-42%); opacity: 0.3; }
+  50%, 100% { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes ccTrSlideUp {
+  0% { transform: translateY(42%); opacity: 0.3; }
+  50%, 100% { transform: translateY(0); opacity: 1; }
+}
+
+@keyframes ccTrSlideDown {
+  0% { transform: translateY(-42%); opacity: 0.3; }
+  50%, 100% { transform: translateY(0); opacity: 1; }
+}
+
+@keyframes ccTrWipe {
+  0% { clip-path: inset(0 100% 0 0); }
+  55%, 100% { clip-path: inset(0 0 0 0); }
+}
+
+@keyframes ccTrSpin {
+  0% { transform: scale(0.75) rotate(-18deg); opacity: 0.35; }
+  50%, 100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+
+@keyframes ccTrBlur {
+  0% { filter: blur(9px); transform: scale(1.14); opacity: 0.45; }
+  50%, 100% { filter: blur(0px); transform: scale(1); opacity: 1; }
+}
+
+/* Text Template Hover Loop Keyframes */
+@keyframes ccTxtPop {
+  0% { transform: scale(0.62); opacity: 0; }
+  45% { transform: scale(1.1); opacity: 1; }
+  65%, 100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes ccTxtSlideUp {
+  0% { transform: translateY(22px); opacity: 0; }
+  45%, 100% { transform: translateY(0); opacity: 1; }
+}
+
+@keyframes ccTxtSlideLeft {
+  0% { transform: translateX(28px); opacity: 0; }
+  45%, 100% { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes ccTxtCredits {
+  0% { transform: translateY(42px); opacity: 0.2; }
+  15%, 85% { opacity: 1; }
+  100% { transform: translateY(-42px); opacity: 0.2; }
+}
+
+/* Triggered cleanly on .capcut-tile:hover OR directly on .capcut-preview-live (Main Monitor!) */
+.capcut-tile:hover .cc-fx-img-glitch,
+.cc-fx-live-glitch {
+  animation: ccGlitchJitter 0.52s steps(2, end) infinite;
+}
+
+.capcut-tile:hover .cc-fx-img-zoom,
+.cc-fx-live-zoom {
+  animation: ccVignetteZoom 1.4s ease-in-out infinite;
+}
+
+.capcut-tile:hover .cc-fx-img-invert,
+.cc-fx-live-invert {
+  animation: ccInvertCycle 1.3s ease-in-out infinite;
+}
+
+.capcut-tile:hover .cc-fx-ov-scanlines,
+.cc-fx-live-scanlines {
+  animation: ccVhsScroll 0.55s linear infinite;
+}
+
+.capcut-tile:hover .cc-fx-ov-neon,
+.cc-fx-live-neon {
+  animation: ccNeonPulse 1.05s ease-in-out infinite;
+}
+
+.capcut-tile:hover .cc-fx-ov-starframe,
+.cc-fx-live-starframe {
+  animation: ccStarFramePulse 0.95s ease-in-out infinite;
+}
+
+.capcut-tile:hover .cc-fx-ov-prism,
+.cc-fx-live-prism {
+  animation: ccPrismSweep 1.3s ease-in-out infinite;
+}
+
+.capcut-tile:hover .cc-fx-ov-flare,
+.cc-fx-live-flare {
+  animation: ccFlareBreathe 1.35s ease-in-out infinite;
+}
+
+.capcut-tile:hover .cc-fx-ov-mist,
+.cc-fx-live-mist {
+  animation: ccMistDrift 1.6s ease-in-out infinite;
+}
+
+.capcut-tile:hover .cc-fx-ov-grain,
+.cc-fx-live-grain {
+  animation: ccGrainFlicker 0.28s steps(2, end) infinite;
+}
+
+/* Filter card animated Before->After sheen + subtle cinema zoom on hover */
+.capcut-tile:hover .cc-filter-img {
+  animation: ccVignetteZoom 1.6s ease-in-out infinite;
+}
+
+.cc-filter-sheen {
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.34), transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.capcut-tile:hover .cc-filter-sheen {
+  opacity: 1;
+  animation: ccFilterWipeSweep 1.15s ease-in-out infinite;
+}
+
+/* Sticker hover bounce animation */
+.capcut-tile:hover .cc-sticker-img {
+  animation: ccStickerBounce 0.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+/* Cut transition hover animations */
+.capcut-tile:hover .cc-tr-fade, .cc-tr-live-fade { animation: ccTrFade 1.25s ease-in-out infinite; }
+.capcut-tile:hover .cc-tr-dissolve, .cc-tr-live-dissolve { animation: ccTrDissolve 1.3s ease-in-out infinite; }
+.capcut-tile:hover .cc-tr-flash, .cc-tr-live-flash { animation: ccTrFlash 1.1s ease-in-out infinite; }
+.capcut-tile:hover .cc-tr-zoom, .cc-tr-live-zoom { animation: ccTrZoom 1.15s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.capcut-tile:hover .cc-tr-zoom-out, .cc-tr-live-zoom-out { animation: ccTrZoomOut 1.15s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.capcut-tile:hover .cc-tr-slide, .cc-tr-live-slide { animation: ccTrSlideLeft 1.15s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.capcut-tile:hover .cc-tr-slide-right, .cc-tr-live-slide-right { animation: ccTrSlideRight 1.15s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.capcut-tile:hover .cc-tr-slide-up, .cc-tr-live-slide-up { animation: ccTrSlideUp 1.15s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.capcut-tile:hover .cc-tr-slide-down, .cc-tr-live-slide-down { animation: ccTrSlideDown 1.15s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.capcut-tile:hover .cc-tr-wipe, .cc-tr-live-wipe { animation: ccTrWipe 1.2s ease-in-out infinite; }
+.capcut-tile:hover .cc-tr-spin, .cc-tr-live-spin { animation: ccTrSpin 1.2s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.capcut-tile:hover .cc-tr-blur, .cc-tr-live-blur { animation: ccTrBlur 1.15s ease-out infinite; }
+.capcut-tile:hover .cc-tr-glitch, .cc-tr-live-glitch { animation: ccGlitchJitter 0.55s steps(2, end) infinite; }
+
+/* Text template hover animations */
+.capcut-tile:hover .cc-txt-fade, .cc-txt-live-fade { animation: ccTrFade 1.4s ease-in-out infinite; }
+.capcut-tile:hover .cc-txt-pop, .cc-txt-live-pop { animation: ccTxtPop 1.2s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.capcut-tile:hover .cc-txt-slide-up, .cc-txt-live-slide-up { animation: ccTxtSlideUp 1.2s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.capcut-tile:hover .cc-txt-slide-left, .cc-txt-live-slide-left { animation: ccTxtSlideLeft 1.2s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.capcut-tile:hover .cc-txt-credits-roll, .cc-txt-live-credits-roll { animation: ccTxtCredits 2.2s linear infinite; }
+
+/* Subtle CapCut "LIVE" badge that glows on hovered card */
+.capcut-hover-tag {
+  position: absolute;
+  left: 5px;
+  bottom: 6px;
+  z-index: 4;
+  padding: 2px 5px;
+  border-radius: 5px;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  background: rgba(6, 10, 18, 0.84);
+  color: #9AF2C1;
+  border: 1px solid rgba(154, 242, 193, 0.4);
+  opacity: 0;
+  transform: translateY(3px);
+  pointer-events: none;
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+
+.capcut-tile:hover .capcut-hover-tag {
+  opacity: 1;
+  transform: translateY(0);
+}
