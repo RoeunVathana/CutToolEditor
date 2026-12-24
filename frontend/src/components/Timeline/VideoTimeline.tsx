@@ -1732,6 +1732,33 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
                     {[
                       {
+                        label: 'Vogue Serif',
+                        patch: {
+                          captionColor: '#FDE68A',
+                          captionBackground: 'rgba(10, 14, 22, 0.78)',
+                          captionFontFamily: "'Bodoni Moda', 'Playfair Display', Georgia, serif",
+                          captionFontSize: 26,
+                        },
+                      },
+                      {
+                        label: 'Dreamy Script',
+                        patch: {
+                          captionColor: '#F9A8D4',
+                          captionBackground: 'rgba(12, 14, 24, 0.74)',
+                          captionFontFamily: "'Great Vibes', 'Dancing Script', cursive",
+                          captionFontSize: 30,
+                        },
+                      },
+                      {
+                        label: 'Viral Bold',
+                        patch: {
+                          captionColor: '#FACC15',
+                          captionBackground: 'rgba(10, 14, 22, 0.82)',
+                          captionFontFamily: "'Anton', 'Montserrat', sans-serif",
+                          captionFontSize: 28,
+                        },
+                      },
+                      {
                         label: 'Clean Glass',
                         patch: {
                           captionColor: '#FFFFFF',
@@ -1872,6 +1899,16 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                     <option value="'Khmer OS Metal Chrieng', 'Metal', cursive">Khmer OS Metal Chrieng (ខ្មែរ ទ្រេត)</option>
                     <option value="'Khmer OS Content', 'Content', serif">Khmer OS Content (ខ្មែរ ខ្លឹមសារ)</option>
                     <option value="'Kantumruy Pro', 'Khmer OS Siemreap', 'Noto Sans Khmer', sans-serif">Kantumruy Pro (ខ្មែរ ទំនើប)</option>
+                    <option value="'Urbanist', 'Plus Jakarta Sans', sans-serif">Urbanist (Aesthetic Modern)</option>
+                    <option value="'Montserrat', sans-serif">Montserrat (Studio Favorite)</option>
+                    <option value="'Bodoni Moda', 'Playfair Display', Georgia, serif">Bodoni Moda (Vogue Luxury)</option>
+                    <option value="'Fraunces', Georgia, serif">Fraunces (Soft Editorial)</option>
+                    <option value="'DM Serif Display', Georgia, serif">DM Serif Display (Magazine)</option>
+                    <option value="'Great Vibes', 'Dancing Script', cursive">Great Vibes (Pretty Script)</option>
+                    <option value="'Allura', cursive">Allura (Silky Calligraphy)</option>
+                    <option value="'Sacramento', cursive">Sacramento (Signature)</option>
+                    <option value="'Josefin Sans', sans-serif">Josefin Sans (Chic Fashion)</option>
+                    <option value="'Anton', 'Montserrat', sans-serif">Anton (Viral Bold)</option>
                     <option value="Outfit, Plus Jakarta Sans, sans-serif">Outfit (Modern)</option>
                     <option value="Plus Jakarta Sans, Outfit, sans-serif">Plus Jakarta Sans</option>
                     <option value="Poppins, sans-serif">Poppins (Clean)</option>

@@ -50,10 +50,49 @@ const FONT_CATALOG: Array<{
   name: string;
   family: string;
   tag: string;
-  group: 'khmer' | 'latin';
+  group: 'khmer' | 'luxury' | 'script' | 'modern';
   sample: string;
 }> = [
-  // Authentic Khmer OS Collection (uses local Khmer OS if installed + Google Khmer web font seamlessly!)
+  // Luxury & Editorial English Serifs (Vogue / Fashion / Magazine)
+  { name: 'Bodoni Moda', family: "'Bodoni Moda', Georgia, serif", tag: 'Vogue', group: 'luxury', sample: 'Maison Elegance' },
+  { name: 'Fraunces', family: "'Fraunces', Georgia, serif", tag: 'Soft Luxe', group: 'luxury', sample: 'Golden Hour' },
+  { name: 'DM Serif Display', family: "'DM Serif Display', Georgia, serif", tag: 'Magazine', group: 'luxury', sample: 'Editorial Glow' },
+  { name: 'Playfair Display', family: "'Playfair Display', Georgia, serif", tag: 'Luxury', group: 'luxury', sample: 'Velvet Chic' },
+  { name: 'Cormorant Garamond', family: "'Cormorant Garamond', Georgia, serif", tag: 'Elegant', group: 'luxury', sample: 'Atelier Paris' },
+  { name: 'Italiana', family: "'Italiana', Georgia, serif", tag: 'Couture', group: 'luxury', sample: 'MILAN STYLE' },
+  { name: 'Cinzel', family: "'Cinzel', serif", tag: 'Royal', group: 'luxury', sample: 'ROYAL GOLD' },
+  { name: 'Abril Fatface', family: "'Abril Fatface', Georgia, serif", tag: 'Glam Bold', group: 'luxury', sample: 'Superstar' },
+
+  // Dreamy English Calligraphy, Signature & Pretty Script
+  { name: 'Great Vibes', family: "'Great Vibes', cursive", tag: 'Calligraphy', group: 'script', sample: 'Pure Beauty' },
+  { name: 'Allura', family: "'Allura', cursive", tag: 'Silky', group: 'script', sample: 'Dreamy Glow' },
+  { name: 'Sacramento', family: "'Sacramento', cursive", tag: 'Signature', group: 'script', sample: 'Love Studio' },
+  { name: 'Alex Brush', family: "'Alex Brush', cursive", tag: 'Wedding', group: 'script', sample: 'Sweet Blossom' },
+  { name: 'Satisfy', family: "'Satisfy', cursive", tag: 'Brush', group: 'script', sample: 'Fresh Morning' },
+  { name: 'Dancing Script', family: "'Dancing Script', cursive", tag: 'Charm', group: 'script', sample: 'Sweet Glow' },
+  { name: 'Lobster', family: "'Lobster', cursive", tag: 'Vintage', group: 'script', sample: 'Cafe Special' },
+  { name: 'Pacifico', family: "'Pacifico', cursive", tag: 'Retro', group: 'script', sample: 'Summer Vibe' },
+  { name: 'Caveat', family: "'Caveat', cursive", tag: 'Hand Note', group: 'script', sample: 'Handwritten' },
+
+  // Aesthetic Modern Sans, Fashion Minimal & Viral Poster Display
+  { name: 'Urbanist', family: "'Urbanist', 'Plus Jakarta Sans', sans-serif", tag: 'Aesthetic', group: 'modern', sample: 'Minimal Chic' },
+  { name: 'Montserrat', family: "'Montserrat', sans-serif", tag: 'Bestseller', group: 'modern', sample: 'STUDIO PRO' },
+  { name: 'Josefin Sans', family: "'Josefin Sans', sans-serif", tag: 'Fashion', group: 'modern', sample: 'HIGH FASHION' },
+  { name: 'Manrope', family: "'Manrope', sans-serif", tag: 'Clean Pro', group: 'modern', sample: 'Modern Craft' },
+  { name: 'DM Sans', family: "'DM Sans', sans-serif", tag: 'Apple UI', group: 'modern', sample: 'Pure Clarity' },
+  { name: 'Outfit', family: 'Outfit, Plus Jakarta Sans, sans-serif', tag: 'Modern', group: 'modern', sample: 'Clean Studio' },
+  { name: 'Plus Jakarta Sans', family: 'Plus Jakarta Sans, Inter, sans-serif', tag: 'UI Sans', group: 'modern', sample: 'Design Crisp' },
+  { name: 'Poppins', family: 'Poppins, sans-serif', tag: 'Friendly', group: 'modern', sample: 'Brand Style' },
+  { name: 'Sora', family: 'Sora, sans-serif', tag: 'Geometric', group: 'modern', sample: 'Future Now' },
+  { name: 'Syne', family: 'Syne, Plus Jakarta Sans, sans-serif', tag: 'Art Bold', group: 'modern', sample: 'CREATIVE' },
+  { name: 'Space Grotesk', family: 'Space Grotesk, sans-serif', tag: 'Tech', group: 'modern', sample: 'Next Gen' },
+  { name: 'Anton', family: "'Anton', sans-serif", tag: 'Viral Bold', group: 'modern', sample: 'MEGA SALE' },
+  { name: 'Oswald', family: "'Oswald', sans-serif", tag: 'Tall Bold', group: 'modern', sample: 'NEW DROP' },
+  { name: 'Bebas Neue', family: 'Bebas Neue, sans-serif', tag: 'Poster', group: 'modern', sample: 'BIG HEADLINE' },
+  { name: 'Righteous', family: "'Righteous', sans-serif", tag: 'Neon Pop', group: 'modern', sample: 'CYBER WAVE' },
+  { name: 'JetBrains Mono', family: 'JetBrains Mono, monospace', tag: 'Mono', group: 'modern', sample: '$149.00' },
+
+  // Authentic Khmer OS Collection
   {
     name: 'Khmer OS Siemreap',
     family: "'Khmer OS Siemreap', 'Siemreap', 'Kantumruy Pro', sans-serif",
@@ -138,21 +177,6 @@ const FONT_CATALOG: Array<{
     group: 'khmer',
     sample: 'សុវណ្ណភូមិស្អាត',
   },
-  // Modern Latin & Display Studio Fonts
-  { name: 'Outfit', family: 'Outfit, Plus Jakarta Sans, sans-serif', tag: 'Modern', group: 'latin', sample: 'Clean Studio' },
-  { name: 'Plus Jakarta Sans', family: 'Plus Jakarta Sans, Inter, sans-serif', tag: 'UI Sans', group: 'latin', sample: 'Design Crisp' },
-  { name: 'Poppins', family: 'Poppins, sans-serif', tag: 'Friendly', group: 'latin', sample: 'Brand Style' },
-  { name: 'Sora', family: 'Sora, sans-serif', tag: 'Geometric', group: 'latin', sample: 'Future Now' },
-  { name: 'Syne', family: 'Syne, Plus Jakarta Sans, sans-serif', tag: 'Bold Art', group: 'latin', sample: 'CREATIVE' },
-  { name: 'Space Grotesk', family: 'Space Grotesk, sans-serif', tag: 'Tech', group: 'latin', sample: 'Next Gen' },
-  { name: 'Bebas Neue', family: 'Bebas Neue, sans-serif', tag: 'Poster', group: 'latin', sample: 'BIG HEADLINE' },
-  { name: 'Playfair Display', family: 'Playfair Display, Georgia, serif', tag: 'Luxury', group: 'latin', sample: 'Editorial Chic' },
-  { name: 'Cormorant Garamond', family: 'Cormorant Garamond, Georgia, serif', tag: 'Elegant', group: 'latin', sample: 'Atelier Mode' },
-  { name: 'Cinzel', family: 'Cinzel, serif', tag: 'Classic', group: 'latin', sample: 'ROYAL GOLD' },
-  { name: 'Dancing Script', family: 'Dancing Script, cursive', tag: 'Script', group: 'latin', sample: 'Sweet Glow' },
-  { name: 'Pacifico', family: 'Pacifico, cursive', tag: 'Retro', group: 'latin', sample: 'Summer Vibe' },
-  { name: 'Caveat', family: 'Caveat, cursive', tag: 'Handwritten', group: 'latin', sample: 'Hand Note' },
-  { name: 'JetBrains Mono', family: 'JetBrains Mono, monospace', tag: 'Mono', group: 'latin', sample: '$149.00' },
 ];
 
 const TEXT_GRADIENTS = [
@@ -169,8 +193,144 @@ const COOL_TEXT_PRESETS: Array<{
   patch: Partial<CanvasLayer>;
 }> = [
   {
+    id: 'vogue-serif',
+    label: 'Vogue Serif',
+    previewStyle: {
+      fontFamily: "'Bodoni Moda', Georgia, serif",
+      fontStyle: 'italic',
+      fontWeight: 700,
+      fontSize: 13.5,
+      backgroundImage: 'linear-gradient(135deg, #FFFFFF 0%, #FDE68A 100%)',
+      WebkitBackgroundClip: 'text',
+      WebkitTextFillColor: 'transparent',
+    },
+    patch: {
+      fontFamily: "'Bodoni Moda', Georgia, serif",
+      fontWeight: 700,
+      fontStyle: 'italic',
+      fontSize: 44,
+      lineHeight: 1.15,
+      letterSpacing: 0.4,
+      textTransform: 'none',
+      textEffect: 'gradient',
+      textGradient: 'linear-gradient(135deg, #FDE68A 0%, #D97706 100%)',
+    },
+  },
+  {
+    id: 'rose-script',
+    label: 'Rose Script',
+    previewStyle: {
+      fontFamily: "'Great Vibes', cursive",
+      fontWeight: 400,
+      fontSize: 16,
+      color: '#F9A8D4',
+      textShadow: '0 0 10px rgba(249, 168, 212, 0.55)',
+    },
+    patch: {
+      fontFamily: "'Great Vibes', cursive",
+      fontWeight: 400,
+      fontStyle: 'normal',
+      fontSize: 52,
+      lineHeight: 1.25,
+      letterSpacing: 0.5,
+      textTransform: 'none',
+      color: '#F472B6',
+      textEffect: 'shadow',
+    },
+  },
+  {
+    id: 'silk-signature',
+    label: 'Signature',
+    previewStyle: {
+      fontFamily: "'Sacramento', cursive",
+      fontWeight: 400,
+      fontSize: 15.5,
+      color: '#E2E8F0',
+    },
+    patch: {
+      fontFamily: "'Sacramento', cursive",
+      fontWeight: 400,
+      fontStyle: 'normal',
+      fontSize: 48,
+      lineHeight: 1.3,
+      letterSpacing: 0.5,
+      textTransform: 'none',
+      color: '#1E293B',
+      textEffect: 'none',
+    },
+  },
+  {
+    id: 'sunset-luxe',
+    label: 'Sunset Luxe',
+    previewStyle: {
+      fontFamily: "'Fraunces', Georgia, serif",
+      fontWeight: 800,
+      fontSize: 12.5,
+      backgroundImage: 'linear-gradient(135deg, #F59E0B, #EC4899)',
+      WebkitBackgroundClip: 'text',
+      WebkitTextFillColor: 'transparent',
+    },
+    patch: {
+      fontFamily: "'Fraunces', Georgia, serif",
+      fontWeight: 800,
+      fontStyle: 'normal',
+      fontSize: 42,
+      lineHeight: 1.12,
+      letterSpacing: -0.6,
+      textTransform: 'none',
+      textEffect: 'gradient',
+      textGradient: 'linear-gradient(135deg, #F59E0B 0%, #EC4899 100%)',
+    },
+  },
+  {
+    id: 'chic-minimal',
+    label: 'Chic Fashion',
+    previewStyle: {
+      fontFamily: "'Josefin Sans', sans-serif",
+      fontWeight: 600,
+      fontSize: 10.5,
+      letterSpacing: 2.5,
+      color: '#F8FAFC',
+    },
+    patch: {
+      fontFamily: "'Josefin Sans', sans-serif",
+      fontWeight: 600,
+      fontStyle: 'normal',
+      fontSize: 28,
+      lineHeight: 1.35,
+      letterSpacing: 4.5,
+      textTransform: 'uppercase',
+      color: '#0F172A',
+      textEffect: 'none',
+    },
+  },
+  {
+    id: 'viral-bold',
+    label: 'Viral Bold',
+    previewStyle: {
+      fontFamily: "'Anton', sans-serif",
+      fontWeight: 400,
+      fontSize: 13,
+      letterSpacing: 1,
+      color: '#FFFFFF',
+      WebkitTextStroke: '0.8px #0F172A',
+    },
+    patch: {
+      fontFamily: "'Anton', sans-serif",
+      fontWeight: 400,
+      fontStyle: 'normal',
+      fontSize: 46,
+      lineHeight: 1.08,
+      letterSpacing: 1.2,
+      textTransform: 'uppercase',
+      color: '#FFFFFF',
+      textEffect: 'outline',
+      textStrokeColor: '#0F172A',
+    },
+  },
+  {
     id: 'gradient',
-    label: 'Gradient',
+    label: 'Mint Aurora',
     previewStyle: {
       fontFamily: 'Syne, sans-serif',
       fontWeight: 800,
@@ -437,7 +597,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   onQuickAddElement,
 }) => {
   const [fontPickerOpen, setFontPickerOpen] = useState(false);
-  const [fontGroupFilter, setFontGroupFilter] = useState<'all' | 'khmer' | 'latin'>('all');
+  const [fontGroupFilter, setFontGroupFilter] = useState<'all' | 'luxury' | 'script' | 'modern' | 'khmer'>('all');
 
   if (!layer) {
     return (
@@ -832,19 +992,21 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                     gap: 4,
                   }}
                 >
-                  <div style={{ display: 'flex', gap: 4, padding: '2px 2px 6px', borderBottom: '1px solid var(--border)', position: 'sticky', top: 0, background: 'rgba(18, 24, 36, 0.98)', zIndex: 2 }}>
+                  <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap', padding: '2px 2px 6px', borderBottom: '1px solid var(--border)', position: 'sticky', top: 0, background: 'rgba(18, 24, 36, 0.98)', zIndex: 2 }}>
                     {(
                       [
-                        ['all', 'All Fonts'],
+                        ['all', 'All'],
+                        ['luxury', 'Luxury'],
+                        ['script', 'Script'],
+                        ['modern', 'Modern'],
                         ['khmer', 'ខ្មែរ OS'],
-                        ['latin', 'English'],
                       ] as const
                     ).map(([grp, label]) => (
                       <button
                         key={grp}
                         type="button"
                         className={fontGroupFilter === grp ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
-                        style={{ flex: 1, fontSize: 10.5, padding: '3px 6px' }}
+                        style={{ flex: '1 1 auto', fontSize: 10, padding: '3px 5px' }}
                         onClick={() => setFontGroupFilter(grp)}
                       >
                         {label}
