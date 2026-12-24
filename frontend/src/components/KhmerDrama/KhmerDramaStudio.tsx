@@ -2529,36 +2529,6 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 {bigPreview ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
                 {bigPreview ? 'Exit Big' : 'Big Preview'}
               </button>
-              <div className="video-dock-divider" />
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  style={{ width: 24, height: 24 }}
-                  title="Zoom Out Preview (Ctrl+Wheel)"
-                  onClick={() => setStageZoom((z) => Math.max(0.5, Number((z - 0.15).toFixed(2))))}
-                >
-                  <ZoomOut size={12} />
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  style={{ padding: '2px 6px', fontSize: 10.5, fontFamily: 'var(--mono)', minWidth: 44 }}
-                  title="Reset Preview Zoom to 100% (Shift+Z)"
-                  onClick={() => setStageZoom(1)}
-                >
-                  {Math.round(stageZoom * 100)}%
-                </button>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  style={{ width: 24, height: 24 }}
-                  title="Zoom In Preview (Ctrl+Wheel)"
-                  onClick={() => setStageZoom((z) => Math.min(3, Number((z + 0.15).toFixed(2))))}
-                >
-                  <ZoomIn size={12} />
-                </button>
-              </div>
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
@@ -2626,42 +2596,52 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 width: stageDims.w,
                 height: stageDims.h,
                 maxWidth: '100%',
-                maxHeight: 'calc(100% - 52px)',
-                borderRadius: 12,
+                maxHeight: 'calc(100% - 56px)',
+                borderRadius: 16,
                 overflow: 'hidden',
                 position: 'relative',
                 background: 'linear-gradient(160deg, #1E293B 0%, #0F172A 65%, #090D16 100%)',
-                border: '1px dashed rgba(154, 242, 193, 0.35)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                transform: `scale(${stageZoom})`,
-                transformOrigin: 'center center',
-                transition: 'transform 120ms ease-out',
-                willChange: 'transform',
               }}
             >
-              {videoFileUrl ? (
-                <video
-                  ref={videoRef}
-                  src={videoFileUrl}
-                  muted={Boolean(mutedTracks.bgm)}
-                  playsInline
-                  onLoadedMetadata={(e) => {
-                    const d = e.currentTarget.duration;
-                    if (Number.isFinite(d) && d > 0) setMediaDurationMs(Math.round(d * 1000));
-                  }}
-                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                />
-              ) : (
-                <div style={{ textAlign: 'center', padding: 20, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-                  <Film size={32} color="#9AF2C1" />
-                  <div style={{ fontWeight: 800, fontSize: 15, color: '#FFFFFF' }}>{projectTitle}</div>
-                  <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                    {workMode === 'recap' ? `${activeRecapBeat?.segment_id.toUpperCase()} · ${narrationStyle}` : 'AI Character Dubbing Preview'}
+              {/* Inner Media Layer — Only the video/content zooms inside the fixed frame (CapCut style) */}
+              <div
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  transform: `scale(${stageZoom})`,
+                  transformOrigin: 'center center',
+                  transition: 'transform 120ms ease-out',
+                  willChange: 'transform',
+                }}
+              >
+                {videoFileUrl ? (
+                  <video
+                    ref={videoRef}
+                    src={videoFileUrl}
+                    muted={Boolean(mutedTracks.bgm)}
+                    playsInline
+                    onLoadedMetadata={(e) => {
+                      const d = e.currentTarget.duration;
+                      if (Number.isFinite(d) && d > 0) setMediaDurationMs(Math.round(d * 1000));
+                    }}
+                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  />
+                ) : (
+                  <div style={{ textAlign: 'center', padding: 20, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+                    <Film size={32} color="#9AF2C1" />
+                    <div style={{ fontWeight: 800, fontSize: 15, color: '#FFFFFF' }}>{projectTitle}</div>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                      {workMode === 'recap' ? `${activeRecapBeat?.segment_id.toUpperCase()} · ${narrationStyle}` : 'AI Character Dubbing Preview'}
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
+              </div>
 
               {/* Khmer Subtitle Overlay */}
               {!mutedTracks.subtitles && (
@@ -2719,6 +2699,36 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     {spd}x
                   </button>
                 ))}
+              </div>
+              <div className="video-dock-divider" />
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ width: 22, height: 22 }}
+                  title="Zoom Out Video Inside Frame (Ctrl+Wheel)"
+                  onClick={() => setStageZoom((z) => Math.max(0.5, Number((z - 0.15).toFixed(2))))}
+                >
+                  <ZoomOut size={11} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ padding: '2px 5px', fontSize: 10, fontFamily: 'var(--mono)', minWidth: 38 }}
+                  title="Reset Video Zoom to 100% (Shift+Z)"
+                  onClick={() => setStageZoom(1)}
+                >
+                  {Math.round(stageZoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ width: 22, height: 22 }}
+                  title="Zoom In Video Inside Frame (Ctrl+Wheel)"
+                  onClick={() => setStageZoom((z) => Math.min(3, Number((z + 0.15).toFixed(2))))}
+                >
+                  <ZoomIn size={11} />
+                </button>
               </div>
             </div>
           </div>
