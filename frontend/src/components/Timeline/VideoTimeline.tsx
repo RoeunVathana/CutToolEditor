@@ -563,6 +563,12 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   const [timelineMarkers, setTimelineMarkers] = useState<TimelineMarker[]>([]);
   const [activeJunctionPopover, setActiveJunctionPopover] =
     useState<ActiveJunctionPopoverState | null>(null);
+  const [selectedKeyframe, setSelectedKeyframe] = useState<{
+    clipId: string;
+    kfId: string;
+    anchorX: number;
+    anchorY: number;
+  } | null>(null);
   const quickImportInputRef = useRef<HTMLInputElement | null>(null);
   const activeCanvasBgPreset =
     VIDEO_CANVAS_BG_PRESETS.find((b) => b.id === canvasBgPresetId) || VIDEO_CANVAS_BG_PRESETS[0];
@@ -2273,7 +2279,47 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     flashCutNotice(`Saved immutable Export v${snapshot.version}.`);
   };
 
+  const handleRemoveKeyframeById = (clipId: string, kfId: string) => {
+    const target = clipsRef.current.find((c) => c.id === clipId);
+    const removedKf = target?.keyframes?.find((k) => k.id === kfId);
+    if (!target || !removedKf) {
+      setSelectedKeyframe(null);
+      return;
+    }
+    commitClips(
+      clipsRef.current.map((c) =>
+        c.id === clipId
+          ? { ...c, keyframes: (c.keyframes || []).filter((k) => k.id !== kfId) }
+          : c
+      )
+    );
+    setSelectedKeyframe(null);
+    flashCutNotice(
+      `Removed Keyframe ◆ at ${formatTimecode(target.startSec + removedKf.timeSec)} (Ctrl+Z to undo).`
+    );
+  };
+
+  const handleClearAllKeyframesOnClip = (clipId: string) => {
+    commitClips(
+      clipsRef.current.map((c) => (c.id === clipId ? { ...c, keyframes: [] } : c))
+    );
+    setSelectedKeyframe(null);
+    flashCutNotice('Cleared all keyframes ◆ on clip (Ctrl+Z to undo).');
+  };
+
   const handleToggleKeyframeAtPlayhead = (explicitClip?: VideoClip) => {
+    if (
+      selectedKeyframe &&
+      (!explicitClip || selectedKeyframe.clipId === explicitClip.id)
+    ) {
+      const selTarget = clipsRef.current.find((c) => c.id === selectedKeyframe.clipId);
+      if (selTarget?.keyframes?.some((k) => k.id === selectedKeyframe.kfId)) {
+        handleRemoveKeyframeById(selectedKeyframe.clipId, selectedKeyframe.kfId);
+        return;
+      }
+      setSelectedKeyframe(null);
+    }
+
     const target =
       explicitClip ||
       (selectedClip && (selectedClip.track === 'video' || selectedClip.track === 'text' || selectedClip.track === 'overlay')
@@ -2284,16 +2330,9 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
       return;
     }
     const localT = Number(Math.max(0, Math.min(target.durationSec, playhead - target.startSec)).toFixed(2));
-    const existing = findKeyframeAtTime(target.keyframes, localT, 0.12);
+    const existing = findKeyframeAtTime(target.keyframes, localT, 0.25);
     if (existing) {
-      commitClips(
-        clips.map((c) =>
-          c.id === target.id
-            ? { ...c, keyframes: (c.keyframes || []).filter((k) => k.id !== existing.id) }
-            : c
-        )
-      );
-      flashCutNotice(`Removed Keyframe ◆ at ${formatTimecode(target.startSec + existing.timeSec)}.`);
+      handleRemoveKeyframeById(target.id, existing.id);
       return;
     }
     const curVal = interpolateClipKeyframes(target.keyframes, localT);
@@ -2314,7 +2353,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     commitClips(clips.map((c) => (c.id === target.id ? { ...c, keyframes: nextKfs } : c)));
     setSelectedClipId(target.id);
     setInspectorTab('clip');
-    flashCutNotice(`Added Keyframe ◆ (${Math.round(curVal.scale * 100)}% scale) — adjust Scale/Pos to animate!`);
+    flashCutNotice(`Added Keyframe ◆ (${Math.round(curVal.scale * 100)}% scale) — click any ◆ to move or remove!`);
   };
 
   const handleUpdateClipKeyframeValue = (
@@ -2463,8 +2502,21 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
       } else if (!mod && lower === 'c') {
         e.preventDefault();
         commitEdit({ ...liveDraft, captionsEnabled: !liveDraft.captionsEnabled });
+      } else if (e.key === 'Escape' && selectedKeyframe) {
+        e.preventDefault();
+        setSelectedKeyframe(null);
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedKeyframe) {
+        e.preventDefault();
+        handleRemoveKeyframeById(selectedKeyframe.clipId, selectedKeyframe.kfId);
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedClip) {
         e.preventDefault();
+        // If playhead is parked directly on a keyframe diamond of this clip, delete ONLY that keyframe first (CapCut behavior)
+        const localT = playhead - selectedClip.startSec;
+        const kfUnderPlayhead = findKeyframeAtTime(selectedClip.keyframes, localT, 0.16);
+        if (kfUnderPlayhead && !e.shiftKey) {
+          handleRemoveKeyframeById(selectedClip.id, kfUnderPlayhead.id);
+          return;
+        }
         if (e.shiftKey) {
           handleRippleDelete();
         } else {
@@ -2516,7 +2568,16 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     e.preventDefault();
     setSelectedClipId(clip.id);
     setInspectorTab('clip');
+    const diamondRect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setSelectedKeyframe({
+      clipId: clip.id,
+      kfId,
+      anchorX: diamondRect.left + diamondRect.width / 2,
+      anchorY: diamondRect.top,
+    });
     setPlayhead(Number((clip.startSec + origLocalTime).toFixed(2)));
+    if (e.button !== 0) return;
+
     const startX = e.clientX;
     const snapshotBefore = structuredClone(clipsRef.current);
     let moved = false;
@@ -2527,6 +2588,12 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
       moved = true;
       const nextLocal = Number(Math.max(0, Math.min(clip.durationSec, origLocalTime + deltaSec)).toFixed(2));
       setPlayhead(Number((clip.startSec + nextLocal).toFixed(2)));
+      setSelectedKeyframe({
+        clipId: clip.id,
+        kfId,
+        anchorX: ev.clientX,
+        anchorY: diamondRect.top,
+      });
       setDragHudText(`Keyframe ◆ · ${formatTimecode(clip.startSec + nextLocal)}`);
       onChangeClips(
         clipsRef.current.map((c) =>
@@ -2959,6 +3026,9 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
         if (activeJunctionPopover) {
           setActiveJunctionPopover(null);
           setHoverPreview(null);
+        }
+        if (selectedKeyframe) {
+          setSelectedKeyframe(null);
         }
       }}
       onDragOver={(e) => {
@@ -5282,6 +5352,72 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                             </div>
                           )}
 
+                          {/* Individual Keyframe Chips — click to jump or × to delete any single diamond */}
+                          {kfList.length > 0 && (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                              {kfList.map((k) => {
+                                const isSelKf =
+                                  selectedKeyframe?.clipId === selectedClip.id &&
+                                  selectedKeyframe?.kfId === k.id;
+                                const isAtPlayhead = Math.abs(k.timeSec - localElapsed) <= 0.16;
+                                return (
+                                  <span
+                                    key={k.id}
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: 4,
+                                      padding: '2px 6px',
+                                      borderRadius: 6,
+                                      fontSize: 10,
+                                      fontFamily: 'var(--mono)',
+                                      background:
+                                        isSelKf || isAtPlayhead
+                                          ? 'rgba(253, 224, 71, 0.18)'
+                                          : 'rgba(154, 242, 193, 0.1)',
+                                      border:
+                                        isSelKf || isAtPlayhead
+                                          ? '1px solid rgba(253, 224, 71, 0.65)'
+                                          : '1px solid rgba(154, 242, 193, 0.28)',
+                                      color: isSelKf || isAtPlayhead ? '#FDE047' : '#9AF2C1',
+                                    }}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setPlayhead(Number((selectedClip.startSec + k.timeSec).toFixed(2)))
+                                      }
+                                      style={{
+                                        color: 'inherit',
+                                        fontWeight: 700,
+                                        fontSize: 10,
+                                        padding: 0,
+                                      }}
+                                      title="Jump to this keyframe"
+                                    >
+                                      ◆ {formatTimecode(selectedClip.startSec + k.timeSec)} ({Math.round(k.scale * 100)}%)
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveKeyframeById(selectedClip.id, k.id)}
+                                      style={{
+                                        color: '#FCA5A5',
+                                        fontWeight: 800,
+                                        fontSize: 11,
+                                        padding: '0 2px',
+                                        lineHeight: 1,
+                                      }}
+                                      title="Remove this keyframe"
+                                      aria-label={`Remove keyframe at ${formatTimecode(selectedClip.startSec + k.timeSec)}`}
+                                    >
+                                      ×
+                                    </button>
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          )}
+
                           <div>
                             <label style={{ fontSize: 10.5, color: 'var(--text-secondary)', display: 'flex', justifyContent: 'space-between' }}>
                               <span>Key Scale (Alt+↑/↓)</span>
@@ -6400,14 +6536,41 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
               <button className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={handleFreezeFrame} title="Insert 2s Freeze Frame at playhead (F)">
                 <Snowflake size={12} color="#38bdf8" /> Freeze
               </button>
-              <button
-                className="btn btn-ai btn-sm"
-                style={{ padding: '4px 9px', fontSize: 11 }}
-                onClick={() => handleToggleKeyframeAtPlayhead()}
-                title="Add or Remove Scale/Position Keyframe ◆ at Playhead (Shift+K)"
-              >
-                <Diamond size={11} color="#FDE047" fill="#FDE047" /> Keyframe
-              </button>
+              {(() => {
+                const kfTarget =
+                  selectedClip &&
+                  (selectedClip.track === 'video' || selectedClip.track === 'text' || selectedClip.track === 'overlay')
+                    ? selectedClip
+                    : activeVideoClip;
+                const hasRemovableKf = Boolean(
+                  selectedKeyframe ||
+                    (kfTarget &&
+                      findKeyframeAtTime(
+                        kfTarget.keyframes,
+                        Math.max(0, Math.min(kfTarget.durationSec, playhead - kfTarget.startSec)),
+                        0.25
+                      ))
+                );
+                return (
+                  <button
+                    className={hasRemovableKf ? 'btn btn-danger btn-sm' : 'btn btn-ai btn-sm'}
+                    style={{ padding: '4px 9px', fontSize: 11 }}
+                    onClick={() => handleToggleKeyframeAtPlayhead()}
+                    title={
+                      hasRemovableKf
+                        ? 'Remove selected Keyframe ◆ (Delete / Shift+K)'
+                        : 'Add Scale/Position Keyframe ◆ at Playhead (Shift+K)'
+                    }
+                  >
+                    <Diamond
+                      size={11}
+                      color={hasRemovableKf ? '#FECACA' : '#FDE047'}
+                      fill={hasRemovableKf ? '#FCA5A5' : '#FDE047'}
+                    />{' '}
+                    {hasRemovableKf ? 'Remove ◆' : 'Keyframe'}
+                  </button>
+                );
+              })()}
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
@@ -7119,34 +7282,58 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                             </span>
                           )}
 
-                          {/* CapCut Pro Draggable Keyframe Diamonds (◆) right on the clip bar! */}
+                          {/* CapCut Pro Draggable & Removable Keyframe Diamonds (◆) right on the clip bar! */}
                           {clip.keyframes &&
                             clip.keyframes.length > 0 &&
                             clip.keyframes.map((kf) => {
+                              const isSelectedKf =
+                                selectedKeyframe?.clipId === clip.id &&
+                                selectedKeyframe?.kfId === kf.id;
                               const isCurrentKf =
+                                isSelectedKf ||
                                 Math.abs(playhead - (clip.startSec + kf.timeSec)) <= 0.14;
                               return (
                                 <button
                                   key={kf.id}
                                   type="button"
+                                  onClick={(e) => e.stopPropagation()}
                                   onMouseDown={(e) => startDragKeyframeDiamond(e, clip, kf.id, kf.timeSec)}
-                                  title={`Keyframe ◆ at ${formatTimecode(clip.startSec + kf.timeSec)} · Scale ${Math.round(kf.scale * 100)}% (Drag to move)`}
+                                  onDoubleClick={(e) => {
+                                    e.stopPropagation();
+                                    handleRemoveKeyframeById(clip.id, kf.id);
+                                  }}
+                                  onContextMenu={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                                    setSelectedClipId(clip.id);
+                                    setSelectedKeyframe({
+                                      clipId: clip.id,
+                                      kfId: kf.id,
+                                      anchorX: rect.left + rect.width / 2,
+                                      anchorY: rect.top,
+                                    });
+                                  }}
+                                  title={`Keyframe ◆ at ${formatTimecode(clip.startSec + kf.timeSec)} · Scale ${Math.round(kf.scale * 100)}% (Click to select/remove · Drag to move · Double-click or Press Del to delete)`}
                                   style={{
                                     position: 'absolute',
-                                    left: Math.max(8, Math.min(clipWidthPx - 16, kf.timeSec * pxPerSec - 5)),
-                                    bottom: 2,
-                                    width: 10,
-                                    height: 10,
+                                    left: Math.max(6, Math.min(clipWidthPx - 16, kf.timeSec * pxPerSec - 6)),
+                                    top: '50%',
+                                    marginTop: -6,
+                                    width: 12,
+                                    height: 12,
                                     padding: 0,
-                                    borderRadius: 2,
-                                    transform: 'rotate(45deg)',
-                                    border: isCurrentKf ? '1.5px solid #FFFFFF' : '1px solid #090D16',
+                                    borderRadius: 2.5,
+                                    transform: isSelectedKf ? 'rotate(45deg) scale(1.25)' : 'rotate(45deg)',
+                                    border: isCurrentKf ? '2px solid #FFFFFF' : '1.5px solid #090D16',
                                     background: isCurrentKf ? '#FDE047' : '#9AF2C1',
-                                    boxShadow: isCurrentKf
-                                      ? '0 0 8px rgba(253, 224, 71, 0.95)'
-                                      : '0 0 6px rgba(154, 242, 193, 0.85)',
-                                    cursor: 'ew-resize',
-                                    zIndex: 6,
+                                    boxShadow: isSelectedKf
+                                      ? '0 0 0 3px rgba(253, 224, 71, 0.35), 0 0 12px rgba(253, 224, 71, 0.95)'
+                                      : isCurrentKf
+                                        ? '0 0 8px rgba(253, 224, 71, 0.95)'
+                                        : '0 0 6px rgba(154, 242, 193, 0.85)',
+                                    cursor: 'pointer',
+                                    zIndex: isSelectedKf ? 10 : 7,
                                   }}
                                 />
                               );
@@ -7395,6 +7582,85 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
               setHoverPreview(null);
             }}
           />
+        );
+      })()}
+
+      {/* Floating CapCut Keyframe Action Pill anchored over any clicked/right-clicked ◆ Diamond! */}
+      {selectedKeyframe && (() => {
+        const targetClip = clips.find((c) => c.id === selectedKeyframe.clipId);
+        const kf = targetClip?.keyframes?.find((k) => k.id === selectedKeyframe.kfId);
+        if (!targetClip || !kf) return null;
+        const winW = typeof window !== 'undefined' ? window.innerWidth : 1440;
+        const pillLeft = Math.max(120, Math.min(winW - 160, selectedKeyframe.anchorX));
+        const pillTop = Math.max(64, selectedKeyframe.anchorY - 46);
+        const totalKfs = targetClip.keyframes?.length || 0;
+        return (
+          <div
+            role="dialog"
+            aria-label="Keyframe actions"
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              position: 'fixed',
+              left: pillLeft,
+              top: pillTop,
+              transform: 'translateX(-50%)',
+              zIndex: 125,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '5px 8px',
+              borderRadius: 12,
+              background: 'rgba(10, 14, 24, 0.96)',
+              backdropFilter: 'blur(18px)',
+              border: '1px solid rgba(253, 224, 71, 0.45)',
+              boxShadow: '0 14px 36px rgba(0,0,0,0.78), 0 0 22px rgba(253,224,71,0.14)',
+              whiteSpace: 'nowrap',
+              animation: 'popIn 0.14s cubic-bezier(0.22, 1, 0.36, 1)',
+            }}
+          >
+            <span
+              style={{
+                fontSize: 10.5,
+                fontFamily: 'var(--mono)',
+                fontWeight: 800,
+                color: '#FDE047',
+                paddingRight: 4,
+                borderRight: '1px solid rgba(255,255,255,0.1)',
+              }}
+            >
+              ◆ {formatTimecode(targetClip.startSec + kf.timeSec)} · {Math.round(kf.scale * 100)}%
+            </span>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              style={{ padding: '3px 9px', fontSize: 10.5 }}
+              onClick={() => handleRemoveKeyframeById(targetClip.id, kf.id)}
+              title="Remove this keyframe (Delete)"
+            >
+              <Trash2 size={11} /> Remove ◆
+            </button>
+            {totalKfs > 1 && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ padding: '3px 8px', fontSize: 10.5 }}
+                onClick={() => handleClearAllKeyframesOnClip(targetClip.id)}
+                title="Remove all keyframes on this clip"
+              >
+                Clear All ({totalKfs})
+              </button>
+            )}
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ width: 22, height: 22, fontSize: 12 }}
+              onClick={() => setSelectedKeyframe(null)}
+              aria-label="Dismiss keyframe popover"
+            >
+              ×
+            </button>
+          </div>
         );
       })()}
 
