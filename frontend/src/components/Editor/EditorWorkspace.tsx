@@ -105,11 +105,18 @@ import { CommandPalette, type CommandItem } from '../Modals/CommandPalette';
 import { AIToolsModal } from '../Modals/AIToolsModal';
 import { ResizeFrameModal } from '../Modals/ResizeFrameModal';
 import { ImageCropModal } from '../Modals/ImageCropModal';
+import { MagicResizeModal } from '../Modals/MagicResizeModal';
 import { StudioDialogModal, type StudioDialogConfig } from '../Modals/StudioDialogModal';
 import { StudioAlertToast } from '../Modals/StudioAlertToast';
 import { GuidedTourOverlay } from './GuidedTourOverlay';
 import type { SyncStatus } from '../../utils/projectSyncEngine';
 import { renderDesignPageToDataUrl } from '../../utils/renderPageSnapshot';
+import {
+  applyHarmonicThemeToPage,
+  reflowPageForFormat,
+  type HarmonicTheme,
+  type MagicFormatPreset,
+} from '../../utils/designerToolkit';
 
 interface EditorWorkspaceProps {
   project: StudioProject;
@@ -213,6 +220,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showLayoutMenu, setShowLayoutMenu] = useState(false);
   const [showResizeModal, setShowResizeModal] = useState(false);
+  const [showMagicResize, setShowMagicResize] = useState(false);
   const [editorDialog, setEditorDialog] = useState<StudioDialogConfig | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -413,6 +421,46 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
       updatedAt: new Date().toISOString(),
     });
     setTimeout(() => setSaveState('saved'), 350);
+  };
+
+  const handleApplyHarmonicTheme = (theme: HarmonicTheme) => {
+    if (!activePage) return;
+    const themedPage = applyHarmonicThemeToPage(activePage, theme);
+    const nextPages = project.pages.map((p) => (p.id === activePage.id ? themedPage : p));
+    commitPages(nextPages, true);
+    showToastMsg(`Applied "${theme.name}" harmonic color theme (Ctrl+Z to undo).`);
+  };
+
+  const handleMagicResizeCampaign = (presets: MagicFormatPreset[]) => {
+    if (!activePage || presets.length === 0) return;
+    const now = new Date().toISOString();
+    const generated: StudioProject[] = presets.map((preset, idx) => {
+      const reflowed = reflowPageForFormat(
+        activePage,
+        project.width,
+        project.height,
+        preset.width,
+        preset.height,
+        preset.name
+      );
+      return {
+        ...structuredClone(project),
+        id: `proj-mr-${Date.now()}-${idx}`,
+        name: `${project.name} — ${preset.name}`,
+        width: preset.width,
+        height: preset.height,
+        formatLabel: `${preset.width} × ${preset.height} px`,
+        pages: [reflowed],
+        status: 'draft',
+        exportHistory: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+    });
+    onCreateBulkProjects(generated);
+    showToastMsg(
+      `Generated ${generated.length} Magic Resize campaign project(s) — check Projects Dashboard!`
+    );
   };
 
   const handleSendCanvasPageToVideo = async (switchToVideoMode = true) => {
@@ -1813,6 +1861,16 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                 style={{ justifyContent: 'flex-start' }}
                 onClick={() => {
                   setShowMoreMenu(false);
+                  setShowMagicResize(true);
+                }}
+              >
+                <Sparkles size={14} color="var(--accent)" /> Magic Resize Campaign
+              </button>
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => {
+                  setShowMoreMenu(false);
                   void handleSendCanvasPageToVideo(true);
                 }}
               >
@@ -3108,6 +3166,8 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                   onRestoreOriginalImage={handleRestoreOriginalImage}
                   onOpenCropImage={(id) => setCropLayerId(id)}
                   onOpenResizeFrame={() => setShowResizeModal(true)}
+                  onOpenMagicResize={() => setShowMagicResize(true)}
+                  onApplyHarmonicTheme={handleApplyHarmonicTheme}
                   onFitToCanvas={handleFitLayerToCanvas}
                   onZoomToSelection={handleZoomToSelection}
                   onQuickAddElement={(kind) =>
@@ -3217,6 +3277,8 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                   onRestoreOriginalImage={handleRestoreOriginalImage}
                   onOpenCropImage={(id) => setCropLayerId(id)}
                   onOpenResizeFrame={() => setShowResizeModal(true)}
+                  onOpenMagicResize={() => setShowMagicResize(true)}
+                  onApplyHarmonicTheme={handleApplyHarmonicTheme}
                   onFitToCanvas={handleFitLayerToCanvas}
                   onZoomToSelection={handleZoomToSelection}
                   onQuickAddElement={(kind) =>
@@ -3438,6 +3500,16 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           onClose={() => setObjectEditorLayerId(null)}
           onApplyEdit={handleApplyObjectEdit}
           onRestoreOriginal={handleRestoreOriginalImage}
+        />
+      )}
+
+      {showMagicResize && activePage && (
+        <MagicResizeModal
+          currentPageName={activePage.name}
+          currentWidth={project.width}
+          currentHeight={project.height}
+          onClose={() => setShowMagicResize(false)}
+          onGenerateFormats={handleMagicResizeCampaign}
         />
       )}
 

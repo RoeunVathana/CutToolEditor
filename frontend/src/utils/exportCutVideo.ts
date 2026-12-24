@@ -1,6 +1,7 @@
 import type { EditorState } from '../types/editor';
 import type { VideoClip } from '../types/studio';
 import { computeSourcePlaybackTime, computeTransitionVisual } from './videoCutEngine';
+import { computeKenBurnsTransform } from './designerToolkit';
 
 export interface ExportCutVideoOptions {
   clips: VideoClip[];
@@ -142,11 +143,18 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
 
     if (activeVideo) {
       const tr = computeTransitionVisual(activeVideo.transition, t - activeVideo.startSec);
+      const kb = computeKenBurnsTransform(
+        activeVideo.motion,
+        (t - activeVideo.startSec) / Math.max(0.1, activeVideo.durationSec)
+      );
+      const userZoom = activeVideo.videoScale || 1;
+      const totalScale = tr.scale * kb.scale * userZoom;
+      const totalShiftX = ((tr.translateXPercent + kb.translateXPercent) / 100) * width;
       ctx.save();
       ctx.globalAlpha = tr.opacity;
       ctx.filter = filterCss && filterCss !== 'none' ? filterCss : 'none';
-      ctx.translate(width / 2 + (tr.translateXPercent / 100) * width, height / 2);
-      ctx.scale(tr.scale, tr.scale);
+      ctx.translate(width / 2 + totalShiftX, height / 2);
+      ctx.scale(totalScale, totalScale);
       ctx.translate(-width / 2, -height / 2);
 
       const vidEl = activeVideo.mediaUrl ? videoMap.get(activeVideo.mediaUrl) : null;

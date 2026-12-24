@@ -488,7 +488,10 @@ export function App() {
         onSaveAsTemplate={handleSaveProjectAsTemplate}
         onToggleFavoriteTemplate={handleToggleFav}
         onUseTemplateInNewProject={(tpl) => handleUseTemplate(tpl)}
-        onCreateBulkProjects={(newProjects) => setProjects((prev) => [...newProjects, ...prev])}
+        onCreateBulkProjects={(newProjects) => {
+          setProjects((prev) => [...newProjects, ...prev]);
+          newProjects.forEach((p) => syncQueue.enqueue(p));
+        }}
       />
     );
   }

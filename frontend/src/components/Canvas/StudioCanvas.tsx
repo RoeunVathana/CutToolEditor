@@ -1184,7 +1184,8 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                       style={{
                         width: '100%',
                         height: '100%',
-                        background: layer.fill || '#6366f1',
+                        background: layer.fillGradient || layer.fill || '#6366f1',
+                        filter: layer.blurPx && layer.blurPx > 0 ? `blur(${layer.blurPx}px)` : undefined,
                         transform: contentFlipTransform,
                         boxShadow,
                         border:

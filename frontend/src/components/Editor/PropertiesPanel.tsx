@@ -22,6 +22,11 @@ import type { CanvasLayer, ImageFilters, LayerBlendMode, TemplateFieldKey } from
 import { DEFAULT_FILTERS } from '../../data/presets';
 import { isTextOverflowing } from '../../utils/canvasHelpers';
 import { BLEND_MODE_OPTIONS, IMAGE_MASK_OPTIONS } from '../../utils/editorCutterHelpers';
+import {
+  HARMONIC_THEMES,
+  SHAPE_GRADIENTS,
+  type HarmonicTheme,
+} from '../../utils/designerToolkit';
 
 interface PropertiesPanelProps {
   layer: CanvasLayer | null;
@@ -42,6 +47,8 @@ interface PropertiesPanelProps {
   onRestoreOriginalImage?: (layerId: string) => void;
   onOpenCropImage?: (layerId: string) => void;
   onOpenResizeFrame?: () => void;
+  onOpenMagicResize?: () => void;
+  onApplyHarmonicTheme?: (theme: HarmonicTheme) => void;
   onQuickResizeFrame?: (width: number, height: number) => void;
   onFitToCanvas?: (id: string) => void;
   onZoomToSelection?: (id: string) => void;
@@ -596,6 +603,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   onRestoreOriginalImage,
   onOpenCropImage,
   onOpenResizeFrame,
+  onOpenMagicResize,
+  onApplyHarmonicTheme,
   onQuickResizeFrame,
   onFitToCanvas,
   onZoomToSelection,
@@ -665,7 +674,58 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               Custom Frame Size &amp; Presets…
             </button>
           )}
+          {onOpenMagicResize && (
+            <button
+              className="btn btn-ai btn-sm"
+              style={{ width: '100%' }}
+              onClick={onOpenMagicResize}
+              title="Auto-generate Instagram Story, Facebook Banner, YouTube Thumbnail & Flyer pages in 1 click"
+            >
+              <Sparkles size={13} color="var(--accent)" /> Magic Resize Campaign…
+            </button>
+          )}
         </div>
+
+        {onApplyHarmonicTheme && (
+          <div className="panel-section">
+            <div className="panel-title">
+              <span>1-Click Color Theme Shuffle</span>
+              <span className="badge" style={{ fontSize: 9.5 }}>Styles</span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+              {HARMONIC_THEMES.map((theme) => (
+                <button
+                  key={theme.id}
+                  type="button"
+                  onClick={() => onApplyHarmonicTheme(theme)}
+                  className="btn btn-secondary btn-sm"
+                  style={{
+                    flexDirection: 'column',
+                    alignItems: 'flex-start',
+                    gap: 5,
+                    padding: '7px 8px',
+                  }}
+                >
+                  <span style={{ fontSize: 10.5, fontWeight: 700 }}>{theme.name}</span>
+                  <span style={{ display: 'flex', gap: 4 }}>
+                    {theme.swatches.map((hex, i) => (
+                      <span
+                        key={i}
+                        style={{
+                          width: 12,
+                          height: 12,
+                          borderRadius: 999,
+                          background: hex,
+                          border: '1px solid rgba(255,255,255,0.22)',
+                        }}
+                      />
+                    ))}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="panel-section">
           <div className="panel-title">
@@ -1632,7 +1692,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               onChange={(e) =>
                 onUpdateLayer(
                   layer.id,
-                  layer.shapeKind === 'path' ? { stroke: e.target.value } : { fill: e.target.value },
+                  layer.shapeKind === 'path'
+                    ? { stroke: e.target.value }
+                    : { fill: e.target.value, fillGradient: undefined },
                   true
                 )
               }
@@ -1644,7 +1706,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               onChange={(e) =>
                 onUpdateLayer(
                   layer.id,
-                  layer.shapeKind === 'path' ? { stroke: e.target.value } : { fill: e.target.value },
+                  layer.shapeKind === 'path'
+                    ? { stroke: e.target.value }
+                    : { fill: e.target.value, fillGradient: undefined },
                   true
                 )
               }
@@ -1658,7 +1722,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 onClick={() =>
                   onUpdateLayer(
                     layer.id,
-                    layer.shapeKind === 'path' ? { stroke: c } : { fill: c },
+                    layer.shapeKind === 'path' ? { stroke: c } : { fill: c, fillGradient: undefined },
                     true
                   )
                 }
@@ -1668,13 +1732,85 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   height: 22,
                   background: c,
                   border:
+                    !layer.fillGradient &&
                     (layer.shapeKind === 'path' ? layer.stroke : layer.fill)?.toLowerCase() ===
-                    c.toLowerCase()
+                      c.toLowerCase()
                       ? '2px solid var(--accent)'
                       : '1px solid var(--border-strong)',
                 }}
               />
             ))}
+          </div>
+
+          {layer.shapeKind !== 'path' && (
+            <>
+              <div style={{ fontSize: 11, color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between' }}>
+                <span>Gradient Fill</span>
+                {layer.fillGradient && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    style={{ padding: 0, fontSize: 10.5, color: 'var(--accent)' }}
+                    onClick={() => onUpdateLayer(layer.id, { fillGradient: undefined }, true)}
+                  >
+                    Use Solid
+                  </button>
+                )}
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 5 }}>
+                {SHAPE_GRADIENTS.map((g) => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    title={g.label}
+                    onClick={() => onUpdateLayer(layer.id, { fillGradient: g.css }, true)}
+                    style={{
+                      height: 24,
+                      borderRadius: 7,
+                      background: g.css,
+                      border:
+                        layer.fillGradient === g.css
+                          ? '2px solid #FFFFFF'
+                          : '1px solid rgba(255,255,255,0.2)',
+                    }}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            <div>
+              <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Blend Mode</label>
+              <select
+                className="input"
+                value={layer.blendMode || 'normal'}
+                onChange={(e) =>
+                  onUpdateLayer(layer.id, { blendMode: e.target.value as LayerBlendMode }, true)
+                }
+              >
+                {BLEND_MODE_OPTIONS.map((bm) => (
+                  <option key={bm.id} value={bm.id}>
+                    {bm.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                Glow Blur ({layer.blurPx || 0}px)
+              </label>
+              <input
+                type="range"
+                min={0}
+                max={40}
+                value={layer.blurPx || 0}
+                onChange={(e) =>
+                  onUpdateLayer(layer.id, { blurPx: Number(e.target.value) }, true)
+                }
+                style={{ width: '100%', marginTop: 9 }}
+              />
+            </div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
             <div>

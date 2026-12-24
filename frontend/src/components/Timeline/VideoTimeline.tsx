@@ -33,7 +33,7 @@ import {
   VolumeX,
   Wand2,
 } from 'lucide-react';
-import type { ClipTransition, VideoClip } from '../../types/studio';
+import type { ClipMotion, ClipTransition, VideoClip } from '../../types/studio';
 import {
   DEFAULT_SCHOOL_PROMO_EDITOR_STATE,
   type CaptionPosition,
@@ -58,6 +58,7 @@ import {
   trimRightToPlayhead,
 } from '../../utils/videoCutEngine';
 import { exportCutTimelineToWebm } from '../../utils/exportCutVideo';
+import { computeKenBurnsTransform } from '../../utils/designerToolkit';
 import { StudioAlertToast } from '../Modals/StudioAlertToast';
 
 interface VideoTimelineProps {
@@ -94,6 +95,14 @@ const TRANSITIONS: Array<{ id: ClipTransition; label: string }> = [
   { id: 'dissolve', label: 'Dissolve' },
   { id: 'zoom', label: 'Zoom' },
   { id: 'slide', label: 'Slide' },
+];
+
+const MOTIONS: Array<{ id: ClipMotion; label: string }> = [
+  { id: 'none', label: 'Static' },
+  { id: 'zoom-in', label: 'Zoom In' },
+  { id: 'zoom-out', label: 'Zoom Out' },
+  { id: 'pan-left', label: 'Pan Left' },
+  { id: 'pan-right', label: 'Pan Right' },
 ];
 
 function formatTimecode(sec: number): string {
@@ -1121,6 +1130,13 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     ? computeTransitionVisual(activeVideoClip.transition, playhead - activeVideoClip.startSec)
     : { opacity: 1, scale: 1, translateXPercent: 0 };
 
+  const activeMotionVisual = activeVideoClip
+    ? computeKenBurnsTransform(
+        activeVideoClip.motion,
+        (playhead - activeVideoClip.startSec) / Math.max(0.1, activeVideoClip.durationSec)
+      )
+    : { scale: 1, translateXPercent: 0, translateYPercent: 0 };
+
   const ratioNum = aspectRatio === '16:9' ? 16 / 9 : aspectRatio === '1:1' ? 1 : 9 / 16;
   const availW = Math.max(240, monitorBounds.w - 12);
   const availH = Math.max(180, monitorBounds.h - 8);
@@ -1499,7 +1515,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                   alignItems: 'center',
                   justifyContent: 'center',
                   opacity: activeTransitionVisual.opacity,
-                  transform: `translateX(${activeTransitionVisual.translateXPercent}%) scale(${activeTransitionVisual.scale})`,
+                  transform: `translateX(${activeTransitionVisual.translateXPercent + activeMotionVisual.translateXPercent}%) scale(${Number((activeTransitionVisual.scale * activeMotionVisual.scale).toFixed(4))})`,
                 }}
               >
                 {activeVideoClip?.mediaUrl && !activeVideoClip.isFrozen ? (
@@ -1725,7 +1741,28 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             {inspectorTab === 'audio-captions' && (
               <>
                 <div className="panel-section">
-                  <div className="panel-title">Audio Mix (Undoable)</div>
+                  <div className="panel-title">
+                    <span>Audio Mix (Undoable)</span>
+                    <button
+                      type="button"
+                      className="btn btn-ai btn-sm"
+                      style={{ padding: '2px 8px', fontSize: 10 }}
+                      title="Automatically duck background music under voiceover with smooth fades"
+                      onClick={() => {
+                        commitPatch({
+                          voiceoverVolume: 100,
+                          voiceoverMuted: false,
+                          backgroundMusicVolume: 22,
+                          backgroundMusicMuted: false,
+                          fadeInSec: 0.6,
+                          fadeOutSec: 1.0,
+                        });
+                        flashCutNotice('Applied Auto-Duck Mix (VO 100% · BGM 22% · Smooth Fades).');
+                      }}
+                    >
+                      <Sparkles size={10} color="var(--accent)" /> Auto-Duck
+                    </button>
+                  </div>
 
                   {/* Voiceover Volume */}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -2266,6 +2303,32 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                               }
                               style={{ width: '100%', marginTop: 9 }}
                             />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Ken Burns Motion</label>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5, marginTop: 4 }}>
+                            {MOTIONS.map((m) => (
+                              <button
+                                key={m.id}
+                                className={
+                                  (selectedClip.motion || 'none') === m.id
+                                    ? 'btn btn-primary btn-sm'
+                                    : 'btn btn-secondary btn-sm'
+                                }
+                                style={{ fontSize: 10.5, padding: '4px 3px' }}
+                                onClick={() =>
+                                  commitClips(
+                                    clips.map((c) =>
+                                      c.id === selectedClip.id ? { ...c, motion: m.id } : c
+                                    )
+                                  )
+                                }
+                              >
+                                {m.label}
+                              </button>
+                            ))}
                           </div>
                         </div>
 

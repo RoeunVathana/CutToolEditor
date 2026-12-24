@@ -95,6 +95,7 @@ export const ExportShareModal: React.FC<ExportShareModalProps> = ({
         ctx.shadowOffsetY = layer.shadow === 'glow' ? 0 : 10;
       }
       if (layer.type === 'shape') {
+        if (layer.blurPx && layer.blurPx > 0) ctx.filter = `blur(${layer.blurPx}px)`;
         if (layer.shapeKind === 'path' && layer.pathData) {
           ctx.save();
           ctx.translate(layer.x, layer.y);
@@ -145,7 +146,21 @@ export const ExportShareModal: React.FC<ExportShareModalProps> = ({
           ctx.closePath();
           ctx.fill();
         } else {
-          ctx.fillStyle = layer.fill || '#9AF2C1';
+          if (layer.fillGradient) {
+            const hexes = layer.fillGradient.match(/#[0-9a-fA-F]{3,6}/g) || ['#9AF2C1', '#BCA6FF'];
+            const grad = ctx.createLinearGradient(
+              layer.x,
+              layer.y,
+              layer.x + layer.width,
+              layer.y + layer.height
+            );
+            hexes.forEach((hex, idx) => {
+              grad.addColorStop(hexes.length === 1 ? 0 : idx / (hexes.length - 1), hex);
+            });
+            ctx.fillStyle = grad;
+          } else {
+            ctx.fillStyle = layer.fill || '#9AF2C1';
+          }
           ctx.beginPath();
           const r =
             layer.shapeKind === 'circle'

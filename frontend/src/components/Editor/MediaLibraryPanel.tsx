@@ -6,6 +6,7 @@ import {
   Loader2,
   Music,
   Plus,
+  QrCode,
   Search,
   Sparkles,
   Trash2,
@@ -14,6 +15,7 @@ import {
 import type { MediaAsset } from '../../types/studio';
 import { searchStudioAssets, type StudioLibraryAsset } from '../../services/apiClient';
 import type { ReusableComponentItem } from '../../utils/processHelpers';
+import { generateScannableQrDataUrl } from '../../utils/designerToolkit';
 
 interface MediaLibraryPanelProps {
   assets: MediaAsset[];
@@ -41,7 +43,26 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
   onInsertComponent,
   onDeleteComponent,
 }) => {
-  const [sourceTab, setSourceTab] = useState<'studio' | 'components' | 'uploads'>('studio');
+  const [sourceTab, setSourceTab] = useState<'studio' | 'components' | 'qr' | 'uploads'>('studio');
+
+  // Built-in Offline Camera-Scannable QR Code Generator
+  const [qrText, setQrText] = useState('https://cuttool.studio');
+  const [qrDark, setQrDark] = useState('#0F172A');
+  const [qrLight, setQrLight] = useState('#FFFFFF');
+  const [qrPreview, setQrPreview] = useState('');
+
+  useEffect(() => {
+    if (sourceTab !== 'qr') return;
+    let active = true;
+    void generateScannableQrDataUrl(qrText, qrDark, qrLight)
+      .then((url) => {
+        if (active) setQrPreview(url);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [sourceTab, qrText, qrDark, qrLight]);
 
   // Studio (Admin-uploaded PostgreSQL) Icons & Images search state
   const [studioQuery, setStudioQuery] = useState('');
@@ -120,34 +141,146 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-      {/* Sub-tabs: Icons & Library | Components | My Uploads */}
-      <div style={{ padding: '8px 10px', borderBottom: '1px solid var(--border)' }}>
+      {/* Sub-tabs: Icons | UI Kits | QR | Uploads */}
+      <div style={{ padding: '8px 8px', borderBottom: '1px solid var(--border)' }}>
         <div className="pill-tabs" style={{ width: '100%' }}>
           <button
             className={`pill-tab${sourceTab === 'studio' ? ' active' : ''}`}
-            style={{ flex: 1, fontSize: 10.5, padding: '5px 3px' }}
+            style={{ flex: 1, fontSize: 10, padding: '5px 2px' }}
             onClick={() => setSourceTab('studio')}
           >
-            <Sparkles size={11} /> Icons
+            <Sparkles size={10} /> Icons
           </button>
           <button
             className={`pill-tab${sourceTab === 'components' ? ' active' : ''}`}
-            style={{ flex: 1, fontSize: 10.5, padding: '5px 3px' }}
+            style={{ flex: 1, fontSize: 10, padding: '5px 2px' }}
             onClick={() => setSourceTab('components')}
           >
-            <Component size={11} /> UI Kits
+            <Component size={10} /> Kits
+          </button>
+          <button
+            className={`pill-tab${sourceTab === 'qr' ? ' active' : ''}`}
+            style={{ flex: 1, fontSize: 10, padding: '5px 2px' }}
+            onClick={() => setSourceTab('qr')}
+          >
+            <QrCode size={10} /> QR
           </button>
           <button
             className={`pill-tab${sourceTab === 'uploads' ? ' active' : ''}`}
-            style={{ flex: 1, fontSize: 10.5, padding: '5px 3px' }}
+            style={{ flex: 1, fontSize: 10, padding: '5px 2px' }}
             onClick={() => setSourceTab('uploads')}
           >
-            <Upload size={11} /> Uploads
+            <Upload size={10} /> Files
           </button>
         </div>
       </div>
 
-      {sourceTab === 'components' ? (
+      {sourceTab === 'qr' ? (
+        <div style={{ flex: 1, overflowY: 'auto', padding: 10, display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="panel-section">
+            <div className="panel-title">
+              <span style={{ color: 'var(--accent)' }}>Scannable QR Studio</span>
+              <span className="badge" style={{ fontSize: 9 }}>HD</span>
+            </div>
+            <div>
+              <label style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>
+                URL, Telegram, Phone or Text
+              </label>
+              <input
+                className="input"
+                value={qrText}
+                onChange={(e) => setQrText(e.target.value)}
+                placeholder="https://t.me/yourshop"
+                style={{ fontSize: 12 }}
+              />
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+              {[
+                { label: 'Classic', fg: '#0F172A', bg: '#FFFFFF' },
+                { label: 'Mint Dark', fg: '#9AF2C1', bg: '#0B0F19' },
+                { label: 'Royal Gold', fg: '#D97706', bg: '#FFFBEB' },
+                { label: 'Violet Pop', fg: '#6D28D9', bg: '#F5F3FF' },
+              ].map((p) => (
+                <button
+                  key={p.label}
+                  type="button"
+                  className={
+                    qrDark === p.fg && qrLight === p.bg
+                      ? 'btn btn-primary btn-sm'
+                      : 'btn btn-secondary btn-sm'
+                  }
+                  style={{ fontSize: 10.5, padding: '4px 5px' }}
+                  onClick={() => {
+                    setQrDark(p.fg);
+                    setQrLight(p.bg);
+                  }}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <label style={{ fontSize: 10.5, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                Code
+                <input
+                  type="color"
+                  value={qrDark}
+                  onChange={(e) => setQrDark(e.target.value)}
+                  style={{ width: 24, height: 22, border: 'none', background: 'transparent' }}
+                />
+              </label>
+              <label style={{ fontSize: 10.5, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                BG
+                <input
+                  type="color"
+                  value={qrLight}
+                  onChange={(e) => setQrLight(e.target.value)}
+                  style={{ width: 24, height: 22, border: 'none', background: 'transparent' }}
+                />
+              </label>
+            </div>
+
+            {qrPreview && (
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'center',
+                  padding: 10,
+                  borderRadius: 12,
+                  background: 'rgba(255,255,255,0.04)',
+                }}
+              >
+                <img
+                  src={qrPreview}
+                  alt="Generated QR Code"
+                  style={{ width: 132, height: 132, borderRadius: 8, boxShadow: '0 8px 24px rgba(0,0,0,0.45)' }}
+                />
+              </div>
+            )}
+
+            <button
+              className="btn btn-primary btn-sm"
+              style={{ width: '100%' }}
+              disabled={!qrPreview}
+              onClick={() => {
+                if (!qrPreview) return;
+                onAddStudioAsset?.({
+                  id: `qr-${Date.now()}`,
+                  name: `QR: ${qrText.replace(/^https?:\/\//, '').slice(0, 22) || 'Code'}`,
+                  category: 'icon',
+                  tags: 'qr,code',
+                  mimeType: 'image/png',
+                  dataUrl: qrPreview,
+                });
+              }}
+            >
+              <Plus size={13} /> Add QR to Canvas
+            </button>
+          </div>
+        </div>
+      ) : sourceTab === 'components' ? (
         <div style={{ flex: 1, overflowY: 'auto', padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div className="subtext-meta" style={{ fontSize: 11 }}>
             1-click reusable components. Right-click any layer → <strong>Save as Component</strong> to add your own.

@@ -130,6 +130,7 @@ export interface CanvasLayer {
   // Shape props
   shapeKind?: ShapeKind;
   fill?: string;
+  fillGradient?: string;
   stroke?: string;
   strokeWidth?: number;
   // Pen path (optional SVG path data inside bounding box)
@@ -144,6 +145,7 @@ export interface DesignPage {
 }
 
 export type ClipTransition = 'none' | 'fade' | 'dissolve' | 'zoom' | 'slide';
+export type ClipMotion = 'none' | 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right';
 
 export interface VideoClip {
   id: string;
@@ -154,6 +156,7 @@ export interface VideoClip {
   sourceStartSec?: number;
   sourceDurationSec?: number;
   transition?: ClipTransition;
+  motion?: ClipMotion;
   isFrozen?: boolean;
   isReversed?: boolean;
   color: string;
