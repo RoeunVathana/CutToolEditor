@@ -36,6 +36,7 @@ import {
 import { STATUS_META } from '../../services/lifecycleService';
 import { formatRelativeTime } from '../../utils/canvasHelpers';
 import { StudioDialogModal, type StudioDialogConfig } from '../Modals/StudioDialogModal';
+import { StudioAlertToast } from '../Modals/StudioAlertToast';
 
 interface AdminOverviewData {
   system: {
@@ -131,6 +132,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [assetMsg, setAssetMsg] = useState('');
   const [copiedSql, setCopiedSql] = useState(false);
   const [adminDialog, setAdminDialog] = useState<StudioDialogConfig | null>(null);
+  const [adminToast, setAdminToast] = useState<string | null>(null);
+  const adminToastTimerRef = React.useRef<number | null>(null);
+  const triggerAdminToast = (msg: string) => {
+    setAdminToast(msg);
+    if (adminToastTimerRef.current) window.clearTimeout(adminToastTimerRef.current);
+    adminToastTimerRef.current = window.setTimeout(() => setAdminToast(null), 3200);
+  };
 
   const loadAdminAssets = useCallback(async () => {
     setAssetsLoading(true);
@@ -191,7 +199,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const ingestAssetFile = (file: File) => {
     if (!file.type.startsWith('image/')) {
-      setAssetMsg('Please pick a PNG, JPG, WEBP, or SVG image file.');
+      const msg = 'Please pick a PNG, JPG, WEBP, or SVG image file.';
+      setAssetMsg(msg);
+      triggerAdminToast(msg);
       return;
     }
     setAssetMime(file.type);
@@ -214,7 +224,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const handleUploadAdminAsset = async () => {
     if (!assetName.trim() || !assetPreviewUrl) {
-      setAssetMsg('Choose an image file and enter a name first.');
+      const msg = 'Choose an image file and enter a name first.';
+      setAssetMsg(msg);
+      triggerAdminToast(msg);
       return;
     }
     setUploadingAsset(true);
@@ -231,10 +243,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setAssetName('');
       setAssetTags('');
       setAssetPreviewUrl('');
-      setAssetMsg(`Published "${created.name}" to PostgreSQL — live in every user's Icons & Media panel!`);
+      const okMsg = `Published "${created.name}" to PostgreSQL — live in every user's Icons & Media panel!`;
+      setAssetMsg(okMsg);
+      triggerAdminToast(okMsg);
       void loadOverview(false);
     } catch (err) {
-      setAssetMsg(err instanceof Error ? err.message : 'Upload failed.');
+      const errMsg = err instanceof Error ? err.message : 'Upload failed.';
+      setAssetMsg(errMsg);
+      triggerAdminToast(errMsg);
     } finally {
       setUploadingAsset(false);
     }
@@ -1023,7 +1039,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               onConfirm: () => {
                                 void deleteAdminAsset(item.id).then(() => {
                                   setAdminAssets((prev) => prev.filter((a) => a.id !== item.id));
-                                  setAssetMsg(`Deleted "${item.name}" from Studio Library.`);
+                                  const delMsg = `Deleted "${item.name}" from Studio Library.`;
+                                  setAssetMsg(delMsg);
+                                  triggerAdminToast(delMsg);
                                 });
                               },
                             })
@@ -1153,6 +1171,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     onClick={() => {
                       void navigator.clipboard?.writeText(PGADMIN_SQL);
                       setCopiedSql(true);
+                      triggerAdminToast('Copied pgAdmin 4 SQL queries to clipboard.');
                       setTimeout(() => setCopiedSql(false), 1800);
                     }}
                   >
@@ -1184,6 +1203,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {adminDialog && (
         <StudioDialogModal config={adminDialog} onClose={() => setAdminDialog(null)} />
+      )}
+
+      {adminToast && (
+        <StudioAlertToast
+          message={adminToast}
+          position="top-right"
+          durationMs={3200}
+          onDismiss={() => setAdminToast(null)}
+        />
       )}
     </div>
   );

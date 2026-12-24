@@ -56,6 +56,7 @@ import {
   trimRightToPlayhead,
 } from '../../utils/videoCutEngine';
 import { exportCutTimelineToWebm } from '../../utils/exportCutVideo';
+import { StudioAlertToast } from '../Modals/StudioAlertToast';
 
 interface VideoTimelineProps {
   focusMode?: 'video' | 'audio';
@@ -1328,8 +1329,8 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             </div>
           </div>
 
-          {/* Live Cut Toast / Drag HUD */}
-          {(cutNotice || dragHudText) && (
+          {/* Live Drag HUD Pill (stays ultra-lightweight while dragging clip edges) */}
+          {dragHudText && (
             <div
               className="glass-pill"
               style={{
@@ -1344,8 +1345,18 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                 fontSize: 11.5,
               }}
             >
-              {dragHudText || cutNotice}
+              {dragHudText}
             </div>
+          )}
+
+          {/* Animated Cut / Export Alert Toast */}
+          {cutNotice && !dragHudText && (
+            <StudioAlertToast
+              message={cutNotice}
+              position="top-right"
+              durationMs={2600}
+              onDismiss={() => setCutNotice(null)}
+            />
           )}
 
           {/* Auto-Filling Cinematic Monitor Viewport */}

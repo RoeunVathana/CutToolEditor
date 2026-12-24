@@ -931,6 +931,216 @@ select option {
 }
 
 /* ================================================================
+   Flagship Animated Alerts, Toasts & Spring Dialog Popups
+   ================================================================ */
+@keyframes alertSlideUpSpring {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, 22px, 0) scale(0.92);
+    filter: blur(6px);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(-50%, -3px, 0) scale(1.015);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(-50%, 0, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes alertSlideDownSpring {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, -18px, 0) scale(0.92);
+    filter: blur(6px);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(-50%, 3px, 0) scale(1.015);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(-50%, 0, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes alertSlideRightSpring {
+  0% {
+    opacity: 0;
+    transform: translate3d(28px, 0, 0) scale(0.94);
+    filter: blur(6px);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(-4px, 0, 0) scale(1.01);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes alertExitFade {
+  from {
+    opacity: 1;
+    filter: blur(0);
+  }
+  to {
+    opacity: 0;
+    filter: blur(4px);
+  }
+}
+
+@keyframes alertIconPop {
+  0% { transform: scale(0.45) rotate(-14deg); opacity: 0; }
+  65% { transform: scale(1.16) rotate(4deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+
+@keyframes alertErrorShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-5px); }
+  40% { transform: translateX(5px); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(3px); }
+}
+
+@keyframes alertProgressDrain {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+@keyframes alertShimmerSweep {
+  0% { transform: translateX(-140%) skewX(-18deg); opacity: 0; }
+  35% { opacity: 0.45; }
+  100% { transform: translateX(260%) skewX(-18deg); opacity: 0; }
+}
+
+@keyframes modalSpringIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.9) translateY(16px);
+    filter: blur(6px);
+  }
+  68% {
+    opacity: 1;
+    transform: scale(1.018) translateY(-2px);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    filter: blur(0);
+  }
+}
+
+.studio-alert-toast {
+  position: fixed;
+  z-index: 140;
+  min-width: 260px;
+  max-width: min(460px, calc(100vw - 32px));
+  border-radius: 15px;
+  padding: 11px 14px 13px 12px;
+  background: rgba(11, 15, 25, 0.92);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  overflow: hidden;
+  pointer-events: auto;
+  will-change: transform, opacity;
+}
+
+.studio-alert-toast.pos-bottom {
+  bottom: 54px;
+  left: 50%;
+  transform: translateX(-50%);
+  animation: alertSlideUpSpring 0.38s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.studio-alert-toast.pos-top {
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  animation: alertSlideDownSpring 0.36s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.studio-alert-toast.pos-top-right {
+  top: 76px;
+  right: 22px;
+  animation: alertSlideRightSpring 0.38s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.studio-alert-toast.exiting {
+  animation: alertExitFade 0.2s ease forwards !important;
+}
+
+.studio-alert-toast:hover .studio-alert-progress {
+  animation-play-state: paused;
+}
+
+.studio-alert-shimmer {
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.14), transparent);
+  pointer-events: none;
+  animation: alertShimmerSweep 1.15s cubic-bezier(0.22, 1, 0.36, 1) 0.08s forwards;
+}
+
+.studio-alert-icon {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  animation: alertIconPop 0.42s cubic-bezier(0.16, 1, 0.3, 1) 0.06s both;
+}
+
+.studio-alert-icon.shake {
+  animation: alertIconPop 0.32s ease both, alertErrorShake 0.42s ease 0.2s;
+}
+
+.studio-alert-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2.5px;
+  transform-origin: left center;
+  animation: alertProgressDrain var(--alert-duration, 3000ms) linear forwards;
+}
+
+.modal-card-spring {
+  animation: modalSpringIn 0.34s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
+}
+
+.alert-icon-ring {
+  position: relative;
+  animation: alertIconPop 0.4s cubic-bezier(0.16, 1, 0.3, 1) 0.08s both;
+}
+.alert-icon-ring::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 12px;
+  border: 1.5px solid currentColor;
+  opacity: 0;
+  animation: pulseRing 1.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+/* ================================================================
    Responsive Studio Shell & Adaptive Breakpoints (1440px -> Mobile)
    Prevents right-edge clipping of Export, Selection & Side Panels!
    ================================================================ */

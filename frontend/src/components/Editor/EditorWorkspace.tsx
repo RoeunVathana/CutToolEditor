@@ -105,6 +105,7 @@ import { CommandPalette, type CommandItem } from '../Modals/CommandPalette';
 import { AIToolsModal } from '../Modals/AIToolsModal';
 import { ResizeFrameModal } from '../Modals/ResizeFrameModal';
 import { StudioDialogModal, type StudioDialogConfig } from '../Modals/StudioDialogModal';
+import { StudioAlertToast } from '../Modals/StudioAlertToast';
 import { GuidedTourOverlay } from './GuidedTourOverlay';
 
 interface EditorWorkspaceProps {
@@ -363,9 +364,11 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   const selectedLayer = activePage?.layers.find((l) => l.id === selectedLayerId) || null;
   const preflightIssues = useMemo(() => runPreflight(project), [project]);
 
+  const toastTimerRef = useRef<number | null>(null);
   const showToastMsg = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 2800);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2800);
   };
 
   const commitPages = (nextPages: DesignPage[], recordUndo = true) => {
@@ -3263,27 +3266,14 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         </footer>
       )}
 
-      {/* Toast Notification */}
+      {/* Animated Studio Alert Toast */}
       {toast && (
-        <div
-          style={{
-            position: 'fixed',
-            bottom: 50,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            background: 'var(--bg-elevated)',
-            border: '1px solid var(--accent)',
-            color: '#ffffff',
-            padding: '8px 16px',
-            borderRadius: 999,
-            boxShadow: '0 10px 30px rgba(0,0,0,0.45)',
-            zIndex: 80,
-            fontSize: 12,
-            fontWeight: 500,
-          }}
-        >
-          {toast}
-        </div>
+        <StudioAlertToast
+          message={toast}
+          position="bottom"
+          durationMs={2800}
+          onDismiss={() => setToast(null)}
+        />
       )}
 
       {/* Object / Face Image Editor Modal */}

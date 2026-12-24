@@ -21,6 +21,7 @@ import { AdminDashboard } from './components/Dashboard/AdminDashboard';
 import { CreateNewModal } from './components/Modals/CreateNewModal';
 import { OnboardingWizard } from './components/Modals/OnboardingWizard';
 import { StudioDialogModal, type StudioDialogConfig } from './components/Modals/StudioDialogModal';
+import { StudioAlertToast } from './components/Modals/StudioAlertToast';
 import { EditorWorkspace } from './components/Editor/EditorWorkspace';
 import {
   deleteProjectInDb,
@@ -82,9 +83,11 @@ export function App() {
   const [showTourOnOpen, setShowTourOnOpen] = useState(false);
   const [appDialog, setAppDialog] = useState<StudioDialogConfig | null>(null);
   const [appToast, setAppToast] = useState<string | null>(null);
+  const appToastTimerRef = useRef<number | null>(null);
   const showAppToast = (msg: string) => {
     setAppToast(msg);
-    setTimeout(() => setAppToast(null), 3000);
+    if (appToastTimerRef.current) window.clearTimeout(appToastTimerRef.current);
+    appToastTimerRef.current = window.setTimeout(() => setAppToast(null), 3200);
   };
   const [userRole, setUserRole] = useState<UserRole>(() => {
     try {
@@ -478,26 +481,12 @@ export function App() {
           <StudioDialogModal config={appDialog} onClose={() => setAppDialog(null)} />
         )}
         {appToast && (
-          <div
-            style={{
-              position: 'fixed',
-              bottom: 24,
-              left: '50%',
-              transform: 'translateX(-50%)',
-              background: 'rgba(18, 24, 36, 0.96)',
-              backdropFilter: 'blur(12px)',
-              border: '1px solid rgba(154, 242, 193, 0.45)',
-              color: '#F8FAFC',
-              padding: '9px 18px',
-              borderRadius: 999,
-              boxShadow: '0 14px 36px rgba(0,0,0,0.55)',
-              zIndex: 130,
-              fontSize: 12.5,
-              fontWeight: 600,
-            }}
-          >
-            {appToast}
-          </div>
+          <StudioAlertToast
+            message={appToast}
+            position="top-right"
+            durationMs={3200}
+            onDismiss={() => setAppToast(null)}
+          />
         )}
       </>
     );
@@ -599,26 +588,12 @@ export function App() {
       )}
 
       {appToast && (
-        <div
-          style={{
-            position: 'fixed',
-            bottom: 24,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            background: 'rgba(18, 24, 36, 0.96)',
-            backdropFilter: 'blur(12px)',
-            border: '1px solid rgba(154, 242, 193, 0.45)',
-            color: '#F8FAFC',
-            padding: '9px 18px',
-            borderRadius: 999,
-            boxShadow: '0 14px 36px rgba(0,0,0,0.55)',
-            zIndex: 130,
-            fontSize: 12.5,
-            fontWeight: 600,
-          }}
-        >
-          {appToast}
-        </div>
+        <StudioAlertToast
+          message={appToast}
+          position="top-right"
+          durationMs={3200}
+          onDismiss={() => setAppToast(null)}
+        />
       )}
     </>
   );

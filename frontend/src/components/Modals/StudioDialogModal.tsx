@@ -35,8 +35,18 @@ export const StudioDialogModal: React.FC<StudioDialogModalProps> = ({ config, on
   return (
     <div className="modal-backdrop" onClick={onClose} style={{ zIndex: 120 }}>
       <form
-        className="modal-card"
-        style={{ width: 440, maxWidth: '94vw' }}
+        className="modal-card modal-card-spring"
+        style={{
+          width: 444,
+          maxWidth: '94vw',
+          position: 'relative',
+          borderColor: config.danger
+            ? 'rgba(248, 113, 113, 0.42)'
+            : 'rgba(154, 242, 193, 0.34)',
+          boxShadow: config.danger
+            ? 'inset 0 1px 0 rgba(255,255,255,0.1), 0 36px 90px rgba(0,0,0,0.84), 0 0 36px rgba(248,113,113,0.16)'
+            : 'inset 0 1px 0 rgba(255,255,255,0.12), 0 36px 90px rgba(0,0,0,0.84), 0 0 36px rgba(154,242,193,0.12)',
+        }}
         onClick={(e) => e.stopPropagation()}
         onSubmit={handleSubmit}
         onKeyDown={(e) => {
@@ -46,9 +56,23 @@ export const StudioDialogModal: React.FC<StudioDialogModalProps> = ({ config, on
           }
         }}
       >
+        {/* Top Glowing Accent Bar */}
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 2.5,
+            background: config.danger
+              ? 'linear-gradient(90deg, transparent, #F87171, #F4C56B, transparent)'
+              : 'linear-gradient(90deg, transparent, #9AF2C1, #BCA6FF, transparent)',
+          }}
+        />
         <div
           style={{
-            padding: '15px 18px',
+            padding: '16px 18px',
             borderBottom: '1px solid var(--border)',
             display: 'flex',
             alignItems: 'center',
@@ -56,28 +80,30 @@ export const StudioDialogModal: React.FC<StudioDialogModalProps> = ({ config, on
             gap: 10,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
             <div
+              className="alert-icon-ring"
               style={{
-                width: 30,
-                height: 30,
-                borderRadius: 9,
+                width: 34,
+                height: 34,
+                borderRadius: 10,
+                color: config.danger ? 'var(--danger)' : 'var(--accent)',
                 background: config.danger
                   ? 'rgba(248, 113, 113, 0.16)'
                   : 'rgba(154, 242, 193, 0.14)',
-                border: `1px solid ${config.danger ? 'rgba(248, 113, 113, 0.35)' : 'rgba(154, 242, 193, 0.32)'}`,
+                border: `1px solid ${config.danger ? 'rgba(248, 113, 113, 0.38)' : 'rgba(154, 242, 193, 0.36)'}`,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
             >
               {config.danger ? (
-                <AlertTriangle size={15} color="var(--danger)" />
+                <AlertTriangle size={16} color="var(--danger)" />
               ) : (
-                <Sparkles size={15} color="var(--accent)" />
+                <Sparkles size={16} color="var(--accent)" />
               )}
             </div>
-            <span className="display-title" style={{ fontWeight: 700, fontSize: 15 }}>
+            <span className="display-title" style={{ fontWeight: 700, fontSize: 15.5 }}>
               {config.title}
             </span>
           </div>
