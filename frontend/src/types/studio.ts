@@ -252,6 +252,8 @@ export interface VideoClip {
   mediaUrl?: string;
   videoFit?: 'contain' | 'cover';
   videoScale?: number;
+  videoOffsetXPercent?: number;
+  videoOffsetYPercent?: number;
   flipX?: boolean;
   flipY?: boolean;
   rotateDeg?: number;
@@ -261,6 +263,10 @@ export interface VideoClip {
   /** Image/Sticker/QR Picture-in-Picture overlay source on the text/overlay track */
   overlaySrc?: string;
   overlayPlacement?: OverlayPlacement;
+  /** Free center-anchored horizontal position on the Video Monitor (5..95%) */
+  overlayXPercent?: number;
+  /** Free center-anchored vertical position on the Video Monitor (5..95%) */
+  overlayYPercent?: number;
   overlayScale?: number;
   overlayFontFamily?: string;
   overlayColor?: string;

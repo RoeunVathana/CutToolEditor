@@ -7,6 +7,7 @@ import {
   Captions,
   Clock,
   Copy,
+  Crosshair,
   Diamond,
   Download,
   Film,
@@ -21,6 +22,7 @@ import {
   MousePointer2,
   Music,
   Pause,
+  Pencil,
   Play,
   Plus,
   Redo2,
@@ -151,6 +153,14 @@ import {
   mapUploadProgressToStage,
   type VideoLoadingState,
 } from '../../utils/videoLoadingProcess';
+import {
+  computeScaleFromCornerDrag,
+  resolveCaptionPositionFromYPercent,
+  resolveOverlayCenterPercent,
+  snapAngleDegrees,
+  snapStagePosition,
+  snapVideoOffset,
+} from '../../utils/videoStageInteract';
 
 interface VideoTimelineProps {
   focusMode?: 'video' | 'audio';
@@ -604,7 +614,336 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   const sizeMorphTimerRef = useRef<number | null>(null);
   const [theaterMode, setTheaterMode] = useState(false);
   const monitorWrapRef = useRef<HTMLDivElement | null>(null);
+  const videoStageRef = useRef<HTMLDivElement | null>(null);
   const [monitorBounds, setMonitorBounds] = useState({ w: 860, h: 480 });
+  const [stageSnapGuides, setStageSnapGuides] = useState<{ x: boolean; y: boolean }>({
+    x: false,
+    y: false,
+  });
+  const [stageEditingClipId, setStageEditingClipId] = useState<string | null>(null);
+  const [stageEditingText, setStageEditingText] = useState<string>('');
+  const [stageEditingCaption, setStageEditingCaption] = useState<boolean>(false);
+  const [stageCaptionDraftText, setStageCaptionDraftText] = useState<string>('');
+  const [stageCaptionSelected, setStageCaptionSelected] = useState<boolean>(false);
+
+  const startOverlayDrag = (e: React.MouseEvent, clip: VideoClip) => {
+    if (e.button !== 0 || stageEditingClipId === clip.id) return;
+    e.stopPropagation();
+    setStageCaptionSelected(false);
+    setSelectedClipId(clip.id);
+    setInspectorTab('clip');
+    const stageEl = videoStageRef.current;
+    if (!stageEl) return;
+    const rect = stageEl.getBoundingClientRect();
+    const origin = resolveOverlayCenterPercent(clip);
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let moved = false;
+    let latestX = origin.xPct;
+    let latestY = origin.yPct;
+
+    const onMove = (ev: MouseEvent) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) < 3) return;
+      moved = true;
+      const rawX = origin.xPct + (dx / Math.max(1, rect.width)) * 100;
+      const rawY = origin.yPct + (dy / Math.max(1, rect.height)) * 100;
+      const snapped = snapStagePosition(rawX, rawY);
+      latestX = snapped.xPct;
+      latestY = snapped.yPct;
+      setStageSnapGuides({ x: snapped.snappedX, y: snapped.snappedY });
+      setDragHudText(
+        `Pos ${Math.round(latestX)}% × ${Math.round(latestY)}%${snapped.snappedX && snapped.snappedY ? ' · Centered' : ''}`
+      );
+      onChangeClips(
+        clipsRef.current.map((c) =>
+          c.id === clip.id ? { ...c, overlayXPercent: latestX, overlayYPercent: latestY } : c
+        )
+      );
+    };
+
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      setStageSnapGuides({ x: false, y: false });
+      setDragHudText(null);
+      if (moved) {
+        commitClips(
+          clipsRef.current.map((c) =>
+            c.id === clip.id ? { ...c, overlayXPercent: latestX, overlayYPercent: latestY } : c
+          )
+        );
+      }
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const startOverlayResize = (e: React.MouseEvent, clip: VideoClip) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const stageEl = videoStageRef.current;
+    if (!stageEl) return;
+    const rect = stageEl.getBoundingClientRect();
+    const center = resolveOverlayCenterPercent(clip);
+    const cx = rect.left + (center.xPct / 100) * rect.width;
+    const cy = rect.top + (center.yPct / 100) * rect.height;
+    const startDist = Math.max(16, Math.hypot(e.clientX - cx, e.clientY - cy));
+    const startScale = clip.overlayScale || 1;
+    let latestScale = startScale;
+
+    const onMove = (ev: MouseEvent) => {
+      const curDist = Math.hypot(ev.clientX - cx, ev.clientY - cy);
+      latestScale = computeScaleFromCornerDrag(startScale, startDist, curDist, 0.25, 3.5);
+      setDragHudText(`Scale ${Math.round(latestScale * 100)}%`);
+      onChangeClips(
+        clipsRef.current.map((c) => (c.id === clip.id ? { ...c, overlayScale: latestScale } : c))
+      );
+    };
+
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      setDragHudText(null);
+      commitClips(
+        clipsRef.current.map((c) => (c.id === clip.id ? { ...c, overlayScale: latestScale } : c))
+      );
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const startOverlayRotate = (e: React.MouseEvent, clip: VideoClip) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const stageEl = videoStageRef.current;
+    if (!stageEl) return;
+    const rect = stageEl.getBoundingClientRect();
+    const center = resolveOverlayCenterPercent(clip);
+    const cx = rect.left + (center.xPct / 100) * rect.width;
+    const cy = rect.top + (center.yPct / 100) * rect.height;
+    const startPointerAngle = (Math.atan2(e.clientY - cy, e.clientX - cx) * 180) / Math.PI;
+    const startDeg = clip.rotateDeg || 0;
+    let latestDeg = startDeg;
+
+    const onMove = (ev: MouseEvent) => {
+      const curAngle = (Math.atan2(ev.clientY - cy, ev.clientX - cx) * 180) / Math.PI;
+      const snapped = snapAngleDegrees(startDeg + (curAngle - startPointerAngle));
+      latestDeg = snapped.deg;
+      setDragHudText(`Rotate ${latestDeg}°${snapped.snapped ? ' · Snapped' : ''}`);
+      onChangeClips(
+        clipsRef.current.map((c) => (c.id === clip.id ? { ...c, rotateDeg: latestDeg } : c))
+      );
+    };
+
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      setDragHudText(null);
+      commitClips(
+        clipsRef.current.map((c) => (c.id === clip.id ? { ...c, rotateDeg: latestDeg } : c))
+      );
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const startVideoStageDrag = (e: React.MouseEvent, clip: VideoClip) => {
+    if (e.button !== 0 || monitorZoom > 1) return;
+    e.stopPropagation();
+    setStageCaptionSelected(false);
+    setStageEditingClipId(null);
+    setStageEditingCaption(false);
+    setSelectedClipId(clip.id);
+    setInspectorTab('clip');
+    const stageEl = videoStageRef.current;
+    if (!stageEl) return;
+    const rect = stageEl.getBoundingClientRect();
+    const origX = clip.videoOffsetXPercent || 0;
+    const origY = clip.videoOffsetYPercent || 0;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let moved = false;
+    let latestX = origX;
+    let latestY = origY;
+
+    const onMove = (ev: MouseEvent) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) < 4) return;
+      moved = true;
+      const rawX = origX + (dx / Math.max(1, rect.width)) * 100;
+      const rawY = origY + (dy / Math.max(1, rect.height)) * 100;
+      const snapped = snapVideoOffset(rawX, rawY);
+      latestX = snapped.xPct;
+      latestY = snapped.yPct;
+      setStageSnapGuides({ x: snapped.snappedX, y: snapped.snappedY });
+      setDragHudText(
+        `Video Pos ${latestX >= 0 ? '+' : ''}${Math.round(latestX)}% · ${latestY >= 0 ? '+' : ''}${Math.round(latestY)}%`
+      );
+      onChangeClips(
+        clipsRef.current.map((c) =>
+          c.id === clip.id
+            ? { ...c, videoOffsetXPercent: latestX, videoOffsetYPercent: latestY }
+            : c
+        )
+      );
+    };
+
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      setStageSnapGuides({ x: false, y: false });
+      setDragHudText(null);
+      if (moved) {
+        commitClips(
+          clipsRef.current.map((c) =>
+            c.id === clip.id
+              ? { ...c, videoOffsetXPercent: latestX, videoOffsetYPercent: latestY }
+              : c
+          )
+        );
+      }
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const startVideoStageResize = (e: React.MouseEvent, clip: VideoClip) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const stageEl = videoStageRef.current;
+    if (!stageEl) return;
+    const rect = stageEl.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const startDist = Math.max(24, Math.hypot(e.clientX - cx, e.clientY - cy));
+    const startScale = clip.videoScale || 1;
+    let latestScale = startScale;
+
+    const onMove = (ev: MouseEvent) => {
+      const curDist = Math.hypot(ev.clientX - cx, ev.clientY - cy);
+      latestScale = computeScaleFromCornerDrag(startScale, startDist, curDist, 0.35, 3.0);
+      setDragHudText(`Video Scale ${Math.round(latestScale * 100)}%`);
+      onChangeClips(
+        clipsRef.current.map((c) => (c.id === clip.id ? { ...c, videoScale: latestScale } : c))
+      );
+    };
+
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      setDragHudText(null);
+      commitClips(
+        clipsRef.current.map((c) => (c.id === clip.id ? { ...c, videoScale: latestScale } : c))
+      );
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const startCaptionDrag = (e: React.MouseEvent, activeCapClip?: VideoClip) => {
+    if (e.button !== 0 || stageEditingCaption) return;
+    e.stopPropagation();
+    setStageCaptionSelected(true);
+    setStageEditingClipId(null);
+    if (activeCapClip) setSelectedClipId(activeCapClip.id);
+    setInspectorTab('audio-captions');
+    const stageEl = videoStageRef.current;
+    if (!stageEl) return;
+    const rect = stageEl.getBoundingClientRect();
+    const startY = e.clientY;
+    let moved = false;
+    let targetPos: CaptionPosition = liveDraft.captionPosition;
+
+    const onMove = (ev: MouseEvent) => {
+      if (!moved && Math.abs(ev.clientY - startY) < 5) return;
+      moved = true;
+      const yPct = ((ev.clientY - rect.top) / Math.max(1, rect.height)) * 100;
+      targetPos = resolveCaptionPositionFromYPercent(yPct);
+      setDragHudText(`Caption Position: ${targetPos.toUpperCase()}`);
+      setSliderOverride({ captionPosition: targetPos });
+    };
+
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      setDragHudText(null);
+      setSliderOverride(null);
+      if (moved && targetPos !== present.captionPosition) {
+        commitEdit({ ...present, captionPosition: targetPos });
+        flashCutNotice(`Moved captions to ${targetPos}.`);
+      }
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const handleDuplicateStageClip = (clip: VideoClip) => {
+    const center = resolveOverlayCenterPercent(clip);
+    const clone: VideoClip = {
+      ...structuredClone(clip),
+      id: `clip-dup-${Date.now()}`,
+      name: `${clip.name} Copy`,
+      overlayXPercent: Math.min(92, center.xPct + 6),
+      overlayYPercent: Math.min(90, center.yPct + 6),
+    };
+    commitClips([...clipsRef.current, clone]);
+    setSelectedClipId(clone.id);
+    flashCutNotice(`Duplicated "${clip.name}" on stage.`);
+  };
+
+  const handleDeleteStageClip = (clip: VideoClip) => {
+    commitClips(clipsRef.current.filter((c) => c.id !== clip.id));
+    if (selectedClipId === clip.id) setSelectedClipId(null);
+    flashCutNotice(`Removed "${clip.name}" from timeline.`);
+  };
+
+  const handleCommitInlineStageText = (clip: VideoClip) => {
+    const cleaned = stageEditingText.trim();
+    setStageEditingClipId(null);
+    if (!cleaned || cleaned === clip.label) return;
+    commitClips(
+      clipsRef.current.map((c) =>
+        c.id === clip.id
+          ? {
+              ...c,
+              label: cleaned,
+              name: cleaned.slice(0, 26),
+              creditsLines:
+                c.overlayAnimation === 'credits-roll' ? cleaned.split('\n') : c.creditsLines,
+            }
+          : c
+      )
+    );
+    flashCutNotice('Updated text directly on Video Monitor!');
+  };
+
+  const handleCommitInlineCaption = (activeCapClip?: VideoClip) => {
+    const cleaned = stageCaptionDraftText.trim();
+    setStageEditingCaption(false);
+    if (!cleaned) return;
+    if (activeCapClip) {
+      commitClips(
+        clipsRef.current.map((c) =>
+          c.id === activeCapClip.id ? { ...c, label: cleaned, name: cleaned.slice(0, 26) } : c
+        )
+      );
+    } else {
+      commitEdit({ ...present, captionText: cleaned });
+    }
+    flashCutNotice('Updated caption text!');
+  };
 
   useEffect(() => {
     const el = monitorWrapRef.current;
@@ -3073,7 +3412,15 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
           {/* Auto-Filling Cinematic Monitor Viewport */}
           <div
             ref={monitorWrapRef}
-            onMouseDown={startMonitorPan}
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) {
+                setSelectedClipId(null);
+                setStageCaptionSelected(false);
+                setStageEditingClipId(null);
+                setStageEditingCaption(false);
+              }
+              startMonitorPan(e);
+            }}
             onDoubleClick={() => {
               if (monitorZoom !== 1) applyMonitorZoom(1);
             }}
@@ -3089,6 +3436,19 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             }}
           >
             <div
+              ref={videoStageRef}
+              onMouseDown={(e) => {
+                if (e.target === e.currentTarget) {
+                  setStageCaptionSelected(false);
+                  setStageEditingClipId(null);
+                  setStageEditingCaption(false);
+                  if (activeVideoClip) {
+                    startVideoStageDrag(e, activeVideoClip);
+                  } else {
+                    setSelectedClipId(null);
+                  }
+                }
+              }}
               style={{
                 width: stageDims.width,
                 height: stageDims.height,
@@ -3159,12 +3519,23 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
 
               <div
                 className={stageLiveAnimClass || undefined}
+                onMouseDown={(e) => {
+                  if (activeVideoClip && !expiredClipIds.includes(activeVideoClip.id)) {
+                    startVideoStageDrag(e, activeVideoClip);
+                  }
+                }}
                 style={{
                   width: '100%',
                   height: '100%',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
+                  cursor:
+                    activeVideoClip && monitorZoom <= 1
+                      ? selectedClipId === activeVideoClip.id
+                        ? 'grab'
+                        : 'pointer'
+                      : undefined,
                   opacity: Number((activeAnimationVisual.opacity * activeKeyframeVisual.opacity).toFixed(3)),
                   filter:
                     activeAnimationVisual.blurPx > 0.05
@@ -3179,7 +3550,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                   transform:
                     hoverPreview?.kind === 'transition'
                       ? undefined
-                      : `translate(${activeAnimationVisual.translateXPercent + activeMotionVisual.translateXPercent + activeKeyframeVisual.xPercent}%, ${activeAnimationVisual.translateYPercent + activeMotionVisual.translateYPercent + activeKeyframeVisual.yPercent}%) scale(${Number((activeAnimationVisual.scale * activeMotionVisual.scale * activeKeyframeVisual.scale * (activeAnimationVisual.scaleX ?? 1)).toFixed(4))}, ${Number((activeAnimationVisual.scale * activeMotionVisual.scale * activeKeyframeVisual.scale * (activeAnimationVisual.scaleY ?? 1)).toFixed(4))}) rotate(${activeAnimationVisual.rotateDeg + activeKeyframeVisual.rotationDeg}deg)`,
+                      : `translate(${activeAnimationVisual.translateXPercent + activeMotionVisual.translateXPercent + activeKeyframeVisual.xPercent + (activeVideoClip?.videoOffsetXPercent || 0)}%, ${activeAnimationVisual.translateYPercent + activeMotionVisual.translateYPercent + activeKeyframeVisual.yPercent + (activeVideoClip?.videoOffsetYPercent || 0)}%) scale(${Number((activeAnimationVisual.scale * activeMotionVisual.scale * activeKeyframeVisual.scale * (activeAnimationVisual.scaleX ?? 1)).toFixed(4))}, ${Number((activeAnimationVisual.scale * activeMotionVisual.scale * activeKeyframeVisual.scale * (activeAnimationVisual.scaleY ?? 1)).toFixed(4))}) rotate(${activeAnimationVisual.rotateDeg + activeKeyframeVisual.rotationDeg}deg)`,
                 }}
               >
                 {activeVideoClip?.mediaUrl &&
@@ -3625,6 +3996,101 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                 </span>
               )}
 
+              {/* Magnetic Center Snap Guides while dragging items directly on Video Monitor */}
+              {stageSnapGuides.x && <div className="vstage-guide-v" aria-hidden="true" />}
+              {stageSnapGuides.y && <div className="vstage-guide-h" aria-hidden="true" />}
+
+              {/* Interactive CapCut Frame + Quick Controls when Main Video Clip is Selected */}
+              {activeVideoClip &&
+                selectedClipId === activeVideoClip.id &&
+                !stageCaptionSelected &&
+                !expiredClipIds.includes(activeVideoClip.id) && (
+                  <div className="vstage-main-frame" aria-label="Selected video transform controls">
+                    <div
+                      className="vstage-toolbar"
+                      style={{ top: 10, left: '50%', transform: 'translateX(-50%)' }}
+                      onMouseDown={(e) => e.stopPropagation()}
+                    >
+                      <span className="vstage-toolbar-tag">
+                        <Film size={10} /> {activeVideoClip.name.slice(0, 18)} · {Math.round((activeVideoClip.videoScale || 1) * 100)}%
+                      </span>
+                      <button
+                        type="button"
+                        className="vstage-tb-btn"
+                        title="Reset position, zoom & rotation (100%)"
+                        onClick={() => {
+                          commitClips(
+                            clipsRef.current.map((c) =>
+                              c.id === activeVideoClip.id
+                                ? { ...c, videoScale: 1, videoOffsetXPercent: 0, videoOffsetYPercent: 0, rotateDeg: 0 }
+                                : c
+                            )
+                          );
+                          flashCutNotice('Reset video transform to 100% centered.');
+                        }}
+                      >
+                        <Crosshair size={11} /> Fit
+                      </button>
+                      <button
+                        type="button"
+                        className="vstage-tb-btn"
+                        title="Flip video horizontally"
+                        onClick={() =>
+                          commitClips(
+                            clipsRef.current.map((c) =>
+                              c.id === activeVideoClip.id ? { ...c, flipX: !c.flipX } : c
+                            )
+                          )
+                        }
+                      >
+                        <FlipHorizontal2 size={11} />
+                      </button>
+                      <button
+                        type="button"
+                        className="vstage-tb-btn"
+                        title="Rotate video 90°"
+                        onClick={() =>
+                          commitClips(
+                            clipsRef.current.map((c) =>
+                              c.id === activeVideoClip.id
+                                ? { ...c, rotateDeg: ((c.rotateDeg || 0) + 90) % 360 }
+                                : c
+                            )
+                          )
+                        }
+                      >
+                        <RotateCw size={11} />
+                      </button>
+                      <button
+                        type="button"
+                        className="vstage-tb-btn"
+                        title="Split clip at playhead (S)"
+                        onClick={handleSplitAtPlayhead}
+                      >
+                        <Scissors size={11} />
+                      </button>
+                      <button
+                        type="button"
+                        className="vstage-tb-btn danger"
+                        title="Delete selected video clip"
+                        onClick={() => handleDeleteStageClip(activeVideoClip)}
+                      >
+                        <Trash2 size={11} />
+                      </button>
+                    </div>
+
+                    {/* 4 Corner Resize Handles for Main Video Zoom */}
+                    {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
+                      <span
+                        key={corner}
+                        className={`vstage-handle ${corner}`}
+                        title="Drag corner to scale video"
+                        onMouseDown={(e) => startVideoStageResize(e, activeVideoClip)}
+                      />
+                    ))}
+                  </div>
+                )}
+
               {activeOverlayClips.map((ov) => {
                 const ovAnim = computeOverlayAnimationFrame(
                   ov.overlayAnimation,
@@ -3632,8 +4098,17 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                   ov.durationSec
                 );
                 const ovKf = interpolateClipKeyframes(ov.keyframes, playhead - ov.startSec);
-                const place = ov.overlayPlacement || (ov.overlaySrc ? 'top-right' : 'top');
                 const scaleFactor = (ov.overlayScale || 1) * ovKf.scale;
+                const isSelected = selectedClipId === ov.id && !stageCaptionSelected;
+                const isEditingThis = stageEditingClipId === ov.id;
+                const center = resolveOverlayCenterPercent(ov);
+                const toolbarBelow = center.yPct < 26;
+                const toolbarAlignStyle: React.CSSProperties =
+                  center.xPct > 74
+                    ? { right: 0 }
+                    : center.xPct < 26
+                      ? { left: 0 }
+                      : { left: '50%', transform: 'translateX(-50%)' };
 
                 // Scrolling Cinema Credits Roll Animation
                 if (ov.overlayAnimation === 'credits-roll') {
@@ -3644,141 +4119,295 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                   return (
                     <div
                       key={ov.id}
+                      className={`vstage-item${isSelected ? ' is-selected' : ''}`}
+                      onMouseDown={(e) => {
+                        e.stopPropagation();
+                        setStageCaptionSelected(false);
+                        setSelectedClipId(ov.id);
+                        setInspectorTab('clip');
+                      }}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        setStageEditingClipId(ov.id);
+                        setStageEditingText(lines.join('\n'));
+                      }}
+                      title="Click to select Credits · Double-click to edit lines"
                       style={{
                         position: 'absolute',
-                        inset: 0,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: Math.max(4, Math.round(stageDims.height * 0.02)),
-                        padding: '0 24px',
+                        left: 16,
+                        right: 16,
+                        top: '50%',
+                        padding: '8px 18px',
                         textAlign: 'center',
                         opacity: ovAnim.opacity,
-                        transform: `translateY(${ovAnim.translateYPercent}%)`,
+                        transform: `translateY(calc(-50% + ${ovAnim.translateYPercent}%))`,
                         fontFamily:
                           ov.overlayFontFamily ||
                           "'Space Grotesk', 'Khmer OS Siemreap', sans-serif",
                         color: ov.overlayColor || '#F8FAFC',
-                        pointerEvents: 'none',
-                        zIndex: 5,
+                        zIndex: isSelected ? 15 : 8,
+                        cursor: 'pointer',
                       }}
                     >
-                      {lines.map((line, i) => {
-                        const trimmed = line.trim();
-                        if (!trimmed) return <div key={i} style={{ height: 10 }} />;
-                        const isHeading = trimmed === trimmed.toUpperCase() && trimmed.length <= 36;
-                        return (
-                          <div
-                            key={i}
-                            style={{
-                              fontSize: isHeading
-                                ? Math.max(11, Math.round(stageDims.height * 0.03 * scaleFactor))
-                                : Math.max(15, Math.round(stageDims.height * 0.048 * scaleFactor)),
-                              fontWeight: isHeading ? 700 : 800,
-                              letterSpacing: isHeading ? '0.16em' : '0.02em',
-                              color: isHeading ? 'var(--accent)' : ov.overlayColor || '#FFFFFF',
-                              textShadow: '0 2px 14px rgba(0,0,0,0.9)',
-                            }}
-                          >
-                            {trimmed}
-                          </div>
-                        );
-                      })}
+                      {isEditingThis ? (
+                        <textarea
+                          autoFocus
+                          rows={4}
+                          className="vstage-inline-input"
+                          value={stageEditingText}
+                          onChange={(e) => setStageEditingText(e.target.value)}
+                          onBlur={() => handleCommitInlineStageText(ov)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') setStageEditingClipId(null);
+                            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                              handleCommitInlineStageText(ov);
+                            }
+                          }}
+                          style={{ width: '100%', textAlign: 'center', fontSize: 13 }}
+                        />
+                      ) : (
+                        lines.map((line, i) => {
+                          const trimmed = line.trim();
+                          if (!trimmed) return <div key={i} style={{ height: 10 }} />;
+                          const isHeading = trimmed === trimmed.toUpperCase() && trimmed.length <= 36;
+                          return (
+                            <div
+                              key={i}
+                              style={{
+                                fontSize: isHeading
+                                  ? Math.max(11, Math.round(stageDims.height * 0.03 * scaleFactor))
+                                  : Math.max(15, Math.round(stageDims.height * 0.048 * scaleFactor)),
+                                fontWeight: isHeading ? 700 : 800,
+                                letterSpacing: isHeading ? '0.16em' : '0.02em',
+                                color: isHeading ? 'var(--accent)' : ov.overlayColor || '#FFFFFF',
+                                textShadow: '0 2px 14px rgba(0,0,0,0.9)',
+                              }}
+                            >
+                              {trimmed}
+                            </div>
+                          );
+                        })
+                      )}
                     </div>
                   );
                 }
 
-                const animTransform = `translate(${ovAnim.translateXPercent + ovKf.xPercent}%, ${ovAnim.translateYPercent + ovKf.yPercent}%) scale(${ovAnim.scale}) rotate(${ovKf.rotationDeg}deg)`;
+                const totalRotDeg = (ov.rotateDeg || 0) + ovKf.rotationDeg;
                 const combinedOvOpacity = Number((ovAnim.opacity * ovKf.opacity).toFixed(3));
-                const posStyle: React.CSSProperties =
-                  place === 'top-left'
-                    ? { top: 14, left: 14, transform: animTransform }
-                    : place === 'top-right'
-                      ? { top: 14, right: 14, transform: animTransform }
-                      : place === 'bottom-left'
-                        ? { bottom: 52, left: 14, transform: animTransform }
-                        : place === 'bottom-right'
-                          ? { bottom: 52, right: 14, transform: animTransform }
-                          : place === 'center'
-                            ? {
-                                top: '50%',
-                                left: '50%',
-                                transform: `translate(-50%, -50%) ${animTransform}`,
-                              }
-                            : place === 'bottom'
-                              ? { bottom: 56, left: 16, right: 16, textAlign: 'center', transform: animTransform }
-                              : { top: 20, left: 16, right: 16, textAlign: 'center', transform: animTransform };
+                const boxTransform = `translate(-50%, -50%) translate(${ovAnim.translateXPercent + ovKf.xPercent}%, ${ovAnim.translateYPercent + ovKf.yPercent}%) scale(${ovAnim.scale}) rotate(${totalRotDeg}deg)`;
+                const flipTransform =
+                  ov.flipX || ov.flipY
+                    ? `scaleX(${ov.flipX ? -1 : 1}) scaleY(${ov.flipY ? -1 : 1})`
+                    : undefined;
 
-                if (ov.mediaUrl && resolveLiveMediaSrc(ov.mediaUrl)) {
-                  const pipW = Math.round(stageDims.width * 0.36 * scaleFactor);
-                  const pipH = Math.round(stageDims.height * 0.36 * scaleFactor);
-                  return (
-                    <video
-                      key={ov.id}
-                      src={resolveLiveMediaSrc(ov.mediaUrl)}
-                      crossOrigin="anonymous"
-                      muted={masterMuted || Boolean(ov.muted)}
-                      playsInline
-                      autoPlay={isPlaying}
-                      loop
-                      style={{
-                        position: 'absolute',
-                        ...posStyle,
-                        opacity: combinedOvOpacity,
-                        width: pipW,
-                        height: pipH,
-                        objectFit: 'cover',
-                        borderRadius: 12,
-                        border: '2px solid rgba(255,255,255,0.28)',
-                        boxShadow: '0 12px 30px rgba(0,0,0,0.72)',
-                        pointerEvents: 'none',
-                        zIndex: 6,
-                      }}
-                    />
-                  );
-                }
+                const isPipVideo = Boolean(ov.mediaUrl && resolveLiveMediaSrc(ov.mediaUrl));
+                const isStickerImg = Boolean(!isPipVideo && ov.overlaySrc);
+                const isTextOverlay = !isPipVideo && !isStickerImg;
 
-                if (ov.overlaySrc) {
-                  const baseSize = Math.round(Math.min(stageDims.width, stageDims.height) * 0.24 * scaleFactor);
-                  return (
-                    <img
-                      key={ov.id}
-                      src={ov.overlaySrc}
-                      alt={ov.name}
-                      style={{
-                        position: 'absolute',
-                        ...posStyle,
-                        opacity: combinedOvOpacity,
-                        width: baseSize,
-                        height: baseSize,
-                        objectFit: 'contain',
-                        pointerEvents: 'none',
-                        filter: 'drop-shadow(0 6px 16px rgba(0,0,0,0.65))',
-                      }}
-                    />
-                  );
-                }
+                const pipW = Math.round(stageDims.width * 0.36 * scaleFactor);
+                const pipH = Math.round(stageDims.height * 0.36 * scaleFactor);
+                const stickerBox = Math.round(Math.min(stageDims.width, stageDims.height) * 0.24 * scaleFactor);
 
                 return (
                   <div
                     key={ov.id}
+                    className={`vstage-item${isSelected ? ' is-selected' : ''}`}
+                    onMouseDown={(e) => startOverlayDrag(e, ov)}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                      if (isTextOverlay) {
+                        setStageEditingClipId(ov.id);
+                        setStageEditingText(ov.label);
+                      }
+                    }}
+                    title={
+                      isTextOverlay
+                        ? 'Click to select · Drag to move · Double-click to edit text'
+                        : 'Click to select · Drag to move · Drag corners to resize'
+                    }
                     style={{
                       position: 'absolute',
-                      ...posStyle,
+                      left: `${center.xPct}%`,
+                      top: `${center.yPct}%`,
+                      transform: boxTransform,
                       opacity: combinedOvOpacity,
-                      fontFamily:
-                        ov.overlayFontFamily ||
-                        "'Space Grotesk', 'Khmer OS Siemreap', sans-serif",
-                      fontWeight: 800,
-                      fontSize: Math.max(15, Math.round(stageDims.height * 0.055 * scaleFactor)),
-                      letterSpacing: '0.02em',
-                      color: ov.overlayColor || '#FFFFFF',
-                      textShadow: '0 2px 14px rgba(0,0,0,0.88)',
-                      pointerEvents: 'none',
+                      zIndex: isSelected ? 16 : 9,
+                      cursor: isEditingThis ? 'text' : isSelected ? 'grab' : 'pointer',
+                      padding: isTextOverlay ? '4px 10px' : 2,
+                      maxWidth: isTextOverlay ? '88%' : undefined,
                     }}
                   >
-                    {ov.label}
+                    {isPipVideo ? (
+                      <video
+                        src={resolveLiveMediaSrc(ov.mediaUrl)}
+                        crossOrigin="anonymous"
+                        muted={masterMuted || Boolean(ov.muted)}
+                        playsInline
+                        autoPlay={isPlaying}
+                        loop
+                        style={{
+                          display: 'block',
+                          width: pipW,
+                          height: pipH,
+                          objectFit: 'cover',
+                          borderRadius: 12,
+                          border: '2px solid rgba(255,255,255,0.28)',
+                          boxShadow: '0 12px 30px rgba(0,0,0,0.72)',
+                          transform: flipTransform,
+                          pointerEvents: 'none',
+                        }}
+                      />
+                    ) : isStickerImg ? (
+                      <img
+                        src={ov.overlaySrc}
+                        alt={ov.name}
+                        draggable={false}
+                        style={{
+                          display: 'block',
+                          width: stickerBox,
+                          height: stickerBox,
+                          objectFit: 'contain',
+                          filter: 'drop-shadow(0 6px 16px rgba(0,0,0,0.65))',
+                          transform: flipTransform,
+                          pointerEvents: 'none',
+                          userSelect: 'none',
+                        }}
+                      />
+                    ) : isEditingThis ? (
+                      <input
+                        autoFocus
+                        className="vstage-inline-input"
+                        value={stageEditingText}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onChange={(e) => setStageEditingText(e.target.value)}
+                        onBlur={() => handleCommitInlineStageText(ov)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') handleCommitInlineStageText(ov);
+                          if (e.key === 'Escape') setStageEditingClipId(null);
+                        }}
+                        style={{
+                          fontFamily:
+                            ov.overlayFontFamily ||
+                            "'Space Grotesk', 'Khmer OS Siemreap', sans-serif",
+                          fontWeight: 800,
+                          fontSize: Math.max(15, Math.round(stageDims.height * 0.055 * scaleFactor)),
+                          color: ov.overlayColor || '#FFFFFF',
+                          textAlign: 'center',
+                          minWidth: 160,
+                        }}
+                      />
+                    ) : (
+                      <div
+                        style={{
+                          fontFamily:
+                            ov.overlayFontFamily ||
+                            "'Space Grotesk', 'Khmer OS Siemreap', sans-serif",
+                          fontWeight: 800,
+                          fontSize: Math.max(15, Math.round(stageDims.height * 0.055 * scaleFactor)),
+                          letterSpacing: '0.02em',
+                          color: ov.overlayColor || '#FFFFFF',
+                          textShadow: '0 2px 14px rgba(0,0,0,0.88)',
+                          textAlign: 'center',
+                          whiteSpace: 'nowrap',
+                          transform: flipTransform,
+                          userSelect: 'none',
+                        }}
+                      >
+                        {ov.label}
+                      </div>
+                    )}
+
+                    {/* CapCut Interactive Corner Resize, Rotate & Floating Action Controls */}
+                    {isSelected && !isEditingThis && (
+                      <>
+                        {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
+                          <span
+                            key={corner}
+                            className={`vstage-handle ${corner}`}
+                            title="Drag corner to resize"
+                            onMouseDown={(e) => startOverlayResize(e, ov)}
+                          />
+                        ))}
+                        <span
+                          className="vstage-rotate-handle"
+                          style={toolbarBelow ? { bottom: -26, top: 'auto' } : { top: -26 }}
+                          title="Drag to rotate"
+                          onMouseDown={(e) => startOverlayRotate(e, ov)}
+                        >
+                          <RotateCw size={10} />
+                        </span>
+                        <div
+                          className="vstage-toolbar"
+                          style={{
+                            ...(toolbarBelow
+                              ? { top: 'calc(100% + 32px)' }
+                              : { bottom: 'calc(100% + 32px)' }),
+                            ...toolbarAlignStyle,
+                          }}
+                          onMouseDown={(e) => e.stopPropagation()}
+                        >
+                          {isTextOverlay && (
+                            <button
+                              type="button"
+                              className="vstage-tb-btn"
+                              title="Edit text inline"
+                              onClick={() => {
+                                setStageEditingClipId(ov.id);
+                                setStageEditingText(ov.label);
+                              }}
+                            >
+                              <Pencil size={11} /> Edit
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="vstage-tb-btn"
+                            title="Center on video"
+                            onClick={() =>
+                              commitClips(
+                                clipsRef.current.map((c) =>
+                                  c.id === ov.id
+                                    ? { ...c, overlayXPercent: 50, overlayYPercent: 50, rotateDeg: 0 }
+                                    : c
+                                )
+                              )
+                            }
+                          >
+                            <Crosshair size={11} />
+                          </button>
+                          <button
+                            type="button"
+                            className="vstage-tb-btn"
+                            title="Flip horizontally"
+                            onClick={() =>
+                              commitClips(
+                                clipsRef.current.map((c) =>
+                                  c.id === ov.id ? { ...c, flipX: !c.flipX } : c
+                                )
+                              )
+                            }
+                          >
+                            <FlipHorizontal2 size={11} />
+                          </button>
+                          <button
+                            type="button"
+                            className="vstage-tb-btn"
+                            title="Duplicate overlay"
+                            onClick={() => handleDuplicateStageClip(ov)}
+                          >
+                            <Copy size={11} />
+                          </button>
+                          <button
+                            type="button"
+                            className="vstage-tb-btn danger"
+                            title="Delete overlay"
+                            onClick={() => handleDeleteStageClip(ov)}
+                          >
+                            <Trash2 size={11} />
+                          </button>
+                        </div>
+                      </>
+                    )}
                   </div>
                 );
               })}
@@ -3805,39 +4434,125 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                       ...captionPositionStyle,
                       display: 'flex',
                       justifyContent: 'center',
+                      zIndex: stageCaptionSelected ? 17 : 11,
                       pointerEvents: 'none',
                     }}
                   >
-                    <span
-                      style={{
-                        display: 'inline-block',
-                        maxWidth: '100%',
-                        textAlign: 'center',
-                        background: liveDraft.captionBackground,
-                        color: liveDraft.captionColor,
-                        fontFamily: liveDraft.captionFontFamily,
-                        padding:
-                          liveDraft.captionBackground === 'transparent' ? '4px 10px' : '8px 16px',
-                        borderRadius: 12,
-                        border:
-                          liveDraft.captionBackground === 'transparent'
-                            ? 'none'
-                            : '1px solid rgba(255,255,255,0.14)',
-                        boxShadow:
-                          liveDraft.captionBackground === 'transparent'
-                            ? 'none'
-                            : '0 8px 24px rgba(0,0,0,0.42)',
-                        textShadow:
-                          liveDraft.captionBackground === 'transparent'
-                            ? '0 2px 10px rgba(0,0,0,0.92)'
-                            : '0 1px 3px rgba(0,0,0,0.28)',
-                        fontSize: Math.max(13, Math.min(28, liveDraft.captionFontSize * 0.72)),
-                        fontWeight: 600,
-                        lineHeight: 1.4,
+                    <div
+                      className={`vstage-caption-wrap${stageCaptionSelected ? ' is-selected' : ''}`}
+                      onMouseDown={(e) => startCaptionDrag(e, activeCaption)}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        setStageCaptionSelected(true);
+                        setStageEditingCaption(true);
+                        setStageCaptionDraftText(visibleCaptionText);
                       }}
+                      title="Click to select caption · Drag up/down to move Top/Center/Bottom · Double-click to edit text"
+                      style={{ pointerEvents: 'auto', position: 'relative' }}
                     >
-                      {visibleCaptionText}
-                    </span>
+                      {stageEditingCaption ? (
+                        <input
+                          autoFocus
+                          className="vstage-inline-input"
+                          value={stageCaptionDraftText}
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onChange={(e) => setStageCaptionDraftText(e.target.value)}
+                          onBlur={() => handleCommitInlineCaption(activeCaption)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') handleCommitInlineCaption(activeCaption);
+                            if (e.key === 'Escape') setStageEditingCaption(false);
+                          }}
+                          style={{
+                            fontFamily: liveDraft.captionFontFamily,
+                            color: liveDraft.captionColor,
+                            fontSize: Math.max(13, Math.min(26, liveDraft.captionFontSize * 0.72)),
+                            fontWeight: 600,
+                            minWidth: 220,
+                            textAlign: 'center',
+                          }}
+                        />
+                      ) : (
+                        <span
+                          style={{
+                            display: 'inline-block',
+                            maxWidth: '100%',
+                            textAlign: 'center',
+                            background: liveDraft.captionBackground,
+                            color: liveDraft.captionColor,
+                            fontFamily: liveDraft.captionFontFamily,
+                            padding:
+                              liveDraft.captionBackground === 'transparent' ? '4px 10px' : '8px 16px',
+                            borderRadius: 12,
+                            border:
+                              liveDraft.captionBackground === 'transparent'
+                                ? 'none'
+                                : '1px solid rgba(255,255,255,0.14)',
+                            boxShadow:
+                              liveDraft.captionBackground === 'transparent'
+                                ? 'none'
+                                : '0 8px 24px rgba(0,0,0,0.42)',
+                            textShadow:
+                              liveDraft.captionBackground === 'transparent'
+                                ? '0 2px 10px rgba(0,0,0,0.92)'
+                                : '0 1px 3px rgba(0,0,0,0.28)',
+                            fontSize: Math.max(13, Math.min(28, liveDraft.captionFontSize * 0.72)),
+                            fontWeight: 600,
+                            lineHeight: 1.4,
+                            userSelect: 'none',
+                          }}
+                        >
+                          {visibleCaptionText}
+                        </span>
+                      )}
+
+                      {stageCaptionSelected && !stageEditingCaption && (
+                        <div
+                          className="vstage-toolbar"
+                          style={{
+                            ...(liveDraft.captionPosition === 'top'
+                              ? { top: 'calc(100% + 8px)' }
+                              : { bottom: 'calc(100% + 8px)' }),
+                            left: '50%',
+                            transform: 'translateX(-50%)',
+                          }}
+                          onMouseDown={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            className="vstage-tb-btn"
+                            onClick={() => {
+                              setStageEditingCaption(true);
+                              setStageCaptionDraftText(visibleCaptionText);
+                            }}
+                          >
+                            <Pencil size={11} /> Edit
+                          </button>
+                          {(['top', 'center', 'bottom'] as const).map((pos) => (
+                            <button
+                              key={pos}
+                              type="button"
+                              className={`vstage-tb-btn${liveDraft.captionPosition === pos ? ' active' : ''}`}
+                              onClick={() => commitEdit({ ...present, captionPosition: pos })}
+                            >
+                              {pos === 'top' ? 'Top' : pos === 'center' ? 'Mid' : 'Bot'}
+                            </button>
+                          ))}
+                          {activeCaption && (
+                            <button
+                              type="button"
+                              className="vstage-tb-btn danger"
+                              title="Delete caption clip"
+                              onClick={() => {
+                                handleDeleteStageClip(activeCaption);
+                                setStageCaptionSelected(false);
+                              }}
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 );
               })()}

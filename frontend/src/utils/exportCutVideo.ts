@@ -11,6 +11,7 @@ import { computeKenBurnsTransform } from './designerToolkit';
 import { buildClipColorAdjustCss, combineCssFilters } from './studioProTools';
 import { resolveStudioMediaUrl } from '../services/apiClient';
 import { extractVaultKey, isVaultMediaUrl, loadBlobFromMediaVault } from './localMediaVault';
+import { resolveOverlayCenterPercent } from './videoStageInteract';
 import type { VideoEffectOverlayStyle } from '../data/videoCreativeLibrary';
 import {
   buildExportFileName,
@@ -308,8 +309,10 @@ async function renderTimelineFrame(params: {
     const totalScale = anim.scale * kb.scale * userZoom * kf.scale;
     const flipScaleX = activeVideo.flipX ? -1 : 1;
     const flipScaleY = activeVideo.flipY ? -1 : 1;
-    const totalShiftX = ((anim.translateXPercent + kb.translateXPercent + kf.xPercent) / 100) * width;
-    const totalShiftY = ((anim.translateYPercent + kb.translateYPercent + kf.yPercent) / 100) * height;
+    const totalShiftX =
+      ((anim.translateXPercent + kb.translateXPercent + kf.xPercent + (activeVideo.videoOffsetXPercent || 0)) / 100) * width;
+    const totalShiftY =
+      ((anim.translateYPercent + kb.translateYPercent + kf.yPercent + (activeVideo.videoOffsetYPercent || 0)) / 100) * height;
     const totalRot = anim.rotateDeg + kf.rotationDeg + (activeVideo.rotateDeg || 0);
 
     ctx.save();
@@ -565,7 +568,6 @@ async function renderTimelineFrame(params: {
   for (const ov of activeOverlays) {
     const ovAnim = computeOverlayAnimationFrame(ov.overlayAnimation, t - ov.startSec, ov.durationSec);
     const ovKf = interpolateClipKeyframes(ov.keyframes, t - ov.startSec);
-    const place = ov.overlayPlacement || (ov.overlaySrc ? 'top-right' : 'top');
     const sc = (ov.overlayScale || 1) * ovKf.scale;
 
     if (ov.overlayAnimation === 'credits-roll') {
@@ -598,28 +600,25 @@ async function renderTimelineFrame(params: {
     const animShiftX = ((ovAnim.translateXPercent + ovKf.xPercent) / 100) * width;
     const animShiftY = ((ovAnim.translateYPercent + ovKf.yPercent) / 100) * height;
     const ovFinalOpacity = ovAnim.opacity * ovKf.opacity;
-    const pad = Math.round(22 * uiScale);
+    const center = resolveOverlayCenterPercent(ov);
+    const cx = (center.xPct / 100) * width + animShiftX;
+    const cy = (center.yPct / 100) * height + animShiftY;
+    const ovRot = ((ov.rotateDeg || 0) + ovKf.rotationDeg) * (Math.PI / 180);
+    const ovFlipX = ov.flipX ? -1 : 1;
+    const ovFlipY = ov.flipY ? -1 : 1;
+
     if (ov.overlaySrc) {
       const imgEl = imageMap.get(ov.overlaySrc);
       if (imgEl) {
         const box = Math.round(Math.min(width, height) * 0.24 * sc * ovAnim.scale);
-        const ox =
-          (place === 'top-left' || place === 'bottom-left'
-            ? pad
-            : place === 'top-right' || place === 'bottom-right'
-              ? width - box - pad
-              : (width - box) / 2) + animShiftX;
-        const oy =
-          (place === 'bottom-left' || place === 'bottom-right' || place === 'bottom'
-            ? height - box - Math.round(76 * uiScale)
-            : place === 'center'
-              ? (height - box) / 2
-              : pad) + animShiftY;
         ctx.save();
         ctx.globalAlpha = ovFinalOpacity;
+        ctx.translate(cx, cy);
+        if (Math.abs(ovRot) > 0.001) ctx.rotate(ovRot);
+        ctx.scale(ovFlipX, ovFlipY);
         ctx.shadowColor = 'rgba(0,0,0,0.55)';
         ctx.shadowBlur = Math.round(14 * uiScale);
-        ctx.drawImage(imgEl, ox, oy, box, box);
+        ctx.drawImage(imgEl, -box / 2, -box / 2, box, box);
         ctx.restore();
       }
     } else {
@@ -628,27 +627,14 @@ async function renderTimelineFrame(params: {
       const fontPx = Math.max(22, Math.round(height * 0.052 * sc * ovAnim.scale));
       ctx.fillStyle = ov.overlayColor || '#FFFFFF';
       ctx.font = `800 ${fontPx}px ${ov.overlayFontFamily || '"Space Grotesk", "Khmer OS Siemreap", sans-serif'}`;
-      ctx.textAlign =
-        place === 'top-left' || place === 'bottom-left'
-          ? 'left'
-          : place === 'top-right' || place === 'bottom-right'
-            ? 'right'
-            : 'center';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
       ctx.shadowColor = 'rgba(0,0,0,0.85)';
       ctx.shadowBlur = Math.round(12 * uiScale);
-      const tx =
-        (place === 'top-left' || place === 'bottom-left'
-          ? pad
-          : place === 'top-right' || place === 'bottom-right'
-            ? width - pad
-            : width / 2) + animShiftX;
-      const ty =
-        (place === 'bottom-left' || place === 'bottom-right' || place === 'bottom'
-          ? height - Math.round(120 * uiScale)
-          : place === 'center'
-            ? height / 2
-            : Math.round(74 * uiScale)) + animShiftY;
-      ctx.fillText(ov.label, tx, ty, width - Math.round(48 * uiScale));
+      ctx.translate(cx, cy);
+      if (Math.abs(ovRot) > 0.001) ctx.rotate(ovRot);
+      ctx.scale(ovFlipX, ovFlipY);
+      ctx.fillText(ov.label, 0, 0, width - Math.round(48 * uiScale));
       ctx.restore();
     }
   }
