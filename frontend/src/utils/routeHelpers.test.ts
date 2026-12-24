@@ -23,6 +23,7 @@ describe('routeHelpers — URL hash persistence across page refreshes', () => {
     expect(parseStudioHash('#/dashboard/trash')?.dashboardTab).toBe('trash');
     expect(parseStudioHash('#/gallery')?.view).toBe('gallery');
     expect(parseStudioHash('#/admin')?.view).toBe('admin');
+    expect(parseStudioHash('/admin')?.view).toBe('admin');
 
     expect(
       buildStudioHash({ view: 'dashboard', dashboardTab: 'templates', projectId: null })

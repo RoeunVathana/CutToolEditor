@@ -95,6 +95,9 @@ export function loadInitialRoute(): StudioRoute {
   const fromHash = parseStudioHash(window.location.hash);
   if (fromHash) return fromHash;
 
+  const fromPath = parseStudioHash(window.location.pathname);
+  if (fromPath) return fromPath;
+
   try {
     const saved = sessionStorage.getItem(ROUTE_STORAGE_KEY);
     if (saved) {
@@ -111,6 +114,7 @@ export function loadInitialRoute(): StudioRoute {
 export function persistStudioRoute(route: StudioRoute, pushHistory = false): void {
   if (typeof window === 'undefined') return;
   const targetHash = buildStudioHash(route);
+  const targetUrl = `/${targetHash}`;
 
   try {
     sessionStorage.setItem(ROUTE_STORAGE_KEY, targetHash);
@@ -118,12 +122,12 @@ export function persistStudioRoute(route: StudioRoute, pushHistory = false): voi
     // Ignore storage errors
   }
 
-  if (window.location.hash !== targetHash) {
+  if (window.location.hash !== targetHash || window.location.pathname !== '/') {
     try {
       if (pushHistory) {
-        window.history.pushState(null, '', targetHash);
+        window.history.pushState(null, '', targetUrl);
       } else {
-        window.history.replaceState(null, '', targetHash);
+        window.history.replaceState(null, '', targetUrl);
       }
     } catch {
       window.location.hash = targetHash;
