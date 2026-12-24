@@ -293,7 +293,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const [capabilities, setCapabilities] = useState<DramaCapabilities | null>(null);
   const [cacheStats, setCacheStats] = useState<{ fileCount: number; totalMb: number } | null>(null);
 
-  const [playheadMs, setPlayheadMs] = useState<number>(1500);
+  const [playheadMs, setPlayheadMs] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [stageZoom, setStageZoom] = useState<number>(1);
@@ -398,6 +398,16 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       setToastMsg((cur) => (cur === msg ? null : cur));
     }, 3000);
   };
+
+  // Pause media cleanly on unmount so narration never leaks when navigating away
+  useEffect(() => {
+    const audioEl = audioRef.current;
+    const videoEl = videoRef.current;
+    return () => {
+      if (audioEl) audioEl.pause();
+      if (videoEl) videoEl.pause();
+    };
+  }, []);
 
   // Auto-save draft for seamless resume
   useEffect(() => {
@@ -1235,8 +1245,8 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     setPipelineSteps((prev) => invalidateDownstreamSteps(5, prev));
   };
 
-  const handleSplitActiveBeat = () => {
-    const target = activeRecapBeat || recapSegments[0];
+  const handleSplitActiveBeat = (explicitTarget?: DramaRecapSegment) => {
+    const target = explicitTarget || activeRecapBeat || recapSegments[0];
     if (!target) {
       flashToast('No scene beat to split — add or generate a scene first.');
       return;
@@ -3201,7 +3211,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
               <Scissors size={12} /> Razor (B)
             </button>
             <div className="video-dock-divider" />
-            <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 7px', fontSize: 11 }} onClick={handleSplitActiveBeat} title="Split clip at playhead (S / Ctrl+B)">
+            <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 7px', fontSize: 11 }} onClick={() => handleSplitActiveBeat()} title="Split clip at playhead (S / Ctrl+B)">
               <Scissors size={12} color="#60A5FA" /> Split
             </button>
             <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 7px', fontSize: 11 }} onClick={handleTrimLeftQ} title="Trim Left (Q / [)">
@@ -3277,17 +3287,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           </div>
         </div>
 
-        {/* Ruler */}
-        <div style={{ display: 'flex', alignItems: 'center', padding: '4px 12px 3px', borderBottom: '1px solid rgba(255,255,255,0.06)', fontSize: 10, fontFamily: 'var(--mono)', color: '#64748B' }}>
-          <div style={{ width: 124, flexShrink: 0, color: '#9AF2C1', fontWeight: 700 }}>{formatClockShort(playheadMs)}</div>
-          <div style={{ flex: 1, display: 'flex', justifyContent: 'space-between' }}>
-            {[0, 0.25, 0.5, 0.75, 1].map((f) => <span key={f}>{formatClockShort(Math.round(mediaDurationMs * f))}</span>)}
-          </div>
-        </div>
-
-        {/* Tracks (Unified 120fps Pointer Scrubbing + CapCut Ctrl+Wheel Horizontal Zoom) */}
+        {/* Synchronized Ruler + Tracks (120fps Pointer Scrubbing + Exact Playhead Alignment at Every Zoom Level) */}
         <div
-          style={{ flex: 1, overflow: 'auto', position: 'relative', padding: '6px 12px', display: 'flex', flexDirection: 'column', gap: 6, touchAction: 'none' }}
+          style={{ flex: 1, overflow: 'auto', position: 'relative', padding: '0 12px 6px', display: 'flex', flexDirection: 'column', touchAction: 'none' }}
           onWheel={(e) => {
             if (!e.ctrlKey && !e.metaKey) return;
             e.preventDefault();
@@ -3296,11 +3298,13 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           }}
           onPointerDown={(e) => {
             const container = e.currentTarget;
+            const trackContent = container.querySelector('[data-kd-tracks-area]') as HTMLElement | null;
             const updateFromClientX = (clientX: number) => {
-              const rect = container.getBoundingClientRect();
-              const x = Math.max(0, clientX - rect.left + container.scrollLeft - 134);
-              const w = Math.max(260, (rect.width - 146) * timelineZoom);
-              seekToMs(Math.round(Math.max(0, Math.min(1, x / w)) * mediaDurationMs));
+              if (trackContent) {
+                const rect = trackContent.getBoundingClientRect();
+                const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+                seekToMs(Math.round(ratio * mediaDurationMs));
+              }
             };
             updateFromClientX(e.clientX);
             const onMove = (ev: PointerEvent) => updateFromClientX(ev.clientX);
@@ -3314,7 +3318,17 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             window.addEventListener('pointercancel', onUp);
           }}
         >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: `${Math.max(100, Math.round(timelineZoom * 100))}%`, minWidth: '100%' }}>
+          <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 6, width: `${Math.max(100, Math.round(timelineZoom * 100))}%`, minWidth: '100%' }}>
+            {/* Zoom-Synchronized Ruler */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0 3px', borderBottom: '1px solid rgba(255,255,255,0.07)', fontSize: 10, fontFamily: 'var(--mono)', color: '#64748B', position: 'sticky', top: 0, zIndex: 5, background: '#0B101B' }}>
+              <div style={{ width: 114, flexShrink: 0, color: '#9AF2C1', fontWeight: 700, position: 'sticky', left: 0, background: '#0B101B', zIndex: 6 }}>
+                {formatClockShort(playheadMs)}
+              </div>
+              <div data-kd-tracks-area="true" style={{ flex: 1, display: 'flex', justifyContent: 'space-between', minWidth: 320 }}>
+                {[0, 0.25, 0.5, 0.75, 1].map((f) => <span key={f}>{formatClockShort(Math.round(mediaDurationMs * f))}</span>)}
+              </div>
+            </div>
+
           {[
             { key: 'video', label: 'Video', dot: '#6366F1' },
             { key: 'narration', label: 'Narration', dot: '#10B981' },
@@ -3322,7 +3336,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             { key: 'subtitles', label: 'Subtitles', dot: '#F59E0B' },
           ].map((track) => (
             <div key={track.key} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div style={{ width: 114, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11, color: '#CBD5E1' }}>
+              <div style={{ width: 114, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11, color: '#CBD5E1', position: 'sticky', left: 0, zIndex: 4, background: '#0B101B', paddingRight: 4 }}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                   <span style={{ width: 6, height: 6, borderRadius: '50%', background: track.dot }} />
                   {track.label}
@@ -3361,7 +3375,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                           ev.stopPropagation();
                           seekToMs(r.source_clips[0]?.start_ms ?? i * 4000);
                           if (timelineTool === 'razor') {
-                            handleSplitActiveBeat();
+                            handleSplitActiveBeat(r);
                           } else {
                             setRightTab('script');
                           }
@@ -3458,7 +3472,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 )}
 
                 {track.key === 'subtitles' &&
-                  segments.slice(0, 5).map((s, i) => (
+                  segments.slice(0, 24).map((s, i) => (
                     <div
                       key={s.id}
                       className={`kd-clip-bar${activeSubtitle?.id === s.id ? ' is-active' : ''}`}
@@ -3491,32 +3505,40 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             </div>
           ))}
 
-          {/* Timeline Markers (M) */}
-          {timelineMarkers.map((mMs) => (
-            <div
-              key={mMs}
-              title={`Marker ${formatClockShort(mMs)} (M)`}
-              style={{
-                position: 'absolute',
-                top: 0,
-                bottom: 4,
-                left: `calc(134px + ${(mMs / Math.max(1, mediaDurationMs)) * 100}% * 0.82 * ${timelineZoom})`,
-                width: 2,
-                background: 'rgba(251, 191, 36, 0.8)',
-                pointerEvents: 'none',
-                zIndex: 10,
-              }}
-            />
-          ))}
-
-          {/* Playhead */}
+          {/* Exact Track-Aligned Overlay for Markers & Playhead */}
           <div
             aria-hidden="true"
-            className="kd-playhead-line"
             style={{
-              left: `calc(134px + ${(playheadMs / Math.max(1, mediaDurationMs)) * 100}% * 0.82 * ${timelineZoom})`,
+              position: 'absolute',
+              top: 22,
+              bottom: 2,
+              left: 124,
+              right: 0,
+              pointerEvents: 'none',
+              zIndex: 10,
             }}
-          />
+          >
+            {timelineMarkers.map((mMs) => (
+              <div
+                key={mMs}
+                title={`Marker ${formatClockShort(mMs)} (M)`}
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  bottom: 0,
+                  left: `${(mMs / Math.max(1, mediaDurationMs)) * 100}%`,
+                  width: 2,
+                  background: 'rgba(251, 191, 36, 0.85)',
+                }}
+              />
+            ))}
+            <div
+              className="kd-playhead-line"
+              style={{
+                left: `${(playheadMs / Math.max(1, mediaDurationMs)) * 100}%`,
+              }}
+            />
+          </div>
           </div>
         </div>
       </div>

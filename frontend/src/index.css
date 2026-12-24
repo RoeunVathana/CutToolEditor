@@ -6386,6 +6386,9 @@ body,
 .kd-transport-capsule {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 10px;
   padding: 6px 12px 6px 8px;
   border-radius: 999px;
