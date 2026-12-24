@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  Clock,
   Download,
   Film,
   FolderOpen,
@@ -1733,267 +1734,326 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
-                    <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>
-                      10-STEP PIPELINE ({pipelineProgress.completedCount}/10 · {pipelineProgress.percent}%)
-                    </span>
-                    <span style={{ fontSize: 10, fontFamily: 'var(--mono)', color: '#94A3B8' }}>
-                      {pipelineProgress.estimatedRemainingSec > 0 ? `~${pipelineProgress.estimatedRemainingSec}s left` : 'Ready'}
-                    </span>
-                  </div>
-
-                  {/* Real Progress Bar */}
-                  <div style={{ height: 5, borderRadius: 99, background: 'rgba(255,255,255,0.07)', overflow: 'hidden' }}>
+                  {/* Clean Sleek AI Processing Pipeline Card */}
+                  <div
+                    style={{
+                      marginTop: 4,
+                      borderRadius: 14,
+                      background: 'rgba(13, 17, 26, 0.92)',
+                      border: '1px solid rgba(255, 255, 255, 0.09)',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    {/* Card Header */}
                     <div
                       style={{
-                        width: `${pipelineProgress.percent}%`,
-                        height: '100%',
-                        background:
-                          pipelineProgress.failedCount > 0
-                            ? '#F87171'
-                            : pipelineProgress.staleCount > 0
-                              ? '#F59E0B'
-                              : 'linear-gradient(90deg, #10B981, #9AF2C1)',
-                        transition: 'width 240ms ease',
-                      }}
-                    />
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 10, color: 'var(--text-secondary)', cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={stopAtScriptReview}
-                        onChange={(e) => setStopAtScriptReview(e.target.checked)}
-                      />
-                      Stop at Step 05 (Script Review)
-                    </label>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      style={{ padding: '2px 6px', fontSize: 10 }}
-                      onClick={() => setShowWorkflowLogs((v) => !v)}
-                    >
-                      {showWorkflowLogs ? 'Hide Console' : 'Console'}
-                    </button>
-                  </div>
-
-                  {/* Run All / Pause / Cancel Controls */}
-                  <div style={{ display: 'flex', gap: 5 }}>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      style={{ flex: 1, fontSize: 10.5 }}
-                      disabled={isRunningPipeline}
-                      onClick={() => {
-                        const firstPending =
-                          TEN_STEP_PIPELINE_DEFS.find(
-                            (d) => normalizeLegacyStatus(pipelineSteps[d.step]?.status) !== 'COMPLETED'
-                          )?.step ?? 1;
-                        void handleRunAllPipelineSteps(firstPending);
+                        padding: '10px 12px',
+                        borderBottom: '1px solid rgba(255, 255, 255, 0.07)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 7,
                       }}
                     >
-                      {isRunningPipeline ? <Loader2 size={11} className="spin" /> : <Play size={11} />}
-                      {pipelineProgress.completedCount > 0 && pipelineProgress.completedCount < 10
-                        ? 'Resume All'
-                        : 'Run All (01→10)'}
-                    </button>
-                    {isRunningPipeline && (
-                      <>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          style={{ fontSize: 10.5 }}
-                          onClick={() => {
-                            const next = !pipelinePausedRef.current;
-                            pipelinePausedRef.current = next;
-                            setIsPipelinePaused(next);
-                            flashToast(next ? 'Paused after current step' : 'Resumed pipeline');
-                          }}
-                        >
-                          {isPipelinePaused ? 'Resume' : 'Pause'}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          style={{ fontSize: 10.5, color: '#FCA5A5' }}
-                          onClick={() => {
-                            pipelineCancelledRef.current = true;
-                            pipelinePausedRef.current = false;
-                            setIsPipelinePaused(false);
-                          }}
-                        >
-                          Cancel
-                        </button>
-                      </>
-                    )}
-                  </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                        <span style={{ fontSize: 12.5, fontWeight: 700, color: '#F8FAFC', letterSpacing: '-0.01em' }}>
+                          AI Processing Pipeline
+                        </span>
+                        <span style={{ fontSize: 11, fontFamily: 'var(--mono)', fontWeight: 600, color: pipelineProgress.percent === 100 ? '#22C55E' : '#94A3B8' }}>
+                          {pipelineProgress.completedCount}/10 · {pipelineProgress.percent}%
+                        </span>
+                      </div>
 
-                  {showWorkflowLogs && (
-                    <div className="studio-card" style={{ padding: 7, maxHeight: 110, overflowY: 'auto', fontFamily: 'var(--mono)', fontSize: 9.5, color: '#94A3B8' }}>
-                      {logs.map((l, idx) => (
-                        <div key={idx}>{l}</div>
-                      ))}
+                      {/* Run All / Pause / Cancel Controls */}
+                      <div style={{ display: 'flex', gap: 5 }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          style={{ flex: 1, fontSize: 10.5 }}
+                          disabled={isRunningPipeline}
+                          onClick={() => {
+                            const firstPending =
+                              TEN_STEP_PIPELINE_DEFS.find(
+                                (d) => normalizeLegacyStatus(pipelineSteps[d.step]?.status) !== 'COMPLETED'
+                              )?.step ?? 1;
+                            void handleRunAllPipelineSteps(firstPending);
+                          }}
+                        >
+                          {isRunningPipeline ? <Loader2 size={11} className="spin" /> : <Play size={11} />}
+                          {pipelineProgress.completedCount > 0 && pipelineProgress.completedCount < 10
+                            ? 'Resume All'
+                            : 'Run All'}
+                        </button>
+                        {isRunningPipeline ? (
+                          <>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              style={{ fontSize: 10.5 }}
+                              onClick={() => {
+                                const next = !pipelinePausedRef.current;
+                                pipelinePausedRef.current = next;
+                                setIsPipelinePaused(next);
+                                flashToast(next ? 'Paused after current step' : 'Resumed pipeline');
+                              }}
+                            >
+                              {isPipelinePaused ? 'Resume' : 'Pause'}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              style={{ fontSize: 10.5, color: '#FCA5A5' }}
+                              onClick={() => {
+                                pipelineCancelledRef.current = true;
+                                pipelinePausedRef.current = false;
+                                setIsPipelinePaused(false);
+                              }}
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{ fontSize: 10 }}
+                            onClick={() => setShowWorkflowLogs((v) => !v)}
+                          >
+                            {showWorkflowLogs ? 'Hide Log' : 'Console'}
+                          </button>
+                        )}
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 10, color: '#94A3B8' }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            checked={stopAtScriptReview}
+                            onChange={(e) => setStopAtScriptReview(e.target.checked)}
+                          />
+                          Pause at Step 05 Review
+                        </label>
+                        <span style={{ fontFamily: 'var(--mono)' }}>
+                          {pipelineProgress.estimatedRemainingSec > 0 ? `~${pipelineProgress.estimatedRemainingSec}s` : 'Done'}
+                        </span>
+                      </div>
                     </div>
-                  )}
 
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    {TEN_STEP_PIPELINE_DEFS.map((def) => {
-                      const st = pipelineSteps[def.step] || {
-                        status: 'PENDING' as const,
-                        outputFiles: [],
-                        outputUrls: [],
-                        summary: '',
-                      };
-                      const depCheck = validatePipelineStepDependencies(def.step, pipelineSteps, {
-                        hasVideo: Boolean(videoFileUrl && videoFileUrl.includes('/uploads/media/')),
-                        hasRecapBeats: recapSegments.length > 0,
-                      });
-                      const normStatus = normalizeLegacyStatus(st.status);
-                      const displayStatus =
-                        normStatus === 'PENDING' && depCheck.ok ? 'READY' : normStatus;
-                      const isDone = displayStatus === 'COMPLETED';
-                      const isRunning = displayStatus === 'RUNNING';
-                      const isFailed = displayStatus === 'FAILED';
-                      const isStale = displayStatus === 'STALE';
-                      const isReview = displayStatus === 'REVIEW_REQUIRED';
-                      return (
-                        <div
-                          key={def.step}
-                          style={{
-                            padding: '7px 9px',
-                            borderRadius: 9,
-                            background: isFailed
-                              ? 'rgba(248, 113, 113, 0.08)'
-                              : isStale || isReview
-                                ? 'rgba(245, 158, 11, 0.09)'
-                                : isRunning
-                                  ? 'rgba(59, 130, 246, 0.12)'
-                                  : isDone
-                                    ? 'rgba(154, 242, 193, 0.08)'
-                                    : 'rgba(255,255,255,0.03)',
-                            border: `1px solid ${
-                              isFailed
-                                ? 'rgba(248, 113, 113, 0.42)'
-                                : isStale || isReview
-                                  ? 'rgba(245, 158, 11, 0.45)'
-                                  : isRunning
-                                    ? 'rgba(96, 165, 250, 0.45)'
-                                    : isDone
-                                      ? 'rgba(154, 242, 193, 0.35)'
-                                      : 'rgba(255,255,255,0.08)'
-                            }`,
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 4,
-                          }}
-                        >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                            <div style={{ minWidth: 0 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700, color: isFailed ? '#FCA5A5' : isStale || isReview ? '#FDE68A' : '#9AF2C1' }}>
-                                <span>{def.code}. {def.title}</span>
-                                <span style={{ fontSize: 8.5, fontFamily: 'var(--mono)', padding: '1px 4px', borderRadius: 4, background: 'rgba(0,0,0,0.3)', color: isFailed ? '#FCA5A5' : isStale || isReview ? '#FCD34D' : isDone ? '#8DE9B8' : '#94A3B8' }}>
-                                  {displayStatus}
+                    {showWorkflowLogs && (
+                      <div
+                        style={{
+                          padding: '8px 10px',
+                          maxHeight: 110,
+                          overflowY: 'auto',
+                          fontFamily: 'var(--mono)',
+                          fontSize: 9.5,
+                          color: '#94A3B8',
+                          background: 'rgba(6, 9, 15, 0.9)',
+                          borderBottom: '1px solid rgba(255, 255, 255, 0.07)',
+                        }}
+                      >
+                        {logs.map((l, idx) => (
+                          <div key={idx}>{l}</div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Clean Hairline-Divided 10-Step Rows */}
+                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                      {TEN_STEP_PIPELINE_DEFS.map((def, idx) => {
+                        const st = pipelineSteps[def.step] || {
+                          status: 'PENDING' as const,
+                          outputFiles: [],
+                          outputUrls: [],
+                          summary: '',
+                        };
+                        const depCheck = validatePipelineStepDependencies(def.step, pipelineSteps, {
+                          hasVideo: Boolean(videoFileUrl && videoFileUrl.includes('/uploads/media/')),
+                          hasRecapBeats: recapSegments.length > 0,
+                        });
+                        const normStatus = normalizeLegacyStatus(st.status);
+                        const displayStatus =
+                          normStatus === 'PENDING' && depCheck.ok ? 'READY' : normStatus;
+                        const isDone = displayStatus === 'COMPLETED';
+                        const isRunning = displayStatus === 'RUNNING';
+                        const isFailed = displayStatus === 'FAILED';
+                        const isStale = displayStatus === 'STALE';
+                        const isReview = displayStatus === 'REVIEW_REQUIRED';
+
+                        const statusLabel = isDone
+                          ? 'Completed'
+                          : isRunning
+                            ? 'Running…'
+                            : isFailed
+                              ? 'Failed'
+                              : isReview
+                                ? 'Review'
+                                : isStale
+                                  ? 'Stale'
+                                  : displayStatus === 'READY'
+                                    ? 'Ready'
+                                    : 'Pending';
+
+                        const statusColor = isDone
+                          ? '#22C55E'
+                          : isRunning
+                            ? '#34D399'
+                            : isFailed
+                              ? '#F87171'
+                              : isReview || isStale
+                                ? '#FBBF24'
+                                : '#94A3B8';
+
+                        return (
+                          <div
+                            key={def.step}
+                            style={{
+                              padding: '9px 12px',
+                              borderBottom:
+                                idx < TEN_STEP_PIPELINE_DEFS.length - 1
+                                  ? '1px solid rgba(255, 255, 255, 0.06)'
+                                  : 'none',
+                              background: isRunning
+                                ? 'rgba(16, 185, 129, 0.06)'
+                                : isFailed
+                                  ? 'rgba(248, 113, 113, 0.06)'
+                                  : 'transparent',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 5,
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                                {isDone ? (
+                                  <CheckCircle2 size={14} color="#22C55E" style={{ flexShrink: 0 }} />
+                                ) : isRunning ? (
+                                  <Loader2 size={14} color="#60A5FA" className="spin" style={{ flexShrink: 0 }} />
+                                ) : isFailed || isReview || isStale ? (
+                                  <AlertTriangle size={14} color={statusColor} style={{ flexShrink: 0 }} />
+                                ) : (
+                                  <Clock size={14} color="#64748B" style={{ flexShrink: 0 }} />
+                                )}
+                                <span
+                                  style={{
+                                    fontSize: 12,
+                                    fontWeight: isRunning || isDone ? 600 : 500,
+                                    color: isRunning ? '#FFFFFF' : isDone ? '#E2E8F0' : '#CBD5E1',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
+                                  {def.code}. {def.title}
                                 </span>
+                              </div>
+
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                                <span style={{ fontSize: 11, fontWeight: 500, color: statusColor }}>
+                                  {statusLabel}
+                                </span>
+                                {def.manualReview && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-ghost btn-sm"
+                                    style={{ padding: '1px 5px', fontSize: 9.5 }}
+                                    onClick={() => setRightTab('script')}
+                                    title="Edit Khmer recap script"
+                                  >
+                                    Edit
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  style={{
+                                    width: 22,
+                                    height: 22,
+                                    borderRadius: 6,
+                                    background: isFailed || isReview ? 'rgba(255,255,255,0.1)' : 'rgba(255,255,255,0.04)',
+                                    color: isFailed ? '#FCA5A5' : isReview ? '#FDE68A' : '#CBD5E1',
+                                  }}
+                                  disabled={isRunningPipeline}
+                                  title={depCheck.ok ? `Run Step ${def.code}` : depCheck.reason}
+                                  onClick={() => {
+                                    if (def.step === 1 && !videoFileUrl) {
+                                      fileInputRef.current?.click();
+                                      return;
+                                    }
+                                    setIsRunningPipeline(true);
+                                    void handleRunSinglePipelineStep(def.step).finally(() =>
+                                      setIsRunningPipeline(false)
+                                    );
+                                  }}
+                                >
+                                  {isFailed || isStale ? <RefreshCw size={11} /> : <Play size={10} />}
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Active Step Green Progress Bar (Matches Reference UI) */}
+                            {isRunning && (
+                              <div style={{ paddingLeft: 22, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                <div style={{ height: 4, borderRadius: 99, background: 'rgba(255,255,255,0.09)', overflow: 'hidden' }}>
+                                  <div
+                                    style={{
+                                      width: '68%',
+                                      height: '100%',
+                                      borderRadius: 99,
+                                      background: 'linear-gradient(90deg, #10B981, #34D399)',
+                                      transition: 'width 300ms ease',
+                                    }}
+                                  />
+                                </div>
+                                <div style={{ fontSize: 10.5, color: '#94A3B8' }}>
+                                  {pipelineMessage || `Processing ${def.title}…`}
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Completed Artifacts / Error Details */}
+                            {isDone && st.outputUrls.length > 0 && (
+                              <div style={{ paddingLeft: 22, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5 }}>
+                                {st.outputFiles.map((fname, fIdx) => (
+                                  <a
+                                    key={fname}
+                                    href={`${API_BASE_URL}${st.outputUrls[fIdx]}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    style={{
+                                      fontSize: 9.5,
+                                      fontFamily: 'var(--mono)',
+                                      padding: '1px 6px',
+                                      borderRadius: 5,
+                                      background: 'rgba(34, 197, 94, 0.14)',
+                                      color: '#86EFAC',
+                                      textDecoration: 'none',
+                                    }}
+                                  >
+                                    {fname}
+                                  </a>
+                                ))}
                                 {typeof st.durationMs === 'number' && st.durationMs > 0 && (
-                                  <span style={{ fontSize: 9, fontFamily: 'var(--mono)', color: '#94A3B8', fontWeight: 400 }}>
+                                  <span style={{ fontSize: 9.5, fontFamily: 'var(--mono)', color: '#64748B' }}>
                                     {(st.durationMs / 1000).toFixed(1)}s
                                   </span>
                                 )}
                               </div>
-                              <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: "'Noto Sans Khmer', var(--sans)" }}>
-                                {def.khmerDesc}
+                            )}
+
+                            {isFailed && st.error && (
+                              <div style={{ paddingLeft: 22, fontSize: 10, color: '#FCA5A5' }}>
+                                {st.error}
                               </div>
-                            </div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
-                              {def.manualReview && (
-                                <button
-                                  type="button"
-                                  className="btn btn-ghost btn-sm"
-                                  style={{ padding: '2px 5px', fontSize: 9.5 }}
-                                  onClick={() => setRightTab('script')}
-                                  title="Manual Override: Edit Khmer recap script"
-                                >
-                                  Edit
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                className={isFailed || isStale || isReview ? 'btn btn-secondary btn-sm' : 'btn btn-ghost btn-sm'}
-                                style={{ padding: '2px 6px', fontSize: 9.5, color: isFailed ? '#FCA5A5' : isStale || isReview ? '#FDE68A' : '#E2E8F0' }}
-                                disabled={isRunningPipeline}
-                                title={depCheck.ok ? `Run Step ${def.code}` : depCheck.reason}
-                                onClick={() => {
-                                  if (def.step === 1 && !videoFileUrl) {
-                                    fileInputRef.current?.click();
-                                    return;
-                                  }
-                                  setIsRunningPipeline(true);
-                                  void handleRunSinglePipelineStep(def.step).finally(() =>
-                                    setIsRunningPipeline(false)
-                                  );
-                                }}
-                              >
-                                {isRunning ? (
-                                  <Loader2 size={11} className="spin" />
-                                ) : isFailed || isStale ? (
-                                  <RefreshCw size={10} />
-                                ) : (
-                                  <Play size={10} />
-                                )}
-                                {isFailed ? 'Retry' : isReview ? 'Approve' : isStale ? 'Refresh' : isDone ? 'Re-run' : 'Run'}
-                              </button>
-                            </div>
+                            )}
+                            {(isReview || isStale) && st.summary && (
+                              <div style={{ paddingLeft: 22, fontSize: 10, color: '#FDE68A' }}>
+                                {st.summary}
+                              </div>
+                            )}
                           </div>
-
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
-                            {(st.outputUrls.length > 0 ? st.outputFiles : def.outputs).map((fname, fIdx) => {
-                              const realUrl = st.outputUrls[fIdx];
-                              return realUrl ? (
-                                <a
-                                  key={fname}
-                                  href={`${API_BASE_URL}${realUrl}`}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  style={{
-                                    fontSize: 9.5,
-                                    fontFamily: 'var(--mono)',
-                                    padding: '1px 5px',
-                                    borderRadius: 5,
-                                    background: 'rgba(16, 185, 129, 0.16)',
-                                    color: '#8DE9B8',
-                                    textDecoration: 'none',
-                                  }}
-                                >
-                                  ✓ {fname}
-                                </a>
-                              ) : (
-                                <span
-                                  key={fname}
-                                  style={{
-                                    fontSize: 9.5,
-                                    fontFamily: 'var(--mono)',
-                                    padding: '1px 5px',
-                                    borderRadius: 5,
-                                    background: 'rgba(255,255,255,0.05)',
-                                    color: '#64748B',
-                                  }}
-                                >
-                                  {fname}
-                                </span>
-                              );
-                            })}
-                          </div>
-
-                          {st.error && (
-                            <div style={{ fontSize: 10, color: '#FCA5A5' }}>Error: {st.error}</div>
-                          )}
-                          {!st.error && st.summary && (
-                            <div style={{ fontSize: 10, color: '#CBD5E1' }}>{st.summary}</div>
-                          )}
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
+                    </div>
                   </div>
                 </>
               )}
