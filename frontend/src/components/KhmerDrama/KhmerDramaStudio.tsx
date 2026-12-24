@@ -1874,15 +1874,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   </div>
 
                   {/* Clean Sleek AI Processing Pipeline Card */}
-                  <div
-                    style={{
-                      marginTop: 4,
-                      borderRadius: 14,
-                      background: 'rgba(13, 17, 26, 0.92)',
-                      border: '1px solid rgba(255, 255, 255, 0.09)',
-                      overflow: 'hidden',
-                    }}
-                  >
+                  <div className="kd-pipeline-card" style={{ marginTop: 4 }}>
                     {/* Card Header */}
                     <div
                       style={{
@@ -3243,11 +3235,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                             aria-hidden="true"
                             style={{
                               position: 'absolute',
-                              inset: '3px 6px',
+                              inset: '4px 6px 2px',
                               display: 'flex',
-                              alignItems: 'center',
+                              alignItems: 'flex-end',
                               gap: 2,
-                              opacity: 0.5,
+                              opacity: 0.36,
                               pointerEvents: 'none',
                             }}
                           >
@@ -3256,16 +3248,26 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                                 key={bIdx}
                                 style={{
                                   flex: 1,
-                                  height: `${pct}%`,
-                                  borderRadius: 99,
-                                  background: '#FFFFFF',
+                                  height: `${Math.max(18, Math.round(pct * 0.85))}%`,
+                                  borderRadius: '3px 3px 0 0',
+                                  background: 'linear-gradient(180deg, #FFFFFF 0%, rgba(167,243,208,0.55) 100%)',
                                 }}
                               />
                             ))}
                           </span>
                         )}
-                        <span style={{ position: 'relative', zIndex: 1 }}>
-                          Narration {i + 1} {realPeaks ? '● PCM' : r.audioUrl ? '· decoding…' : '· not synthesized'}
+                        <span
+                          style={{
+                            position: 'relative',
+                            zIndex: 1,
+                            padding: '1px 7px',
+                            borderRadius: 99,
+                            background: 'rgba(6, 18, 16, 0.58)',
+                            backdropFilter: 'blur(4px)',
+                            fontSize: 10.5,
+                          }}
+                        >
+                          Narration {i + 1} {realPeaks ? '● PCM' : r.audioUrl ? '· decoding…' : '· ready'}
                         </span>
                       </div>
                     );
@@ -3318,15 +3320,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           {/* Playhead */}
           <div
             aria-hidden="true"
+            className="kd-playhead-line"
             style={{
-              position: 'absolute',
-              top: 0,
-              bottom: 4,
               left: `calc(134px + ${(playheadMs / Math.max(1, mediaDurationMs)) * 100}% * 0.82 * ${timelineZoom})`,
-              width: 2,
-              background: '#9AF2C1',
-              boxShadow: '0 0 12px rgba(154, 242, 193, 0.85)',
-              pointerEvents: 'none',
             }}
           />
           </div>
