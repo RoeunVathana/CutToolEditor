@@ -28,7 +28,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import { API_BASE_URL, apiPost } from '../../services/apiClient';
+import { API_BASE_URL, apiPost, persistMediaFile } from '../../services/apiClient';
 import type { VideoClip } from '../../types/studio';
 import {
   computeAudioDurationFit,
@@ -106,6 +106,28 @@ const DURATION_OPTIONS = [
 
 const DRAMA_DRAFT_KEY = 'cuttool_khmer_drama_draft_v2';
 
+interface MediaProbeInfo {
+  fileName: string;
+  sizeBytes: number;
+  durationSec: number;
+  width: number;
+  height: number;
+  fps: number;
+  videoCodec: string | null;
+  audioCodec: string | null;
+  audioSampleRate: number | null;
+  hasAudio: boolean;
+}
+
+interface RenderedMp4Info {
+  downloadUrl: string;
+  fileName: string;
+  sizeBytes: number;
+  videoCodecUsed: string;
+  narrationClipCount: number;
+  probe: MediaProbeInfo;
+}
+
 interface SavedDramaDraft {
   projectTitle?: string;
   seriesName?: string;
@@ -116,6 +138,57 @@ interface SavedDramaDraft {
   segments?: DramaSubtitleSegment[];
   recapSegments?: DramaRecapSegment[];
   mediaDurationMs?: number;
+  videoFileUrl?: string;
+  videoFileName?: string;
+  mediaProbe?: MediaProbeInfo | null;
+}
+
+async function extractVideoThumbnails(videoUrl: string, count = 4): Promise<string[]> {
+  return new Promise((resolve) => {
+    const vid = document.createElement('video');
+    vid.crossOrigin = 'anonymous';
+    vid.muted = true;
+    vid.playsInline = true;
+    vid.preload = 'auto';
+    vid.src = videoUrl;
+    const thumbs: string[] = [];
+    const timer = window.setTimeout(() => resolve(thumbs), 8000);
+    vid.onerror = () => {
+      window.clearTimeout(timer);
+      resolve(thumbs);
+    };
+    vid.onloadedmetadata = async () => {
+      const dur = Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : 4;
+      const canvas = document.createElement('canvas');
+      canvas.width = 128;
+      canvas.height = 72;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        window.clearTimeout(timer);
+        resolve(thumbs);
+        return;
+      }
+      for (let i = 0; i < count; i++) {
+        const t = Math.min(Math.max(0.1, dur - 0.1), ((i + 0.5) / count) * dur);
+        await new Promise<void>((resSeek) => {
+          const onSeeked = () => {
+            vid.removeEventListener('seeked', onSeeked);
+            try {
+              ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
+              thumbs.push(canvas.toDataURL('image/jpeg', 0.65));
+            } catch {
+              // ignore tainted canvas
+            }
+            resSeek();
+          };
+          vid.addEventListener('seeked', onSeeked);
+          vid.currentTime = t;
+        });
+      }
+      window.clearTimeout(timer);
+      resolve(thumbs);
+    };
+  });
 }
 
 function loadSavedDramaDraft(): SavedDramaDraft | null {
@@ -138,9 +211,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const [bigPreview, setBigPreview] = useState(false);
 
   const [projectTitle, setProjectTitle] = useState(
-    initialDraft?.projectTitle || 'The Hidden Heir · 隐藏继承人 Ep.01'
+    initialDraft?.projectTitle || 'Untitled KhmerDrama Project'
   );
-  const [seriesName, setSeriesName] = useState(initialDraft?.seriesName || 'The Hidden Heir');
+  const [seriesName, setSeriesName] = useState(initialDraft?.seriesName || 'My Drama Series');
   const [narrationStyle, setNarrationStyle] = useState<DramaNarrationStyle>(
     initialDraft?.narrationStyle || 'Cinematic'
   );
@@ -148,7 +221,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     initialDraft?.selectedVoice || 'km-KH-PisethNeural'
   );
   const [targetDurationSec, setTargetDurationSec] = useState<number>(
-    initialDraft?.targetDurationSec || 480
+    initialDraft?.targetDurationSec || 180
   );
   const [aspectRatio, setAspectRatio] = useState<DramaAspectRatio>(
     initialDraft?.aspectRatio || '16:9'
@@ -158,20 +231,30 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const [cloudConsent, setCloudConsent] = useState<boolean>(false);
   const [encoderChoice, setEncoderChoice] = useState<'h264_nvenc' | 'h264_qsv' | 'h264_amf' | 'libx264'>('libx264');
 
-  const [videoFileUrl, setVideoFileUrl] = useState<string>('');
-  const [videoFileName, setVideoFileName] = useState<string>('No video imported yet');
+  const [videoFileUrl, setVideoFileUrl] = useState<string>(initialDraft?.videoFileUrl || '');
+  const [videoFileName, setVideoFileName] = useState<string>(
+    initialDraft?.videoFileName || 'No video imported yet'
+  );
+  const [mediaProbe, setMediaProbe] = useState<MediaProbeInfo | null>(
+    initialDraft?.mediaProbe || null
+  );
+  const [videoThumbs, setVideoThumbs] = useState<string[]>([]);
+  const [isUploadingMedia, setIsUploadingMedia] = useState<boolean>(false);
   const [mediaDurationMs, setMediaDurationMs] = useState<number>(
-    initialDraft?.mediaDurationMs || 22000
+    initialDraft?.mediaDurationMs || 0
   );
   const [waveformPeaks, setWaveformPeaks] = useState<Record<string, number[]>>({});
   const [isExportingVideo, setIsExportingVideo] = useState<boolean>(false);
   const [exportProgressPct, setExportProgressPct] = useState<number>(0);
+  const [exportResolution, setExportResolution] = useState<'720p' | '1080p'>('720p');
+  const [isRenderingMp4, setIsRenderingMp4] = useState<boolean>(false);
+  const [lastRenderedMp4, setLastRenderedMp4] = useState<RenderedMp4Info | null>(null);
 
   const [segments, setSegments] = useState<DramaSubtitleSegment[]>(
-    Array.isArray(initialDraft?.segments) ? initialDraft.segments : SAMPLE_DRAMA_SEGMENTS
+    Array.isArray(initialDraft?.segments) ? initialDraft.segments : []
   );
   const [recapSegments, setRecapSegments] = useState<DramaRecapSegment[]>(
-    Array.isArray(initialDraft?.recapSegments) ? initialDraft.recapSegments : SAMPLE_DRAMA_RECAP
+    Array.isArray(initialDraft?.recapSegments) ? initialDraft.recapSegments : []
   );
   const [glossary, setGlossary] = useState<DramaGlossaryEntry[]>([]);
   const [capabilities, setCapabilities] = useState<DramaCapabilities | null>(null);
@@ -288,6 +371,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             segments,
             recapSegments,
             mediaDurationMs,
+            videoFileUrl: videoFileUrl.startsWith('blob:') ? '' : videoFileUrl,
+            videoFileName,
+            mediaProbe,
           })
         );
       } catch {
@@ -305,7 +391,22 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     segments,
     recapSegments,
     mediaDurationMs,
+    videoFileUrl,
+    videoFileName,
+    mediaProbe,
   ]);
+
+  // Extract real video frame thumbnails whenever a real video is loaded
+  useEffect(() => {
+    if (!videoFileUrl) return;
+    let cancelled = false;
+    void extractVideoThumbnails(videoFileUrl, 4).then((thumbs) => {
+      if (!cancelled) setVideoThumbs(thumbs);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [videoFileUrl]);
 
   // Initial backend probes
   useEffect(() => {
@@ -511,8 +612,37 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         setVideoFileUrl(blobUrl);
         setVideoFileName(file.name);
         setProjectTitle(file.name.replace(/\.[^/.]+$/, ''));
-        appendLog(`Loaded video "${file.name}" (${(file.size / 1024 / 1024).toFixed(1)} MB).`);
-        flashToast(`Loaded "${file.name}"`);
+        setIsUploadingMedia(true);
+        appendLog(`Uploading "${file.name}" (${(file.size / 1024 / 1024).toFixed(1)} MB) to local FFmpeg server…`);
+        try {
+          const persisted = await persistMediaFile(file);
+          if (persisted.storedIn === 'server' && persisted.playbackUrl) {
+            URL.revokeObjectURL(blobUrl);
+            setVideoFileUrl(persisted.playbackUrl);
+            try {
+              const probeRes = await apiPost<{ data: MediaProbeInfo }>('/api/drama/probe-media', {
+                mediaUrl: persisted.playbackUrl,
+              });
+              if (probeRes.data) {
+                setMediaProbe(probeRes.data);
+                if (probeRes.data.durationSec > 0) {
+                  setMediaDurationMs(Math.round(probeRes.data.durationSec * 1000));
+                }
+                appendLog(
+                  `FFmpeg probed "${file.name}": ${probeRes.data.width}x${probeRes.data.height} · ${probeRes.data.fps}fps · ${probeRes.data.durationSec}s · ${probeRes.data.videoCodec || 'video'}/${probeRes.data.audioCodec || 'no-audio'}.`
+                );
+              }
+            } catch {
+              appendLog(`Uploaded "${file.name}" (FFmpeg probe unavailable).`);
+            }
+            flashToast(`Imported "${file.name}" (FFmpeg MP4 export ready)`);
+          } else {
+            appendLog(`Loaded "${file.name}" in browser memory (backend upload unavailable).`);
+            flashToast(`Loaded "${file.name}" locally`);
+          }
+        } finally {
+          setIsUploadingMedia(false);
+        }
       }
     }
   };
@@ -698,9 +828,13 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       }
     }
     setVideoFileUrl('');
-    setVideoFileName('No media loaded');
+    setVideoFileName('No video imported yet');
+    setMediaProbe(null);
+    setVideoThumbs([]);
+    setLastRenderedMp4(null);
     setSegments([]);
     setRecapSegments([]);
+    setMediaDurationMs(0);
     setPlayheadMs(0);
     setActivePipelineStage(-1);
     setPipelineMessage('');
@@ -801,6 +935,67 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleRenderRealMp4 = async () => {
+    setIsRenderingMp4(true);
+    setLastRenderedMp4(null);
+    appendLog(`Starting real FFmpeg H.264 MP4 render (${aspectRatio}, ${exportResolution})…`);
+    try {
+      // Ensure every narration beat has a real synthesized Edge-TTS audio file before rendering
+      const audioUrls: string[] = [];
+      for (const beat of recapSegments) {
+        if (beat.audioUrl && beat.audioUrl.includes('/uploads/drama-tts/')) {
+          audioUrls.push(beat.audioUrl);
+        } else if (beat.narration_km.trim()) {
+          const spoken = buildTriTextRepresentation(
+            beat.narration_km,
+            DEFAULT_PRONUNCIATION_RULES
+          ).ttsPronunciationText;
+          const tts = await apiPost<{ data: { audioUrl: string } }>('/api/drama/tts', {
+            text: spoken,
+            voice: selectedVoice,
+            rate: directorPlan.ratePercent,
+          });
+          if (tts.data?.audioUrl) {
+            const full = `${API_BASE_URL}${tts.data.audioUrl}`;
+            audioUrls.push(full);
+          }
+        }
+      }
+
+      const serverVideoUrl =
+        videoFileUrl && videoFileUrl.includes('/uploads/media/') ? videoFileUrl : undefined;
+
+      const res = await apiPost<{ data: RenderedMp4Info }>('/api/drama/render-mp4', {
+        title: projectTitle,
+        ...(serverVideoUrl ? { sourceVideoUrl: serverVideoUrl } : {}),
+        narrationAudioUrls: audioUrls,
+        aspectRatio,
+        resolution: exportResolution,
+        bgmDuckPercent,
+        fallbackDurationSec: Math.max(4, Math.round(mediaDurationMs / 1000) || 8),
+      });
+
+      if (res.data?.downloadUrl) {
+        setLastRenderedMp4(res.data);
+        const fullDownload = `${API_BASE_URL}${res.data.downloadUrl}`;
+        const a = document.createElement('a');
+        a.href = fullDownload;
+        a.download = res.data.fileName;
+        a.click();
+        appendLog(
+          `Rendered real MP4 "${res.data.fileName}" (${(res.data.sizeBytes / 1024 / 1024).toFixed(2)} MB · ${res.data.probe.width}x${res.data.probe.height} · ${res.data.probe.videoCodec}/${res.data.probe.audioCodec}).`
+        );
+        flashToast(`Exported real H.264 MP4 (${(res.data.sizeBytes / 1024 / 1024).toFixed(2)} MB)!`);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'FFmpeg MP4 render failed.';
+      appendLog(`FFmpeg MP4 render error: ${msg}`);
+      flashToast(msg);
+    } finally {
+      setIsRenderingMp4(false);
+    }
   };
 
   const handleRenderDirectVideo = async () => {
@@ -1079,7 +1274,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       )}
                     </div>
                     <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                      {segments.length} subtitles · {recapSegments.length} recap scenes
+                      {isUploadingMedia
+                        ? 'Uploading & probing with FFmpeg…'
+                        : mediaProbe
+                          ? `${mediaProbe.width}×${mediaProbe.height} · ${mediaProbe.fps || 30}fps · ${mediaProbe.videoCodec || 'video'}/${mediaProbe.audioCodec || 'no-audio'} · ${(mediaProbe.sizeBytes / 1024 / 1024).toFixed(1)} MB`
+                          : `${segments.length} subtitles · ${recapSegments.length} recap scenes`}
                     </div>
                     <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
                       <button
@@ -1089,10 +1288,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                         onClick={() => {
                           setSegments(SAMPLE_DRAMA_SEGMENTS);
                           setRecapSegments(SAMPLE_DRAMA_RECAP);
-                          flashToast('Loaded sample drama episode.');
+                          if (mediaDurationMs < 1000) setMediaDurationMs(22000);
+                          flashToast('Loaded demo script (import your own video for real rendering).');
                         }}
                       >
-                        Load Sample
+                        Load Demo Script
                       </button>
                       <button
                         type="button"
@@ -1665,8 +1865,15 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   <div className="panel-section">
                     <div className="panel-title">
                       <span>AI RECAP SETTINGS</span>
-                      <span className="badge" style={{ color: '#9AF2C1', fontSize: 9.5 }}>V2.0</span>
+                      <span className="badge" style={{ color: capabilities?.geminiConfigured ? '#9AF2C1' : '#F4C56B', fontSize: 9.5 }}>
+                        {capabilities?.geminiConfigured ? 'Gemini Live' : 'Local Mode'}
+                      </span>
                     </div>
+                    {capabilities && !capabilities.geminiConfigured && (
+                      <div style={{ fontSize: 10.5, lineHeight: 1.4, color: '#FDE68A', background: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.28)', borderRadius: 8, padding: '6px 8px' }}>
+                        <strong>GEMINI_API_KEY not set:</strong> Real FFmpeg MP4 &amp; Edge-TTS Khmer Neural voices are active, while story recap/translation uses local fallback until a Gemini API key is configured in <code>backend/.env</code>.
+                      </div>
+                    )}
                     <div>
                       <label className="prop-field-label">Narration Style</label>
                       <select className="select" value={narrationStyle} onChange={(e) => setNarrationStyle(e.target.value as DramaNarrationStyle)}>
@@ -1972,36 +2179,45 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
 
               <div style={{ flex: 1, display: 'flex', gap: 6, minWidth: 320, opacity: mutedTracks[track.key] ? 0.35 : 1 }}>
                 {track.key === 'video' &&
-                  recapSegments.map((r, i) => (
-                    <div
-                      key={r.segment_id}
-                      className={`kd-clip-bar${activeRecapBeat?.segment_id === r.segment_id ? ' is-active' : ''}`}
-                      onPointerDown={(ev) => ev.stopPropagation()}
-                      onClick={(ev) => {
-                        ev.stopPropagation();
-                        seekToMs(r.source_clips[0]?.start_ms ?? i * 4000);
-                        setRightTab('script');
-                      }}
-                      style={{ flex: 1, background: 'linear-gradient(90deg, #4F46E5, #3B82F6)', color: '#FFFFFF' }}
-                    >
-                      <span>Scene {i + 1}</span>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                        <span style={{ fontSize: 9.5, opacity: 0.78 }}>{r.emotion}</span>
-                        <button
-                          type="button"
-                          onPointerDown={(ev) => ev.stopPropagation()}
-                          onClick={(ev) => {
-                            ev.stopPropagation();
-                            handleDeleteBeatById(r.segment_id);
-                          }}
-                          title="Delete scene"
-                          style={{ width: 16, height: 16, borderRadius: 999, background: 'rgba(15,18,28,0.65)', color: '#FCA5A5', display: 'grid', placeItems: 'center' }}
-                        >
-                          <X size={10} />
-                        </button>
-                      </span>
-                    </div>
-                  ))}
+                  recapSegments.map((r, i) => {
+                    const thumbUrl = videoThumbs[i % Math.max(1, videoThumbs.length)];
+                    return (
+                      <div
+                        key={r.segment_id}
+                        className={`kd-clip-bar${activeRecapBeat?.segment_id === r.segment_id ? ' is-active' : ''}`}
+                        onPointerDown={(ev) => ev.stopPropagation()}
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          seekToMs(r.source_clips[0]?.start_ms ?? i * 4000);
+                          setRightTab('script');
+                        }}
+                        style={{
+                          flex: 1,
+                          background: thumbUrl
+                            ? `linear-gradient(90deg, rgba(15,23,42,0.72), rgba(30,58,138,0.68)), url(${thumbUrl}) center/cover`
+                            : 'linear-gradient(90deg, #4F46E5, #3B82F6)',
+                          color: '#FFFFFF',
+                        }}
+                      >
+                        <span>Scene {i + 1}</span>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                          <span style={{ fontSize: 9.5, opacity: 0.82 }}>{r.emotion}</span>
+                          <button
+                            type="button"
+                            onPointerDown={(ev) => ev.stopPropagation()}
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              handleDeleteBeatById(r.segment_id);
+                            }}
+                            title="Delete scene"
+                            style={{ width: 16, height: 16, borderRadius: 999, background: 'rgba(15,18,28,0.65)', color: '#FCA5A5', display: 'grid', placeItems: 'center' }}
+                          >
+                            <X size={10} />
+                          </button>
+                        </span>
+                      </div>
+                    );
+                  })}
 
                 {track.key === 'narration' &&
                   recapSegments.map((r, i) => {
@@ -2012,7 +2228,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                         className="kd-clip-bar"
                         style={{ flex: 1, background: 'linear-gradient(90deg, #0D9488, #059669)', color: '#ECFDF5' }}
                       >
-                        {realPeaks ? (
+                        {realPeaks && (
                           <span
                             aria-hidden="true"
                             style={{
@@ -2021,7 +2237,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                               display: 'flex',
                               alignItems: 'center',
                               gap: 2,
-                              opacity: 0.45,
+                              opacity: 0.5,
                               pointerEvents: 'none',
                             }}
                           >
@@ -2037,20 +2253,21 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                               />
                             ))}
                           </span>
-                        ) : (
-                          <span className="kd-waveform-bg" />
                         )}
                         <span style={{ position: 'relative', zIndex: 1 }}>
-                          Narration {i + 1} {realPeaks ? '●' : ''}
+                          Narration {i + 1} {realPeaks ? '● PCM' : r.audioUrl ? '· decoding…' : '· not synthesized'}
                         </span>
                       </div>
                     );
                   })}
 
                 {track.key === 'bgm' && (
-                  <div className="kd-clip-bar" style={{ flex: 1, height: 26, background: 'linear-gradient(90deg, #6D28D9, #5B21B6)', color: '#F3E8FF', justifyContent: 'center' }}>
-                    <span className="kd-waveform-bg" />
-                    <span style={{ position: 'relative', zIndex: 1 }}>Original BGM · Sidechain Ducked ({bgmDuckPercent}%)</span>
+                  <div className="kd-clip-bar" style={{ flex: 1, height: 26, background: videoFileUrl ? 'linear-gradient(90deg, #6D28D9, #5B21B6)' : 'rgba(255,255,255,0.04)', color: videoFileUrl ? '#F3E8FF' : '#94A3B8', justifyContent: 'center' }}>
+                    <span style={{ position: 'relative', zIndex: 1 }}>
+                      {videoFileUrl
+                        ? `Source Video Audio · FFmpeg Ducked (${bgmDuckPercent}%)`
+                        : 'Import a video to load source audio track'}
+                    </span>
                   </div>
                 )}
 
@@ -2141,16 +2358,60 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 <Download size={14} /> Script .JSON
               </button>
             </div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>FFmpeg Output Resolution ({aspectRatio})</span>
+              <div className="pill-tabs" style={{ padding: 2 }}>
+                {(['720p', '1080p'] as const).map((resOpt) => (
+                  <button
+                    key={resOpt}
+                    type="button"
+                    className={`pill-tab${exportResolution === resOpt ? ' active' : ''}`}
+                    style={{ padding: '4px 10px', fontSize: 11, fontFamily: 'var(--mono)' }}
+                    onClick={() => setExportResolution(resOpt)}
+                  >
+                    {resOpt}
+                  </button>
+                ))}
+              </div>
+            </div>
             <button
               type="button"
               className="btn btn-primary"
-              disabled={!qaReport.canExport || isExportingVideo}
+              disabled={isRenderingMp4 || isExportingVideo || (!videoFileUrl && recapSegments.length === 0)}
+              onClick={() => void handleRenderRealMp4()}
+            >
+              {isRenderingMp4 ? <Loader2 size={15} className="spin" /> : <Download size={15} />}
+              {isRenderingMp4
+                ? 'Rendering H.264 MP4 with FFmpeg + Khmer Voice…'
+                : `Render Real MP4 (FFmpeg H.264 ${exportResolution} + Khmer Voice)`}
+            </button>
+            {lastRenderedMp4 && (
+              <div style={{ padding: 10, borderRadius: 10, background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.35)', fontSize: 11.5, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div style={{ fontWeight: 700, color: '#8DE9B8' }}>
+                  ✓ Verified MP4: {lastRenderedMp4.fileName}
+                </div>
+                <div style={{ fontFamily: 'var(--mono)', fontSize: 10.5, color: '#CBD5E1' }}>
+                  {lastRenderedMp4.probe.width}×{lastRenderedMp4.probe.height} · {lastRenderedMp4.probe.durationSec}s · {lastRenderedMp4.probe.videoCodec}/{lastRenderedMp4.probe.audioCodec} · {(lastRenderedMp4.sizeBytes / 1024 / 1024).toFixed(2)} MB
+                </div>
+                <a
+                  href={`${API_BASE_URL}${lastRenderedMp4.downloadUrl}`}
+                  download={lastRenderedMp4.fileName}
+                  style={{ color: '#9AF2C1', fontWeight: 700, textDecoration: 'underline' }}
+                >
+                  Download MP4 again
+                </a>
+              </div>
+            )}
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={!qaReport.canExport || isExportingVideo || isRenderingMp4}
               onClick={() => void handleRenderDirectVideo()}
             >
               {isExportingVideo ? <Loader2 size={15} className="spin" /> : <Download size={15} />}
               {isExportingVideo
-                ? `Rendering Video (${exportProgressPct}%)…`
-                : 'Render & Download Playable Video (.WebM)'}
+                ? `Rendering Browser WebM (${exportProgressPct}%)…`
+                : 'Quick Browser Preview Export (.WebM)'}
             </button>
             {onSendToVideoEditor && (
               <button type="button" className="btn btn-secondary" disabled={!qaReport.canExport || isExportingVideo} onClick={() => { setShowExportModal(false); handlePushToVideoEditor(); }}>

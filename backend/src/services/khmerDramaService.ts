@@ -7,6 +7,8 @@ import { promisify } from 'node:util';
 import { GoogleGenAI, Type } from '@google/genai';
 import { isGeminiConfigured } from './geminiService';
 
+import { getMediaUploadDir } from '../routes/mediaRoutes';
+
 const execFileAsync = promisify(execFile);
 
 export interface DramaGlossaryEntry {
@@ -65,13 +67,156 @@ export interface DramaCapabilities {
   };
 }
 
+export interface MediaProbeResult {
+  fileName: string;
+  sizeBytes: number;
+  durationSec: number;
+  width: number;
+  height: number;
+  fps: number;
+  videoCodec: string | null;
+  audioCodec: string | null;
+  audioSampleRate: number | null;
+  hasAudio: boolean;
+}
+
+export interface RenderedMp4Result {
+  downloadUrl: string;
+  fileName: string;
+  outputPath: string;
+  sizeBytes: number;
+  videoCodecUsed: string;
+  narrationClipCount: number;
+  probe: MediaProbeResult;
+}
+
 const DRAMA_AUDIO_DIR = path.resolve(process.cwd(), 'uploads', 'drama-tts');
+const DRAMA_EXPORTS_DIR = path.resolve(process.cwd(), 'uploads', 'drama-exports');
 
 export function getDramaTtsDir(): string {
   if (!fs.existsSync(DRAMA_AUDIO_DIR)) {
     fs.mkdirSync(DRAMA_AUDIO_DIR, { recursive: true });
   }
   return DRAMA_AUDIO_DIR;
+}
+
+export function getDramaExportsDir(): string {
+  if (!fs.existsSync(DRAMA_EXPORTS_DIR)) {
+    fs.mkdirSync(DRAMA_EXPORTS_DIR, { recursive: true });
+  }
+  return DRAMA_EXPORTS_DIR;
+}
+
+let cachedFfmpegPath: string | null | undefined = undefined;
+
+export async function resolveFfmpegBinary(): Promise<string | null> {
+  if (cachedFfmpegPath !== undefined) return cachedFfmpegPath;
+  const sysFfmpeg = await probeBinary('ffmpeg', ['-version']);
+  if (sysFfmpeg) {
+    cachedFfmpegPath = 'ffmpeg';
+    return cachedFfmpegPath;
+  }
+  try {
+    const { stdout } = await execFileAsync(
+      'python',
+      ['-c', 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())'],
+      { timeout: 5000 }
+    );
+    const candidate = stdout.trim().split(/\r?\n/)[0]?.trim() || '';
+    if (candidate && fs.existsSync(candidate)) {
+      cachedFfmpegPath = candidate;
+      return cachedFfmpegPath;
+    }
+  } catch {
+    // imageio-ffmpeg not installed
+  }
+  cachedFfmpegPath = null;
+  return null;
+}
+
+export function resolveSafeFileInDir(baseDir: string, urlOrFileName: string): string | null {
+  const cleaned = String(urlOrFileName || '').split('?')[0]?.trim() || '';
+  if (!cleaned) return null;
+  const baseName = path.basename(cleaned);
+  if (!baseName || baseName === '.' || baseName === '..') return null;
+  const resolvedBase = path.resolve(baseDir);
+  const fullPath = path.resolve(resolvedBase, baseName);
+  if (!fullPath.startsWith(resolvedBase + path.sep)) return null;
+  if (!fs.existsSync(fullPath)) return null;
+  return fullPath;
+}
+
+export async function probeMediaWithFfmpeg(filePath: string): Promise<MediaProbeResult> {
+  if (!fs.existsSync(filePath)) {
+    throw new Error(`Media file not found: ${path.basename(filePath)}`);
+  }
+  const ffmpegExe = await resolveFfmpegBinary();
+  if (!ffmpegExe) {
+    throw new Error('FFmpeg binary is not installed on this machine.');
+  }
+
+  let stderrText = '';
+  try {
+    const res = await execFileAsync(ffmpegExe, ['-hide_banner', '-i', filePath], {
+      timeout: 10000,
+    });
+    stderrText = `${res.stdout || ''}\n${res.stderr || ''}`;
+  } catch (err: unknown) {
+    const e = err as { stderr?: string; stdout?: string; message?: string };
+    stderrText = `${e.stdout || ''}\n${e.stderr || ''}`;
+  }
+
+  const sizeBytes = fs.statSync(filePath).size;
+
+  let durationSec = 0;
+  const durMatch = stderrText.match(/Duration:\s*(\d{2}):(\d{2}):(\d{2}(?:\.\d+)?)/);
+  if (durMatch) {
+    durationSec = Number(durMatch[1]) * 3600 + Number(durMatch[2]) * 60 + Number(durMatch[3]);
+  }
+
+  let videoCodec: string | null = null;
+  let width = 0;
+  let height = 0;
+  let fps = 0;
+  const videoLine = stderrText.match(/Stream #[^\n]*Video:\s*([^\n]+)/);
+  if (videoLine?.[1]) {
+    const vInfo = videoLine[1];
+    videoCodec = vInfo.split(/[\s,]/)[0]?.trim() || null;
+    const dimMatch = vInfo.match(/,\s*(\d{2,5})x(\d{2,5})(?:\s|\[|,|$)/);
+    if (dimMatch) {
+      width = Number(dimMatch[1]);
+      height = Number(dimMatch[2]);
+    }
+    const fpsMatch = vInfo.match(/(\d+(?:\.\d+)?)\s*fps/);
+    if (fpsMatch) {
+      fps = Number(fpsMatch[1]);
+    }
+  }
+
+  let audioCodec: string | null = null;
+  let audioSampleRate: number | null = null;
+  const audioLine = stderrText.match(/Stream #[^\n]*Audio:\s*([^\n]+)/);
+  if (audioLine?.[1]) {
+    const aInfo = audioLine[1];
+    audioCodec = aInfo.split(/[\s,]/)[0]?.trim() || null;
+    const hzMatch = aInfo.match(/(\d{4,6})\s*Hz/);
+    if (hzMatch) {
+      audioSampleRate = Number(hzMatch[1]);
+    }
+  }
+
+  return {
+    fileName: path.basename(filePath),
+    sizeBytes,
+    durationSec: Number(durationSec.toFixed(2)),
+    width,
+    height,
+    fps: Number(fps.toFixed(2)),
+    videoCodec,
+    audioCodec,
+    audioSampleRate,
+    hasAudio: Boolean(audioCodec),
+  };
 }
 
 async function probeBinary(cmd: string, args: string[]): Promise<string | null> {
@@ -84,18 +229,18 @@ async function probeBinary(cmd: string, args: string[]): Promise<string | null> 
 }
 
 export async function detectDramaCapabilities(): Promise<DramaCapabilities> {
-  const [pyVer, ffmpegVer, ffprobeVer, edgeTtsVer] = await Promise.all([
+  const [pyVer, ffmpegExe, ffprobeVer, edgeTtsVer] = await Promise.all([
     probeBinary('python', ['--version']),
-    probeBinary('ffmpeg', ['-version']),
+    resolveFfmpegBinary(),
     probeBinary('ffprobe', ['-version']),
     probeBinary('python', ['-m', 'edge_tts', '--version']),
   ]);
 
   const hardwareEncoders: string[] = [];
-  if (ffmpegVer) {
+  if (ffmpegExe) {
     try {
-      const { stdout } = await execFileAsync('ffmpeg', ['-hide_banner', '-encoders'], {
-        timeout: 3000,
+      const { stdout } = await execFileAsync(ffmpegExe, ['-hide_banner', '-encoders'], {
+        timeout: 4000,
       });
       if (stdout.includes('h264_nvenc')) hardwareEncoders.push('h264_nvenc');
       if (stdout.includes('h264_qsv')) hardwareEncoders.push('h264_qsv');
@@ -111,8 +256,8 @@ export async function detectDramaCapabilities(): Promise<DramaCapabilities> {
 
   return {
     pythonVersion: pyVer,
-    ffmpegAvailable: Boolean(ffmpegVer),
-    ffprobeAvailable: Boolean(ffprobeVer),
+    ffmpegAvailable: Boolean(ffmpegExe),
+    ffprobeAvailable: Boolean(ffprobeVer || ffmpegExe),
     edgeTtsAvailable: Boolean(edgeTtsVer),
     geminiConfigured: isGeminiConfigured,
     groqConfigured: Boolean(process.env.GROQ_API_KEY?.trim()),
@@ -650,4 +795,205 @@ export function clearDramaCache(): { removedCount: number } {
     }
   }
   return { removedCount };
+}
+
+function getTargetDimensions(
+  aspectRatio: '9:16' | '16:9' | '1:1' | '4:5',
+  resolution: '720p' | '1080p'
+): { width: number; height: number } {
+  const is1080 = resolution === '1080p';
+  if (aspectRatio === '9:16') return is1080 ? { width: 1080, height: 1920 } : { width: 720, height: 1280 };
+  if (aspectRatio === '1:1') return is1080 ? { width: 1080, height: 1080 } : { width: 720, height: 720 };
+  if (aspectRatio === '4:5') return is1080 ? { width: 1080, height: 1350 } : { width: 720, height: 900 };
+  return is1080 ? { width: 1920, height: 1080 } : { width: 1280, height: 720 };
+}
+
+/**
+ * Real FFmpeg H.264 MP4 rendering engine:
+ * Combines uploaded source video + real Edge-TTS Khmer narration MP3s + BGM ducking
+ * + aspect-ratio framing (setsar=1, yuv420p, AAC 192k, +faststart) and validates output.
+ */
+export async function renderKhmerDramaMp4(params: {
+  title: string;
+  sourceVideoUrl?: string;
+  narrationAudioUrls: string[];
+  aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
+  resolution?: '720p' | '1080p';
+  bgmDuckPercent?: number;
+  fallbackDurationSec?: number;
+}): Promise<RenderedMp4Result> {
+  const ffmpegExe = await resolveFfmpegBinary();
+  if (!ffmpegExe) {
+    throw new Error('FFmpeg is not available on this server. Install FFmpeg or imageio-ffmpeg.');
+  }
+
+  const aspect = params.aspectRatio || '9:16';
+  const resPreset = params.resolution || '720p';
+  const { width, height } = getTargetDimensions(aspect, resPreset);
+  const bgmGain = Math.max(0.05, Math.min(1, (params.bgmDuckPercent ?? 18) / 100));
+
+  const mediaDir = getMediaUploadDir();
+  const ttsDir = getDramaTtsDir();
+  const exportsDir = getDramaExportsDir();
+
+  const sourceVideoPath = params.sourceVideoUrl
+    ? resolveSafeFileInDir(mediaDir, params.sourceVideoUrl)
+    : null;
+
+  const narrationPaths = (params.narrationAudioUrls || [])
+    .map((u) => resolveSafeFileInDir(ttsDir, u))
+    .filter((p): p is string => Boolean(p));
+
+  if (!sourceVideoPath && narrationPaths.length === 0) {
+    throw new Error('Provide an uploaded source video or at least one synthesized Khmer narration audio file.');
+  }
+
+  const sourceProbe = sourceVideoPath ? await probeMediaWithFfmpeg(sourceVideoPath) : null;
+  const sourceHasAudio = Boolean(sourceProbe?.hasAudio);
+
+  let totalNarrationSec = 0;
+  for (const np of narrationPaths) {
+    try {
+      const p = await probeMediaWithFfmpeg(np);
+      totalNarrationSec += p.durationSec;
+    } catch {
+      totalNarrationSec += 4;
+    }
+  }
+  const targetDurSec = Math.max(
+    2,
+    Math.min(
+      1800,
+      sourceProbe?.durationSec || totalNarrationSec || params.fallbackDurationSec || 6
+    )
+  );
+
+  const safeSlug =
+    (params.title || 'khmer-drama-recap')
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48) || 'khmer-drama-recap';
+  const fileName = `${safeSlug}-${Date.now()}.mp4`;
+  const finalPath = path.join(exportsDir, fileName);
+  const partPath = path.join(exportsDir, `${fileName}.part.mp4`);
+
+  const args: string[] = ['-y', '-hide_banner', '-loglevel', 'error'];
+
+  if (sourceVideoPath) {
+    args.push('-i', sourceVideoPath);
+  } else {
+    args.push(
+      '-f',
+      'lavfi',
+      '-i',
+      `color=c=#070B14:s=${width}x${height}:r=30:d=${targetDurSec.toFixed(2)}`
+    );
+  }
+
+  for (const np of narrationPaths) {
+    args.push('-i', np);
+  }
+
+  const filterParts: string[] = [];
+  filterParts.push(
+    `[0:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#070B14,setsar=1,format=yuv420p[vout]`
+  );
+
+  let audioMapLabel = '';
+  if (narrationPaths.length > 0) {
+    const normLabels: string[] = [];
+    for (let i = 0; i < narrationPaths.length; i++) {
+      const idx = i + 1;
+      const lbl = `n${i}`;
+      filterParts.push(
+        `[${idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[${lbl}]`
+      );
+      normLabels.push(`[${lbl}]`);
+    }
+    if (normLabels.length === 1) {
+      filterParts.push(`${normLabels[0]}anull[nar]`);
+    } else {
+      filterParts.push(`${normLabels.join('')}concat=n=${normLabels.length}:v=0:a=1[nar]`);
+    }
+
+    if (sourceVideoPath && sourceHasAudio) {
+      filterParts.push(
+        `[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${bgmGain.toFixed(2)}[bgm]`
+      );
+      filterParts.push(
+        `[bgm][nar]amix=inputs=2:duration=first:dropout_transition=2,alimiter=limit=0.95[aout]`
+      );
+      audioMapLabel = '[aout]';
+    } else {
+      audioMapLabel = '[nar]';
+    }
+  } else if (sourceVideoPath && sourceHasAudio) {
+    filterParts.push(
+      `[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[aout]`
+    );
+    audioMapLabel = '[aout]';
+  } else {
+    filterParts.push(`anullsrc=r=48000:cl=stereo:d=${targetDurSec.toFixed(2)}[aout]`);
+    audioMapLabel = '[aout]';
+  }
+
+  args.push(
+    '-filter_complex',
+    filterParts.join(';'),
+    '-map',
+    '[vout]',
+    '-map',
+    audioMapLabel,
+    '-c:v',
+    'libx264',
+    '-preset',
+    'veryfast',
+    '-crf',
+    '22',
+    '-pix_fmt',
+    'yuv420p',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '192k',
+    '-ar',
+    '48000',
+    '-movflags',
+    '+faststart',
+    '-shortest',
+    partPath
+  );
+
+  try {
+    await execFileAsync(ffmpegExe, args, { timeout: 180000 });
+    if (!fs.existsSync(partPath) || fs.statSync(partPath).size < 2000) {
+      throw new Error('FFmpeg finished but produced an empty or corrupted MP4.');
+    }
+    fs.renameSync(partPath, finalPath);
+  } catch (err) {
+    if (fs.existsSync(partPath)) {
+      try {
+        fs.unlinkSync(partPath);
+      } catch {
+        // ignore
+      }
+    }
+    throw err;
+  }
+
+  const outProbe = await probeMediaWithFfmpeg(finalPath);
+  if (!outProbe.videoCodec) {
+    throw new Error('Export validation failed: output MP4 is missing a video stream.');
+  }
+
+  return {
+    downloadUrl: `/uploads/drama-exports/${fileName}`,
+    fileName,
+    outputPath: finalPath,
+    sizeBytes: outProbe.sizeBytes,
+    videoCodecUsed: 'libx264',
+    narrationClipCount: narrationPaths.length,
+    probe: outProbe,
+  };
 }

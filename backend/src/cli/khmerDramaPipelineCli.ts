@@ -1,13 +1,21 @@
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
+import { getMediaUploadDir } from '../routes/mediaRoutes';
 import {
   detectDramaCapabilities,
   generateStoryRecapPlan,
+  probeMediaWithFfmpeg,
+  renderKhmerDramaMp4,
+  resolveFfmpegBinary,
   synthesizeKhmerVoice,
   translateSubtitlesZeroDrift,
   type DramaGlossaryEntry,
   type SubtitleSegmentInput,
 } from '../services/khmerDramaService';
+
+const execFileAsync = promisify(execFile);
 
 async function main() {
   console.log('=== KhmerDrama AI Studio — End-to-End Pipeline CLI ===');
@@ -71,14 +79,80 @@ async function main() {
   );
 
   const audioFiles: string[] = [];
+  const audioUrls: string[] = [];
   for (const beat of recapResult.recapSegments) {
     const tts = await synthesizeKhmerVoice({
       text: beat.narration_km,
       voice: 'km-KH-PisethNeural',
     });
-    audioFiles.push(tts.fileName);
+    audioFiles.push(`${tts.fileName} (${tts.provider})`);
+    audioUrls.push(tts.audioUrl);
   }
   console.log(`[TTS] synthesized ${audioFiles.length} audio file(s): ${audioFiles.join(', ')}`);
+
+  // Generate an authorized 6s 1280x720 H.264 + AAC test source video using real FFmpeg
+  const ffmpegExe = await resolveFfmpegBinary();
+  let renderedMp4Info: { fileName: string; sizeBytes: number; probe: unknown } | null = null;
+  if (ffmpegExe) {
+    const sampleVideoName = 'cli-e2e-source-drama.mp4';
+    const sampleVideoPath = path.join(getMediaUploadDir(), sampleVideoName);
+    await execFileAsync(
+      ffmpegExe,
+      [
+        '-y',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc2=size=1280x720:rate=30:duration=6',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=220:sample_rate=48000:duration=6',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'ultrafast',
+        '-pix_fmt',
+        'yuv420p',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '128k',
+        '-shortest',
+        sampleVideoPath,
+      ],
+      { timeout: 30000 }
+    );
+    const inProbe = await probeMediaWithFfmpeg(sampleVideoPath);
+    console.log(
+      `[MediaProbe] source=${inProbe.fileName} ${inProbe.width}x${inProbe.height} ${inProbe.fps}fps ${inProbe.durationSec}s ${inProbe.videoCodec}/${inProbe.audioCodec}`
+    );
+
+    const rendered = await renderKhmerDramaMp4({
+      title: 'The Hidden Heir Ep01 Recap',
+      sourceVideoUrl: `/uploads/media/${sampleVideoName}`,
+      narrationAudioUrls: audioUrls,
+      aspectRatio: '9:16',
+      resolution: '720p',
+      bgmDuckPercent: 18,
+    });
+    renderedMp4Info = {
+      fileName: rendered.fileName,
+      sizeBytes: rendered.sizeBytes,
+      probe: rendered.probe,
+    };
+    console.log(
+      `[FFmpeg MP4] rendered=${rendered.fileName} size=${rendered.sizeBytes}B ${rendered.probe.width}x${rendered.probe.height} ${rendered.probe.durationSec}s ${rendered.probe.videoCodec}/${rendered.probe.audioCodec}`
+    );
+    if (rendered.probe.videoCodec !== 'h264' || rendered.probe.audioCodec !== 'aac' || rendered.sizeBytes < 20000) {
+      throw new Error(`MP4 validation failed: ${JSON.stringify(rendered.probe)}`);
+    }
+  } else {
+    console.log('[FFmpeg MP4] skipped: FFmpeg not found.');
+  }
 
   const outDir = path.resolve(process.cwd(), 'uploads', 'drama-cli-out');
   fs.mkdirSync(outDir, { recursive: true });
@@ -95,7 +169,11 @@ async function main() {
   const srtPath = path.join(outDir, 'translated_khmer.srt');
   const recapPath = path.join(outDir, 'recap_plan.json');
   fs.writeFileSync(srtPath, srtText, 'utf8');
-  fs.writeFileSync(recapPath, JSON.stringify({ recap: recapResult.recapSegments, audioFiles }, null, 2), 'utf8');
+  fs.writeFileSync(
+    recapPath,
+    JSON.stringify({ recap: recapResult.recapSegments, audioFiles, renderedMp4: renderedMp4Info }, null, 2),
+    'utf8'
+  );
   console.log(`[Export] wrote ${srtPath} and ${recapPath}`);
 }
 

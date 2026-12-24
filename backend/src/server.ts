@@ -10,7 +10,7 @@ import templateRoutes from './routes/templateRoutes';
 import mcpRoutes from './routes/mcpRoutes';
 import khmerDramaRoutes from './routes/khmerDramaRoutes';
 import mediaRoutes, { getMediaUploadDir } from './routes/mediaRoutes';
-import { getDramaTtsDir } from './services/khmerDramaService';
+import { getDramaExportsDir, getDramaTtsDir } from './services/khmerDramaService';
 import { getAudioUploadDir } from './data/starterSongs';
 import { isGeminiConfigured } from './services/geminiService';
 import { getDbStatus, initDatabase } from './db/postgres';
@@ -31,6 +31,7 @@ app.use(
 app.use(express.json({ limit: '32mb' }));
 app.use('/uploads/audio', express.static(getAudioUploadDir()));
 app.use('/uploads/drama-tts', express.static(getDramaTtsDir()));
+app.use('/uploads/drama-exports', express.static(getDramaExportsDir()));
 app.use(
   '/uploads/media',
   express.static(getMediaUploadDir(), {

@@ -1,11 +1,15 @@
 import { Router, type Request, type Response } from 'express';
 import { isDbConnected, pool } from '../db/postgres';
+import { getMediaUploadDir } from './mediaRoutes';
 import {
   clearDramaCache,
   detectDramaCapabilities,
   generateStoryRecapPlan,
   getDramaCacheStats,
+  probeMediaWithFfmpeg,
   regenerateSingleRecapBeat,
+  renderKhmerDramaMp4,
+  resolveSafeFileInDir,
   synthesizeKhmerVoice,
   translateSubtitlesZeroDrift,
   type DramaGlossaryEntry,
@@ -276,6 +280,64 @@ router.get('/cache-stats', (_req: Request, res: Response) => {
 
 router.post('/cache-clear', (_req: Request, res: Response) => {
   return res.json({ data: clearDramaCache() });
+});
+
+router.post('/probe-media', async (req: Request, res: Response) => {
+  const body = req.body as { mediaUrl?: string };
+  const mediaUrl = String(body.mediaUrl || '').trim();
+  const fullPath = resolveSafeFileInDir(getMediaUploadDir(), mediaUrl);
+  if (!fullPath) {
+    return res.status(404).json({
+      error: {
+        code: 'MEDIA_NOT_FOUND',
+        message: 'Uploaded media file not found on server.',
+      },
+    });
+  }
+  try {
+    const probe = await probeMediaWithFfmpeg(fullPath);
+    return res.json({ data: probe });
+  } catch (err) {
+    return res.status(500).json({
+      error: {
+        code: 'PROBE_ERROR',
+        message: err instanceof Error ? err.message : 'Failed to probe media with FFmpeg.',
+      },
+    });
+  }
+});
+
+router.post('/render-mp4', async (req: Request, res: Response) => {
+  const body = req.body as {
+    title?: string;
+    sourceVideoUrl?: string;
+    narrationAudioUrls?: string[];
+    aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
+    resolution?: '720p' | '1080p';
+    bgmDuckPercent?: number;
+    fallbackDurationSec?: number;
+  };
+  try {
+    const result = await renderKhmerDramaMp4({
+      title: String(body.title || 'khmer-drama-recap'),
+      ...(body.sourceVideoUrl ? { sourceVideoUrl: body.sourceVideoUrl } : {}),
+      narrationAudioUrls: Array.isArray(body.narrationAudioUrls) ? body.narrationAudioUrls : [],
+      aspectRatio: body.aspectRatio || '9:16',
+      resolution: body.resolution || '720p',
+      bgmDuckPercent: typeof body.bgmDuckPercent === 'number' ? body.bgmDuckPercent : 18,
+      ...(typeof body.fallbackDurationSec === 'number'
+        ? { fallbackDurationSec: body.fallbackDurationSec }
+        : {}),
+    });
+    return res.json({ data: result });
+  } catch (err) {
+    return res.status(500).json({
+      error: {
+        code: 'RENDER_MP4_ERROR',
+        message: err instanceof Error ? err.message : 'FFmpeg MP4 render failed.',
+      },
+    });
+  }
 });
 
 router.get('/jobs', async (_req: Request, res: Response) => {
