@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Component,
   Film,
   Image as ImageIcon,
   Loader2,
@@ -12,13 +13,17 @@ import {
 } from 'lucide-react';
 import type { MediaAsset } from '../../types/studio';
 import { searchStudioAssets, type StudioLibraryAsset } from '../../services/apiClient';
+import type { ReusableComponentItem } from '../../utils/processHelpers';
 
 interface MediaLibraryPanelProps {
   assets: MediaAsset[];
+  components?: ReusableComponentItem[];
   onUploadAsset: (asset: MediaAsset) => void;
   onDeleteAsset: (assetId: string) => void;
   onAddToProject: (asset: MediaAsset) => void;
   onAddStudioAsset?: (asset: StudioLibraryAsset) => void;
+  onInsertComponent?: (comp: ReusableComponentItem) => void;
+  onDeleteComponent?: (compId: string) => void;
 }
 
 const ALLOWED_IMAGE = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
@@ -28,12 +33,15 @@ const MAX_BYTES = 100 * 1024 * 1024; // 100MB
 
 export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
   assets,
+  components = [],
   onUploadAsset,
   onDeleteAsset,
   onAddToProject,
   onAddStudioAsset,
+  onInsertComponent,
+  onDeleteComponent,
 }) => {
-  const [sourceTab, setSourceTab] = useState<'studio' | 'uploads'>('studio');
+  const [sourceTab, setSourceTab] = useState<'studio' | 'components' | 'uploads'>('studio');
 
   // Studio (Admin-uploaded PostgreSQL) Icons & Images search state
   const [studioQuery, setStudioQuery] = useState('');
@@ -112,27 +120,81 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-      {/* Sub-tabs: Studio Library (Admin) vs My Uploads */}
+      {/* Sub-tabs: Icons & Library | Components | My Uploads */}
       <div style={{ padding: '8px 10px', borderBottom: '1px solid var(--border)' }}>
         <div className="pill-tabs" style={{ width: '100%' }}>
           <button
             className={`pill-tab${sourceTab === 'studio' ? ' active' : ''}`}
-            style={{ flex: 1, fontSize: 11, padding: '5px 4px' }}
+            style={{ flex: 1, fontSize: 10.5, padding: '5px 3px' }}
             onClick={() => setSourceTab('studio')}
           >
-            <Sparkles size={11} /> Icons &amp; Library
+            <Sparkles size={11} /> Icons
+          </button>
+          <button
+            className={`pill-tab${sourceTab === 'components' ? ' active' : ''}`}
+            style={{ flex: 1, fontSize: 10.5, padding: '5px 3px' }}
+            onClick={() => setSourceTab('components')}
+          >
+            <Component size={11} /> UI Kits
           </button>
           <button
             className={`pill-tab${sourceTab === 'uploads' ? ' active' : ''}`}
-            style={{ flex: 1, fontSize: 11, padding: '5px 4px' }}
+            style={{ flex: 1, fontSize: 10.5, padding: '5px 3px' }}
             onClick={() => setSourceTab('uploads')}
           >
-            <Upload size={11} /> My Uploads
+            <Upload size={11} /> Uploads
           </button>
         </div>
       </div>
 
-      {sourceTab === 'studio' ? (
+      {sourceTab === 'components' ? (
+        <div style={{ flex: 1, overflowY: 'auto', padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div className="subtext-meta" style={{ fontSize: 11 }}>
+            1-click reusable components. Right-click any layer → <strong>Save as Component</strong> to add your own.
+          </div>
+          {components.map((comp) => (
+            <div
+              key={comp.id}
+              className="studio-card"
+              style={{
+                padding: 10,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ fontWeight: 700, fontSize: 12, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {comp.name}
+                </div>
+                <div className="subtext-meta" style={{ fontSize: 10.5 }}>
+                  {comp.category} · {comp.layer.type}
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 4 }}>
+                <button
+                  className="btn btn-primary btn-sm"
+                  style={{ padding: '4px 8px', fontSize: 11 }}
+                  onClick={() => onInsertComponent?.(comp)}
+                >
+                  <Plus size={11} /> Add
+                </button>
+                {comp.category === 'Custom' && onDeleteComponent && (
+                  <button
+                    className="btn btn-ghost btn-sm"
+                    style={{ padding: 4, color: 'var(--danger)' }}
+                    title="Delete saved component"
+                    onClick={() => onDeleteComponent(comp.id)}
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : sourceTab === 'studio' ? (
         <>
           <div
             style={{

@@ -235,17 +235,23 @@ export function App() {
 
   const handleMoveProjectToFolder = (projectId: string, folder: string) => {
     setProjects((prev) =>
-      prev.map((p) =>
-        p.id === projectId ? { ...p, folder: folder || undefined, updatedAt: new Date().toISOString() } : p
-      )
+      prev.map((p) => {
+        if (p.id !== projectId) return p;
+        const next = { ...p, folder: folder || undefined, updatedAt: new Date().toISOString() };
+        void syncProjectToDb(next);
+        return next;
+      })
     );
   };
 
   const handleRenameProject = (projectId: string, newName: string) => {
     setProjects((prev) =>
-      prev.map((p) =>
-        p.id === projectId ? { ...p, name: newName, updatedAt: new Date().toISOString() } : p
-      )
+      prev.map((p) => {
+        if (p.id !== projectId) return p;
+        const next = { ...p, name: newName, updatedAt: new Date().toISOString() };
+        void syncProjectToDb(next);
+        return next;
+      })
     );
   };
 

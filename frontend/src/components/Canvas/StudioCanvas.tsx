@@ -28,6 +28,9 @@ export type LayerContextAction =
   | 'zoom-selection'
   | 'remove-bg'
   | 'draw-remove-bg'
+  | 'copy-style'
+  | 'paste-style'
+  | 'save-component'
   | 'delete';
 
 interface StudioCanvasProps {
@@ -51,6 +54,7 @@ interface StudioCanvasProps {
   onUpdateLayer: (id: string, patch: Partial<CanvasLayer>, commitHistory?: boolean) => void;
   onMoveMultipleLayers?: (ids: string[], dx: number, dy: number) => void;
   onCanvasToolClick: (x: number, y: number) => void;
+  onClickCommentPin?: (commentId: string) => void;
   onLayerContextAction?: (layerId: string, action: LayerContextAction) => void;
   onLockedNotice?: (layerName: string) => void;
   onQuickAdd?: (kind: 'text' | 'image' | 'shape') => void;
@@ -92,6 +96,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   onUpdateLayer,
   onMoveMultipleLayers,
   onCanvasToolClick,
+  onClickCommentPin,
   onLayerContextAction,
   onLockedNotice,
   onQuickAdd,
@@ -1265,29 +1270,36 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
             )
           )}
 
-          {/* Comment Pins */}
+          {/* Comment Pins (Clickable to inspect/resolve!) */}
           {!previewMode &&
             comments.map((c) => (
-              <div
+              <button
                 key={c.id}
-                title={`${c.author}: ${c.text}`}
+                type="button"
+                title={`${c.author}: ${c.text} (Click to manage)`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onClickCommentPin?.(c.id);
+                }}
                 style={{
                   position: 'absolute',
-                  left: c.x - 12,
-                  top: c.y - 12,
-                  width: 24,
-                  height: 24,
+                  left: c.x - 13,
+                  top: c.y - 13,
+                  width: 26,
+                  height: 26,
                   borderRadius: '50%',
                   background: c.resolved ? '#10b981' : '#f59e0b',
-                  color: '#111827',
+                  color: '#090C11',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  boxShadow: '0 4px 12px rgba(0,0,0,0.35)',
+                  border: '2px solid #FFFFFF',
+                  boxShadow: '0 4px 14px rgba(0,0,0,0.45)',
+                  zIndex: 50,
                 }}
               >
                 <MessageSquare size={12} />
-              </div>
+              </button>
             ))}
         </div>
       </div>
@@ -1316,6 +1328,9 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
               ['flip-x', 'Flip Horizontal (Shift+H)'],
               ['flip-y', 'Flip Vertical (Shift+V)'],
               ['rotate-90', 'Rotate 90° CW'],
+              ['copy-style', 'Copy Style (Ctrl+Alt+C)'],
+              ['paste-style', 'Paste Style (Ctrl+Alt+V)'],
+              ['save-component', 'Save as Reusable Component'],
               ['duplicate', 'Duplicate (Ctrl+J)'],
               ['forward', 'Bring Forward (Ctrl+])'],
               ['backward', 'Send Backward (Ctrl+[)'],

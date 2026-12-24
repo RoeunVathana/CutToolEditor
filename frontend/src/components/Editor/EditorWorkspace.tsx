@@ -76,7 +76,19 @@ import {
   reorderById,
   type WorkspaceLayoutConfig,
 } from '../../utils/layoutHelpers';
+import {
+  applyStyleToLayer,
+  buildAutoFixPatch,
+  extractLayerStyle,
+  getGroupMemberIds,
+  groupSelectedLayers,
+  STARTER_COMPONENTS,
+  ungroupSelectedLayers,
+  type LayerStylePayload,
+  type ReusableComponentItem,
+} from '../../utils/processHelpers';
 import { isTextInputTarget } from '../../utils/keyboardHelpers';
+import { syncProjectToDb } from '../../services/apiClient';
 import { STATUS_META, validateStatusTransition } from '../../services/lifecycleService';
 import { getRolePermissions } from '../../services/roleService';
 import { createImmutableExportSnapshot } from '../../services/exportService';
@@ -161,10 +173,58 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [showExitGuard, setShowExitGuard] = useState(false);
   const [clipboardLayer, setClipboardLayer] = useState<CanvasLayer | null>(null);
+  const [styleClipboard, setStyleClipboard] = useState<LayerStylePayload | null>(null);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
+  const [showCommentsModal, setShowCommentsModal] = useState(false);
+  const [newCommentText, setNewCommentText] = useState('');
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showLayoutMenu, setShowLayoutMenu] = useState(false);
   const [showResizeModal, setShowResizeModal] = useState(false);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [customComponents, setCustomComponents] = useState<ReusableComponentItem[]>(() => {
+    try {
+      const raw = localStorage.getItem('cuttool_components_v1');
+      return raw ? (JSON.parse(raw) as ReusableComponentItem[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const allComponents = useMemo(
+    () => [...customComponents, ...STARTER_COMPONENTS],
+    [customComponents]
+  );
+
+  const saveCustomComponents = (next: ReusableComponentItem[]) => {
+    setCustomComponents(next);
+    try {
+      localStorage.setItem('cuttool_components_v1', JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    const onOnline = () => {
+      setIsOnline(true);
+      void syncProjectToDb(project);
+      setToast('Back online — synced project to PostgreSQL.');
+      setTimeout(() => setToast(null), 2800);
+    };
+    const onOffline = () => {
+      setIsOnline(false);
+      setToast('Offline mode — changes are safely saved locally.');
+      setTimeout(() => setToast(null), 2800);
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [project]);
 
   const [workspaceLayout, setWorkspaceLayout] = useState<WorkspaceLayoutConfig>(() => {
     try {
@@ -462,6 +522,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           showBrandKit ||
           showCsvModal ||
           showHistoryModal ||
+          showCommentsModal ||
           showExitGuard
       );
       if (modalOpen) {
@@ -470,6 +531,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           setShowBrandKit(false);
           setShowCsvModal(false);
           setShowHistoryModal(false);
+          setShowCommentsModal(false);
           setShowExitGuard(false);
         }
         return;
@@ -725,6 +787,32 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
       } else if (mod && e.key === '[' && selectedLayer) {
         e.preventDefault();
         handleReorderLayer(selectedLayer.id, e.shiftKey ? 'back' : 'down');
+      } else if (mod && e.altKey && lower === 'c' && selectedLayer) {
+        e.preventDefault();
+        setStyleClipboard(extractLayerStyle(selectedLayer));
+        showToastMsg(`Copied style from "${selectedLayer.name}" (Ctrl+Alt+C).`);
+      } else if (mod && e.altKey && lower === 'v' && selectedLayer && styleClipboard) {
+        e.preventDefault();
+        handleUpdateLayer(selectedLayer.id, applyStyleToLayer(selectedLayer, styleClipboard), true);
+        showToastMsg(`Pasted style onto "${selectedLayer.name}" (Ctrl+Alt+V).`);
+      } else if (mod && lower === 'g') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          const ids = selectedLayerIds.length > 0 ? selectedLayerIds : selectedLayerId ? [selectedLayerId] : [];
+          if (ids.length === 0) return;
+          const nextPages = project.pages.map((p) =>
+            p.id === activePage.id ? { ...p, layers: ungroupSelectedLayers(p.layers, ids) } : p
+          );
+          commitPages(nextPages, true);
+          showToastMsg('Ungrouped layers (Ctrl+Shift+G).');
+        } else if (selectedLayerIds.length >= 2) {
+          const res = groupSelectedLayers(activePage.layers, selectedLayerIds);
+          const nextPages = project.pages.map((p) =>
+            p.id === activePage.id ? { ...p, layers: res.layers } : p
+          );
+          commitPages(nextPages, true);
+          showToastMsg(`Grouped ${selectedLayerIds.length} layers (Ctrl+G).`);
+        }
       } else if (mod && lower === 'c' && selectedLayer) {
         e.preventDefault();
         setClipboardLayer(structuredClone(selectedLayer));
@@ -1225,9 +1313,13 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           <span
             className="badge"
             style={{
-              color: saveState === 'saving' ? 'var(--warning)' : 'var(--success)',
+              color: !isOnline
+                ? 'var(--warning)'
+                : saveState === 'saving'
+                  ? 'var(--warning)'
+                  : 'var(--success)',
               background:
-                saveState === 'saving'
+                !isOnline || saveState === 'saving'
                   ? 'rgba(244, 197, 107, 0.12)'
                   : 'rgba(141, 233, 184, 0.1)',
             }}
@@ -1237,10 +1329,11 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                 width: 6,
                 height: 6,
                 borderRadius: '50%',
-                background: saveState === 'saving' ? 'var(--warning)' : 'var(--success)',
+                background:
+                  !isOnline || saveState === 'saving' ? 'var(--warning)' : 'var(--success)',
               }}
             />
-            {saveState === 'saving' ? 'Saving…' : 'Saved'}
+            {!isOnline ? 'Offline Draft' : saveState === 'saving' ? 'Saving…' : 'Saved'}
           </span>
         </div>
 
@@ -1525,6 +1618,16 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                 }}
               >
                 <Table size={14} /> Import Product CSV
+              </button>
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => {
+                  setShowMoreMenu(false);
+                  setShowCommentsModal(true);
+                }}
+              >
+                <MessageSquare size={14} color="var(--warning)" /> Review Comments ({project.comments.length})
               </button>
               <button
                 className="btn btn-ghost btn-sm"
@@ -2021,6 +2124,21 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                 ) : (
                   <MediaLibraryPanel
                     assets={project.mediaAssets || []}
+                    components={allComponents}
+                    onInsertComponent={(comp) => {
+                      const newLayer: CanvasLayer = {
+                        ...structuredClone(comp.layer),
+                        id: `l-comp-${Date.now()}`,
+                        x: Math.max(24, Math.round((project.width - comp.layer.width) / 2)),
+                        y: Math.max(24, Math.round((project.height - comp.layer.height) / 2)),
+                      };
+                      addLayerToPage(newLayer);
+                      showToastMsg(`Inserted reusable component "${comp.name}".`);
+                    }}
+                    onDeleteComponent={(compId) => {
+                      saveCustomComponents(customComponents.filter((c) => c.id !== compId));
+                      showToastMsg('Removed custom component.');
+                    }}
                     onUploadAsset={(asset) => {
                       onUpdateProject({
                         ...project,
@@ -2229,6 +2347,35 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                   Distribute V
                 </button>
                 <button
+                  className="btn btn-ghost"
+                  style={{ fontSize: 11, padding: '3px 7px', color: 'var(--accent)' }}
+                  onClick={() => {
+                    const res = groupSelectedLayers(activePage.layers, selectedLayerIds);
+                    const nextPages = project.pages.map((p) =>
+                      p.id === activePage.id ? { ...p, layers: res.layers } : p
+                    );
+                    commitPages(nextPages, true);
+                    showToastMsg(`Grouped ${selectedLayerIds.length} layers (Ctrl+G).`);
+                  }}
+                >
+                  Group
+                </button>
+                <button
+                  className="btn btn-ghost"
+                  style={{ fontSize: 11, padding: '3px 7px' }}
+                  onClick={() => {
+                    const nextPages = project.pages.map((p) =>
+                      p.id === activePage.id
+                        ? { ...p, layers: ungroupSelectedLayers(p.layers, selectedLayerIds) }
+                        : p
+                    );
+                    commitPages(nextPages, true);
+                    showToastMsg('Ungrouped layers (Ctrl+Shift+G).');
+                  }}
+                >
+                  Ungroup
+                </button>
+                <button
                   className="btn btn-danger"
                   style={{ fontSize: 11, padding: '3px 8px' }}
                   onClick={() => {
@@ -2275,15 +2422,18 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                   setSelectedLayerIds([]);
                   return;
                 }
+                const groupIds = getGroupMemberIds(activePage.layers, id);
                 if (shiftKey) {
                   setSelectedLayerIds((prev) => {
                     const base = prev.length > 0 ? prev : selectedLayerId ? [selectedLayerId] : [];
-                    return base.includes(id) ? base.filter((x) => x !== id) : [...base, id];
+                    return base.includes(id)
+                      ? base.filter((x) => !groupIds.includes(x))
+                      : [...new Set([...base, ...groupIds])];
                   });
                   setSelectedLayerId(id);
                 } else {
                   setSelectedLayerId(id);
-                  setSelectedLayerIds([id]);
+                  setSelectedLayerIds(groupIds);
                 }
               }}
               onSelectMultipleLayers={(ids) => {
@@ -2301,6 +2451,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                 commitPages(nextPages, true);
               }}
               onCanvasToolClick={handleCanvasToolClick}
+              onClickCommentPin={() => setShowCommentsModal(true)}
               onLayerContextAction={(layerId, action) => {
                 const t = activePage.layers.find((l) => l.id === layerId);
                 if (action === 'duplicate') handleDuplicateLayer(layerId);
@@ -2317,6 +2468,26 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                   handleUpdateLayer(layerId, { flipY: !t.flipY }, true);
                 } else if (action === 'rotate-90' && t) {
                   handleUpdateLayer(layerId, { rotation: ((t.rotation || 0) + 90) % 360 }, true);
+                } else if (action === 'copy-style' && t) {
+                  setStyleClipboard(extractLayerStyle(t));
+                  showToastMsg(`Copied style from "${t.name}".`);
+                } else if (action === 'paste-style' && t) {
+                  if (!styleClipboard) {
+                    showToastMsg('Copy a layer style first (Ctrl+Alt+C).');
+                  } else {
+                    handleUpdateLayer(layerId, applyStyleToLayer(t, styleClipboard), true);
+                    showToastMsg(`Pasted style onto "${t.name}".`);
+                  }
+                } else if (action === 'save-component' && t) {
+                  const { id: _id, x: _x, y: _y, ...rest } = structuredClone(t);
+                  const saved: ReusableComponentItem = {
+                    id: `comp-custom-${Date.now()}`,
+                    name: t.name,
+                    category: 'Custom',
+                    layer: rest,
+                  };
+                  saveCustomComponents([saved, ...customComponents]);
+                  showToastMsg(`Saved "${t.name}" to Icons & Media → UI Kits!`);
                 } else if (action === 'fit-canvas') {
                   handleFitLayerToCanvas(layerId);
                 } else if (action === 'zoom-selection') {
@@ -2811,17 +2982,48 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                       {issue.fixHint}
                     </div>
                     {issue.layerId && (
-                      <button
-                        className="btn btn-secondary"
-                        style={{ marginTop: 8, fontSize: 11, padding: '3px 8px' }}
-                        onClick={() => {
-                          setActivePageId(issue.pageId);
-                          setSelectedLayerId(issue.layerId || null);
-                          setShowPreflight(false);
-                        }}
-                      >
-                        Go to item
-                      </button>
+                      <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          style={{ fontSize: 11, padding: '3px 8px' }}
+                          onClick={() => {
+                            setActivePageId(issue.pageId);
+                            setSelectedLayerId(issue.layerId || null);
+                            setShowPreflight(false);
+                          }}
+                        >
+                          Go to item
+                        </button>
+                        <button
+                          className="btn btn-primary btn-sm"
+                          style={{ fontSize: 11, padding: '3px 8px' }}
+                          onClick={() => {
+                            const targetPage = project.pages.find((p) => p.id === issue.pageId);
+                            const targetLayer = targetPage?.layers.find((l) => l.id === issue.layerId);
+                            if (!targetLayer) return;
+                            const patch = buildAutoFixPatch(
+                              targetLayer,
+                              project.width,
+                              project.height,
+                              issue.message
+                            );
+                            const nextPages = project.pages.map((p) =>
+                              p.id === issue.pageId
+                                ? {
+                                    ...p,
+                                    layers: p.layers.map((l) =>
+                                      l.id === targetLayer.id ? { ...l, ...patch } : l
+                                    ),
+                                  }
+                                : p
+                            );
+                            commitPages(nextPages, true);
+                            showToastMsg(`Auto-fixed "${targetLayer.name}".`);
+                          }}
+                        >
+                          <Sparkles size={11} /> Auto-Fix
+                        </button>
+                      </div>
                     )}
                   </div>
                 ))
@@ -2839,37 +3041,120 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
       {/* Brand Kit Modal */}
       {showBrandKit && (
         <div className="modal-backdrop" onClick={() => setShowBrandKit(false)}>
-          <div className="modal-card" style={{ width: 420, maxWidth: '94vw' }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal-card" style={{ width: 460, maxWidth: '94vw' }} onClick={(e) => e.stopPropagation()}>
             <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border)', fontWeight: 700 }}>
               Brand Kit — {project.brandKit.name}
             </div>
             <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Brand Palette</div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                {project.brandKit.colors.map((c, idx) => (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <div>
+                  <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Brand Name</label>
                   <input
-                    key={idx}
-                    type="color"
-                    value={c}
-                    onChange={(e) => {
-                      const next = [...project.brandKit.colors];
-                      next[idx] = e.target.value;
-                      onUpdateProject({ ...project, brandKit: { ...project.brandKit, colors: next } });
-                    }}
+                    className="input"
+                    value={project.brandKit.name}
+                    onChange={(e) =>
+                      onUpdateProject({
+                        ...project,
+                        brandKit: { ...project.brandKit, name: e.target.value },
+                      })
+                    }
                   />
-                ))}
+                </div>
+                <div>
+                  <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Logo Wordmark</label>
+                  <input
+                    className="input"
+                    value={project.brandKit.logoText}
+                    onChange={(e) =>
+                      onUpdateProject({
+                        ...project,
+                        brandKit: { ...project.brandKit, logoText: e.target.value },
+                      })
+                    }
+                  />
+                </div>
               </div>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                Primary Font: <strong>{project.brandKit.primaryFont}</strong>
+              <div>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', marginBottom: 6 }}>
+                  Brand Palette
+                </label>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  {project.brandKit.colors.map((c, idx) => (
+                    <input
+                      key={idx}
+                      type="color"
+                      value={c}
+                      onChange={(e) => {
+                        const next = [...project.brandKit.colors];
+                        next[idx] = e.target.value;
+                        onUpdateProject({ ...project, brandKit: { ...project.brandKit, colors: next } });
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>
+                  Primary Brand Font
+                </label>
+                <select
+                  className="input"
+                  value={project.brandKit.primaryFont}
+                  onChange={(e) =>
+                    onUpdateProject({
+                      ...project,
+                      brandKit: { ...project.brandKit, primaryFont: e.target.value },
+                    })
+                  }
+                >
+                  <option value="Space Grotesk, sans-serif">Space Grotesk</option>
+                  <option value="Plus Jakarta Sans, Inter, sans-serif">Plus Jakarta Sans</option>
+                  <option value="Outfit, sans-serif">Outfit</option>
+                  <option value="Playfair Display, Georgia, serif">Playfair Display</option>
+                  <option value="Kantumruy Pro, Noto Sans Khmer, sans-serif">Kantumruy Pro (ខ្មែរ)</option>
+                </select>
               </div>
             </div>
-            <div style={{ padding: '12px 18px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button className="btn btn-secondary" onClick={() => setShowBrandKit(false)}>
-                Close
+            <div style={{ padding: '12px 18px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  addLayerToPage({
+                    id: `l-brand-logo-${Date.now()}`,
+                    name: 'Brand Logo',
+                    type: 'text',
+                    x: 36,
+                    y: 32,
+                    width: 200,
+                    height: 44,
+                    rotation: 0,
+                    opacity: 1,
+                    visible: true,
+                    locked: false,
+                    text: project.brandKit.logoText || 'STUDIO',
+                    fontFamily: project.brandKit.primaryFont,
+                    fontSize: 22,
+                    fontWeight: 800,
+                    letterSpacing: 3,
+                    textTransform: 'uppercase',
+                    color: project.brandKit.colors[0] || '#111827',
+                    isTemplateField: true,
+                    fieldKey: 'logo',
+                  });
+                  setShowBrandKit(false);
+                  showToastMsg('Inserted Brand Logo onto canvas.');
+                }}
+              >
+                + Insert Logo
               </button>
-              <button className="btn btn-primary" onClick={handleApplyBrandKit}>
-                <Sparkles size={14} /> Apply to design
-              </button>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button className="btn btn-secondary btn-sm" onClick={() => setShowBrandKit(false)}>
+                  Close
+                </button>
+                <button className="btn btn-primary btn-sm" onClick={handleApplyBrandKit}>
+                  <Sparkles size={13} /> Apply to Design
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -2878,13 +3163,28 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
       {/* CSV Bulk Product Generator Modal */}
       {showCsvModal && (
         <div className="modal-backdrop" onClick={() => setShowCsvModal(false)}>
-          <div className="modal-card" style={{ width: 520, maxWidth: '94vw' }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border)', fontWeight: 700 }}>
-              Import Product Data (CSV)
+          <div className="modal-card" style={{ width: 540, maxWidth: '94vw' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontWeight: 700 }}>Import Product Data (CSV)</span>
+              <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', fontSize: 11 }}>
+                Upload .CSV file
+                <input
+                  type="file"
+                  accept=".csv,text/csv"
+                  hidden
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    const reader = new FileReader();
+                    reader.onload = () => setCsvInput(String(reader.result || ''));
+                    reader.readAsText(f);
+                  }}
+                />
+              </label>
             </div>
             <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                Paste CSV rows with columns matching template fields (<code>productName</code>, <code>price</code>, <code>description</code>) to generate individual editable designs:
+                Upload or paste CSV rows with columns matching template fields (<code>productName</code>, <code>price</code>, <code>description</code>) to generate individual editable designs:
               </div>
               <textarea
                 className="input"
@@ -2900,6 +3200,142 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               </button>
               <button className="btn btn-primary" onClick={handleGenerateCsvDesigns}>
                 Generate designs
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Comments & Review Panel Modal */}
+      {showCommentsModal && (
+        <div className="modal-backdrop" onClick={() => setShowCommentsModal(false)}>
+          <div className="modal-card" style={{ width: 480, maxWidth: '94vw' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontWeight: 700 }}>
+                Review Comments ({project.comments.filter((c) => !c.resolved).length} open)
+              </span>
+              <span className="badge">{project.comments.length} total</span>
+            </div>
+            <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 360, overflowY: 'auto' }}>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  className="input"
+                  value={newCommentText}
+                  onChange={(e) => setNewCommentText(e.target.value)}
+                  placeholder="Write a review comment or note…"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && newCommentText.trim()) {
+                      onUpdateProject({
+                        ...project,
+                        comments: [
+                          {
+                            id: `c-${Date.now()}`,
+                            x: Math.round(project.width / 2),
+                            y: Math.round(project.height / 2),
+                            author: rolePerms.label,
+                            text: newCommentText.trim(),
+                            resolved: false,
+                            createdAt: new Date().toISOString(),
+                          },
+                          ...project.comments,
+                        ],
+                        updatedAt: new Date().toISOString(),
+                      });
+                      setNewCommentText('');
+                    }
+                  }}
+                />
+                <button
+                  className="btn btn-primary btn-sm"
+                  disabled={!newCommentText.trim()}
+                  onClick={() => {
+                    if (!newCommentText.trim()) return;
+                    onUpdateProject({
+                      ...project,
+                      comments: [
+                        {
+                          id: `c-${Date.now()}`,
+                          x: Math.round(project.width / 2),
+                          y: Math.round(project.height / 2),
+                          author: rolePerms.label,
+                          text: newCommentText.trim(),
+                          resolved: false,
+                          createdAt: new Date().toISOString(),
+                        },
+                        ...project.comments,
+                      ],
+                      updatedAt: new Date().toISOString(),
+                    });
+                    setNewCommentText('');
+                  }}
+                >
+                  Post
+                </button>
+              </div>
+
+              {project.comments.length === 0 ? (
+                <div className="subtext-card" style={{ padding: '20px 8px', textAlign: 'center' }}>
+                  No review comments yet. Post above or use the <strong>Note (C)</strong> tool to pin directly on the canvas.
+                </div>
+              ) : (
+                project.comments.map((c) => (
+                  <div
+                    key={c.id}
+                    className="panel-section"
+                    style={{
+                      opacity: c.resolved ? 0.65 : 1,
+                      borderColor: c.resolved ? 'rgba(141,233,184,0.3)' : 'rgba(244,197,107,0.32)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontWeight: 700, fontSize: 12 }}>{c.author}</span>
+                      <span className="badge" style={{ color: c.resolved ? 'var(--success)' : 'var(--warning)' }}>
+                        {c.resolved ? 'Resolved' : 'Open'}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 12.5, color: 'var(--text-primary)' }}>{c.text}</div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 2 }}>
+                      <span className="subtext-meta" style={{ fontSize: 10.5 }}>
+                        Pin ({c.x}, {c.y}) · {new Date(c.createdAt).toLocaleTimeString()}
+                      </span>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          style={{ fontSize: 11, padding: '3px 8px' }}
+                          onClick={() => {
+                            onUpdateProject({
+                              ...project,
+                              comments: project.comments.map((item) =>
+                                item.id === c.id ? { ...item, resolved: !item.resolved } : item
+                              ),
+                              updatedAt: new Date().toISOString(),
+                            });
+                          }}
+                        >
+                          {c.resolved ? 'Reopen' : 'Resolve'}
+                        </button>
+                        <button
+                          className="btn btn-danger btn-sm"
+                          style={{ fontSize: 11, padding: '3px 8px' }}
+                          onClick={() => {
+                            onUpdateProject({
+                              ...project,
+                              comments: project.comments.filter((item) => item.id !== c.id),
+                              updatedAt: new Date().toISOString(),
+                            });
+                          }}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+            <div style={{ padding: '12px 18px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end' }}>
+              <button className="btn btn-secondary" onClick={() => setShowCommentsModal(false)}>
+                Close
               </button>
             </div>
           </div>
