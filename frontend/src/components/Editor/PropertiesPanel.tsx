@@ -950,12 +950,13 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             className="panel-section"
             style={{
               background:
-                'linear-gradient(135deg, rgba(154,242,193,0.1) 0%, rgba(188,166,255,0.1) 100%)',
-              borderColor: 'rgba(154, 242, 193, 0.25)',
+                'linear-gradient(145deg, rgba(154,242,193,0.08) 0%, rgba(188,166,255,0.07) 100%)',
+              borderColor: 'rgba(154, 242, 193, 0.24)',
             }}
           >
             <div className="panel-title">
-              <span style={{ color: 'var(--accent)' }}>AI Image &amp; Cutout Studio</span>
+              <span style={{ color: 'var(--accent)' }}>AI Cutout Studio</span>
+              <span className="badge" style={{ fontSize: 9.5 }}>HD</span>
             </div>
             {onQuickRemoveBackgroundAI && (
               <button
@@ -963,52 +964,61 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 style={{ width: '100%' }}
                 onClick={() => onQuickRemoveBackgroundAI(layer.id)}
               >
-                <Sparkles size={14} /> AI Neural HD Cutout (Best Quality)
+                <Sparkles size={13} /> AI Remove BG
               </button>
             )}
-            {onQuickRemoveBackground && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+              {onQuickRemoveBackground && (
+                <button
+                  className="btn btn-secondary btn-sm"
+                  style={{ fontSize: 11, padding: '6px 6px' }}
+                  title="Fast Studio Matte cutout with edge defringing & letter holes"
+                  onClick={() => onQuickRemoveBackground(layer.id)}
+                >
+                  <Sparkles size={12} color="var(--accent)" /> Fast Logo
+                </button>
+              )}
               <button
-                className="btn btn-secondary btn-sm"
-                style={{ width: '100%' }}
-                onClick={() => onQuickRemoveBackground(layer.id)}
+                className="btn btn-ai btn-sm"
+                style={{ fontSize: 11, padding: '6px 6px' }}
+                title="Paint or trace exact areas to erase or keep"
+                onClick={() => onOpenObjectImageEditor(layer.id, 'background', 'manual-draw')}
               >
-                <Sparkles size={13} color="var(--accent)" /> Fast Logo Cutout (Defringe + Holes)
+                <Paintbrush size={12} color="var(--accent)" /> Draw Brush
               </button>
-            )}
-            <button
-              className="btn btn-ai btn-sm"
-              style={{ width: '100%' }}
-              onClick={() => onOpenObjectImageEditor(layer.id, 'background', 'manual-draw')}
-            >
-              <Paintbrush size={13} color="var(--accent)" /> Draw / Brush Area to Remove BG
-            </button>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
               <button
                 className="btn btn-secondary btn-sm"
+                style={{ fontSize: 11, padding: '6px 6px' }}
                 onClick={() => onOpenObjectImageEditor(layer.id, 'background', 'studio')}
               >
-                <Sparkles size={13} /> Refine Cutout
+                <Sparkles size={12} /> Refine
               </button>
               <button
                 className="btn btn-secondary btn-sm"
+                style={{ fontSize: 11, padding: '6px 6px' }}
                 onClick={() => onOpenObjectImageEditor(layer.id, 'person')}
               >
-                <Wand2 size={13} /> Edit Face
+                <Wand2 size={12} /> Edit Face
               </button>
             </div>
-            {layer.originalSrc && onRestoreOriginalImage && (
-              <button
-                className="btn btn-ghost btn-sm"
-                style={{ width: '100%', color: 'var(--warning)' }}
-                onClick={() => onRestoreOriginalImage(layer.id)}
+            <div style={{ display: 'flex', gap: 6 }}>
+              <label
+                className="btn btn-secondary btn-sm"
+                style={{ cursor: 'pointer', flex: 1, fontSize: 11, padding: '6px 8px' }}
               >
-                Restore Original Image
-              </button>
-            )}
-            <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', width: '100%' }}>
-              <Upload size={13} /> Replace Image File
-              <input type="file" accept="image/*" hidden onChange={handleImageReplace} />
-            </label>
+                <Upload size={12} /> Replace Image
+                <input type="file" accept="image/*" hidden onChange={handleImageReplace} />
+              </label>
+              {layer.originalSrc && onRestoreOriginalImage && (
+                <button
+                  className="btn btn-ghost btn-sm"
+                  style={{ color: 'var(--warning)', fontSize: 11, padding: '6px 8px' }}
+                  onClick={() => onRestoreOriginalImage(layer.id)}
+                >
+                  Restore
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="panel-section">

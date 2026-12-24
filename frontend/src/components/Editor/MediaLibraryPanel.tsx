@@ -230,7 +230,13 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
                 <button
                   key={cat}
                   className={studioCategory === cat ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
-                  style={{ flex: 1, fontSize: 10.5, padding: '3px 4px', textTransform: 'capitalize' }}
+                  style={{
+                    flex: '1 1 auto',
+                    fontSize: 10.5,
+                    padding: '4px 7px',
+                    borderRadius: 999,
+                    textTransform: 'capitalize',
+                  }}
                   onClick={() => setStudioCategory(cat)}
                 >
                   {cat}
@@ -264,11 +270,11 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
                 No matching icons or images. Ask Admin to upload more in <strong>Admin Dashboard</strong>!
               </div>
             ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
                 {studioAssets.map((item) => (
                   <button
                     key={item.id}
-                    className="studio-card"
+                    className="asset-tile"
                     title={`Click to add "${item.name}" to canvas`}
                     onClick={() => {
                       if (onAddStudioAsset) {
@@ -285,42 +291,28 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
                         });
                       }
                     }}
-                    style={{
-                      padding: 8,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      gap: 6,
-                      background: 'var(--bg-surface)',
-                    }}
                   >
-                    <div
-                      style={{
-                        width: '100%',
-                        height: 62,
-                        borderRadius: 6,
-                        background: '#0B0F16',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        padding: 6,
-                      }}
-                    >
+                    <div className="asset-preview-well">
                       <img
                         src={item.dataUrl}
                         alt={item.name}
                         style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
                       />
+                      <span className="asset-tile-add" aria-hidden="true">
+                        <Plus size={12} strokeWidth={2.8} />
+                      </span>
                     </div>
                     <div
                       style={{
                         width: '100%',
-                        fontSize: 11,
+                        fontSize: 10.5,
                         fontWeight: 600,
+                        color: 'var(--text-primary)',
                         textAlign: 'center',
                         whiteSpace: 'nowrap',
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
+                        padding: '0 2px',
                       }}
                     >
                       {item.name}

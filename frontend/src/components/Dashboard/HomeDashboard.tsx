@@ -159,6 +159,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     >
       {/* Flagship Studio Sidebar */}
       <aside
+        className="dashboard-sidebar"
         style={{
           width: 244,
           borderRight: '1px solid var(--border)',
@@ -394,7 +395,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       </aside>
 
       {/* Main Content Area */}
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         {/* Frosted Top Navigation */}
         <header
           style={{

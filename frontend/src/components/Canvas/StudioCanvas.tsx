@@ -803,55 +803,48 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
           </>
         )}
 
-        {/* Floating Quick-Action Pill above Selected Element (Screen-Space Crisp!) */}
+        {/* Floating Quick-Action Pill above Selected Element (Centered & Clear of Rotate Knob!) */}
         {singleSelectedLayer && !liveTransform && onLayerContextAction && activeTool === 'select' && (
           <div
+            className="floating-action-pill"
             onClick={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}
             style={{
               position: 'absolute',
               left: Math.max(
-                0,
+                120,
                 Math.min(
-                  width * zoom - 220,
-                  (singleSelectedLayer.x + singleSelectedLayer.width / 2) * zoom - 125
+                  Math.max(120, width * zoom - 120),
+                  (singleSelectedLayer.x + singleSelectedLayer.width / 2) * zoom
                 )
               ),
+              transform: 'translateX(-50%)',
               top:
-                singleSelectedLayer.y * zoom > 78
-                  ? singleSelectedLayer.y * zoom - 72
-                  : (singleSelectedLayer.y + singleSelectedLayer.height) * zoom + 14,
+                singleSelectedLayer.y * zoom > 84
+                  ? singleSelectedLayer.y * zoom - 68
+                  : (singleSelectedLayer.y + singleSelectedLayer.height) * zoom + 16,
               zIndex: 55,
-              background: 'rgba(16, 21, 30, 0.96)',
-              backdropFilter: 'blur(10px)',
-              border: '1px solid var(--border-strong)',
-              borderRadius: 999,
-              padding: '4px 8px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 3,
-              boxShadow: '0 12px 30px rgba(0,0,0,0.65)',
-              whiteSpace: 'nowrap',
             }}
           >
             {singleSelectedLayer.type === 'image' && (
               <>
                 <button
                   className="btn btn-primary btn-sm"
-                  style={{ padding: '3px 8px', fontSize: 11, borderRadius: 999 }}
+                  style={{ padding: '3px 9px', fontSize: 10.5, borderRadius: 999 }}
                   title="AI Neural HD Remove Background"
                   onClick={() => onLayerContextAction(singleSelectedLayer.id, 'remove-bg')}
                 >
-                  <Sparkles size={11} /> Remove BG
+                  <Sparkles size={11} /> AI Cutout
                 </button>
                 <button
                   className="btn btn-secondary btn-sm"
-                  style={{ padding: '3px 8px', fontSize: 11, borderRadius: 999 }}
+                  style={{ padding: '3px 8px', fontSize: 10.5, borderRadius: 999 }}
                   title="Draw / Brush exact area to remove or keep"
                   onClick={() => onLayerContextAction(singleSelectedLayer.id, 'draw-remove-bg')}
                 >
-                  <Paintbrush size={11} color="var(--accent)" /> Draw Cutout
+                  <Paintbrush size={11} color="var(--accent)" /> Draw
                 </button>
+                <div style={{ width: 1, height: 16, background: 'rgba(255,255,255,0.12)', margin: '0 2px' }} />
               </>
             )}
             <button
@@ -1101,8 +1094,9 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                         : layer.locked
                           ? 'not-allowed'
                           : 'move',
-                  outline: isSelected ? '2px solid #9AF2C1' : 'none',
+                  outline: isSelected ? '1.5px solid #9AF2C1' : 'none',
                   outlineOffset: 1,
+                  boxShadow: isSelected ? '0 0 0 1px rgba(6, 9, 15, 0.35)' : undefined,
                   userSelect: editingTextId === layer.id ? 'text' : 'none',
                 }}
               >
@@ -1345,8 +1339,9 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
                           width: handle.length === 2 ? 10 : 8,
                           height: handle.length === 2 ? 10 : 8,
                           background: '#ffffff',
-                          border: '2px solid #6366f1',
-                          borderRadius: handle.length === 2 ? 2 : 99,
+                          border: '2px solid #10B981',
+                          borderRadius: handle.length === 2 ? 3 : 99,
+                          boxShadow: '0 2px 6px rgba(0,0,0,0.45)',
                           ...handlePositions[handle],
                         }}
                       />

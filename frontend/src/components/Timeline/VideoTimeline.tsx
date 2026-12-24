@@ -526,6 +526,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
       <div style={{ display: 'flex', flex: 1, overflow: 'hidden', minHeight: 0 }}>
         {/* Left Media & FX Dock (Eliminates dead space & adds real CapCut workflow!) */}
         <aside
+          className="video-left-dock"
           style={{
             width: 248,
             borderRight: '1px solid var(--border)',
@@ -916,6 +917,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
 
         {/* Right Inspector: Audio & Sub | Clip | Exports */}
         <aside
+          className="video-right-inspector"
           style={{
             width: 332,
             borderLeft: '1px solid var(--border)',

@@ -1347,19 +1347,23 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   ];
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-      {/* Top Bar — Sleek Frosted Glass Studio Header */}
+    <div
+      className="editor-shell"
+      style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}
+    >
+      {/* Top Bar — Sleek Frosted Glass Studio Header (100% Responsive, Zero Right Clipping!) */}
       <header
+        className="editor-topbar"
         style={{
-          height: 60,
+          height: 58,
           borderBottom: '1px solid var(--border)',
           background: 'rgba(10, 14, 22, 0.92)',
           backdropFilter: 'blur(16px)',
-          padding: '0 16px',
+          padding: '0 12px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 12,
+          gap: 8,
           flexShrink: 0,
           position: 'relative',
           zIndex: 30,
@@ -1367,7 +1371,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         }}
       >
         {/* Left: Back + Editable Title + Status Pill */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0, flexShrink: 1 }}>
           <button
             className="btn btn-secondary btn-sm"
             onClick={() => {
@@ -1376,26 +1380,26 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             }}
             title="Back to projects"
           >
-            <ArrowLeft size={14} /> Projects
+            <ArrowLeft size={14} /> <span className="editor-btn-label">Projects</span>
           </button>
-          <div style={{ width: 1, height: 22, background: 'var(--border)' }} />
+          <div style={{ width: 1, height: 20, background: 'var(--border)', flexShrink: 0 }} />
           <input
-            className="input display-title"
+            className="input display-title editor-title-input"
             value={project.name}
             onChange={(e) => onUpdateProject({ ...project, name: e.target.value })}
             aria-label="Document name"
             style={{
-              width: 228,
               fontWeight: 700,
-              fontSize: 14.5,
+              fontSize: 13.5,
               background: 'transparent',
               borderColor: 'transparent',
-              padding: '5px 8px',
+              padding: '4px 6px',
             }}
           />
           <span
-            className="badge"
+            className="badge editor-save-badge"
             style={{
+              flexShrink: 0,
               color: !isOnline
                 ? 'var(--warning)'
                 : saveState === 'saving'
@@ -1416,13 +1420,13 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                   !isOnline || saveState === 'saving' ? 'var(--warning)' : 'var(--success)',
               }}
             />
-            {!isOnline ? 'Offline Draft' : saveState === 'saving' ? 'Saving…' : 'Saved'}
+            {!isOnline ? 'Offline' : saveState === 'saving' ? 'Saving…' : 'Saved'}
           </span>
         </div>
 
         {/* Center: Undo/Redo + Mode Switcher */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <button
               className="icon-btn"
               disabled={historyPast.length === 0}
@@ -1430,7 +1434,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               title="Undo (Ctrl+Z)"
               aria-label="Undo"
             >
-              <Undo2 size={16} />
+              <Undo2 size={15} />
             </button>
             <button
               className="icon-btn"
@@ -1439,7 +1443,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               title="Redo (Ctrl+Shift+Z)"
               aria-label="Redo"
             >
-              <Redo2 size={16} />
+              <Redo2 size={15} />
             </button>
           </div>
 
@@ -1449,48 +1453,53 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               onClick={() => onUpdateProject({ ...project, mode: 'design' as ProjectMode })}
               title="Design Mode (Alt+1)"
             >
-              <Layers size={14} /> Design
+              <Layers size={14} /> <span className="editor-mode-label">Design</span>
             </button>
             <button
               className={`pill-tab${project.mode === 'video' ? ' active' : ''}`}
               onClick={() => onUpdateProject({ ...project, mode: 'video' as ProjectMode })}
               title="Video Mode (Alt+2)"
             >
-              <Film size={14} /> Video
+              <Film size={14} /> <span className="editor-mode-label">Video</span>
             </button>
             <button
               className={`pill-tab${project.mode === 'audio' ? ' active' : ''}`}
               onClick={() => onUpdateProject({ ...project, mode: 'audio' as ProjectMode })}
               title="Audio & Captions Mode (Alt+3)"
             >
-              <Music size={14} /> Audio
+              <Music size={14} /> <span className="editor-mode-label">Audio</span>
             </button>
             <button
               className={`pill-tab${project.mode === 'template' ? ' active' : ''}`}
               onClick={() => onUpdateProject({ ...project, mode: 'template' as ProjectMode })}
               title="Template Mode (Alt+4)"
             >
-              <LayoutTemplate size={14} /> Templates
+              <LayoutTemplate size={14} /> <span className="editor-mode-label">Templates</span>
             </button>
           </div>
           {userRole !== 'owner' && (
-            <span className="badge" style={{ color: rolePerms.badgeColor }} title={rolePerms.description}>
+            <span
+              className="badge editor-save-badge"
+              style={{ color: rolePerms.badgeColor }}
+              title={rolePerms.description}
+            >
               {rolePerms.label}
             </span>
           )}
         </div>
 
-        {/* Right: 4 Focused Primary Actions + Clean More Menu */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, position: 'relative' }}>
-          <button className="btn btn-ai btn-sm" onClick={() => setShowAITools(true)}>
-            <Sparkles size={14} color="var(--accent)" /> AI Tools
+        {/* Right: Focused Primary Actions + Clean More Menu */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative', flexShrink: 0 }}>
+          <button className="btn btn-ai btn-sm" onClick={() => setShowAITools(true)} title="AI Tools">
+            <Sparkles size={14} color="var(--accent)" /> <span className="editor-btn-label">AI Tools</span>
           </button>
 
           <button
             className={previewMode ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
             onClick={() => setPreviewMode((v) => !v)}
+            title={previewMode ? 'Exit Preview' : 'Preview'}
           >
-            <Eye size={14} /> {previewMode ? 'Exit Preview' : 'Preview'}
+            <Eye size={14} /> <span className="editor-btn-label">{previewMode ? 'Exit' : 'Preview'}</span>
           </button>
 
           <button
@@ -1501,7 +1510,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             }}
             title="Move, swap, undock, or resize studio panels"
           >
-            <Columns2 size={14} /> Layout
+            <Columns2 size={14} /> <span className="editor-btn-label">Layout</span>
           </button>
 
           <button
@@ -1511,8 +1520,9 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               setShowLayoutMenu(false);
             }}
             aria-expanded={showMoreMenu}
+            title="More tools & project status"
           >
-            More <ChevronDown size={13} />
+            <span className="editor-btn-label">More</span> <ChevronDown size={13} />
           </button>
 
           <button
@@ -2128,6 +2138,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               )}
 
               <div
+                className="editor-panel-left"
                 style={{
                   display: 'flex',
                   flexDirection: 'column',
@@ -2278,12 +2289,13 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                       const isBadge = item.category === 'badge' || item.category === 'logo';
                       const w = isIcon ? 140 : isBadge ? 240 : 320;
                       const h = isIcon ? 140 : isBadge ? 90 : 240;
+                      const cascade = ((activePage.layers.length % 5) - 2) * 22;
                       addLayerToPage({
                         id: `l-studio-${Date.now()}`,
                         name: item.name,
                         type: 'image',
-                        x: Math.round((project.width - w) / 2),
-                        y: Math.round((project.height - h) / 2),
+                        x: Math.max(24, Math.min(project.width - w - 24, Math.round((project.width - w) / 2 + cascade))),
+                        y: Math.max(24, Math.min(project.height - h - 24, Math.round((project.height - h) / 2 + cascade))),
                         width: w,
                         height: h,
                         rotation: 0,
@@ -2373,7 +2385,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           )}
 
           {/* Center Canvas + Active Tool Floating Sub-Bar + Multi-Select Floating Bar */}
-          <div style={{ flex: 1, order: 2, display: 'flex', flexDirection: 'column', position: 'relative', overflow: 'hidden' }}>
+          <div style={{ flex: 1, minWidth: 0, order: 2, display: 'flex', flexDirection: 'column', position: 'relative', overflow: 'hidden' }}>
             {/* Contextual Active Tool Floating Control Bar (Pen, Shape, Image, Pan, Zoom, Note) */}
             {!previewMode && activeTool !== 'select' && (
               <div
@@ -2909,6 +2921,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               )}
 
               <div
+                className="editor-panel-right"
                 style={{
                   width: workspaceLayout.rightWidth,
                   height: '100%',
@@ -3069,14 +3082,15 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Bottom Status & Pro Zoom Console */}
+      {/* Bottom Status & Pro Zoom Console (Fully Responsive!) */}
       {project.mode === 'design' && (
         <footer
+          className="editor-footer"
           style={{
             height: 40,
             borderTop: '1px solid var(--border)',
             background: 'var(--bg-panel)',
-            padding: '0 14px',
+            padding: '0 12px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -3087,41 +3101,44 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             zIndex: 25,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
             <button
               className="btn btn-secondary btn-sm"
-              style={{ padding: '3px 9px', fontSize: 11.5 }}
+              style={{ padding: '3px 8px', fontSize: 11, flexShrink: 0 }}
               onClick={() => setShowResizeModal(true)}
               title="Click to customize frame size"
             >
               <Maximize2 size={11} color="var(--accent)" />
-              {project.width} × {project.height} {project.unit} • Resize Frame
+              {project.width} × {project.height} {project.unit}
+              <span className="editor-btn-label"> · Resize</span>
             </button>
-            <span style={{ color: 'var(--text-muted)' }}>{activePage.name}</span>
-            <span className="badge" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-              Ctrl + Scroll to Zoom • Space + Drag to Pan
+            <span className="editor-page-label" style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {activePage.name}
+            </span>
+            <span className="badge editor-hint-pill" style={{ fontSize: 10, color: 'var(--text-muted)', flexShrink: 0 }}>
+              Ctrl + Scroll to Zoom · Space + Drag to Pan
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 5, position: 'relative', flexShrink: 0 }}>
             <button
-              className={showRulers ? 'btn btn-primary' : 'btn btn-ghost'}
-              style={{ padding: '3px 8px', fontSize: 11 }}
+              className={showRulers ? 'btn btn-primary editor-footer-tools' : 'btn btn-ghost editor-footer-tools'}
+              style={{ padding: '3px 7px', fontSize: 11 }}
               onClick={() => setShowRulers((r) => !r)}
               title="Toggle Pixel Rulers (Shift+R)"
             >
-              <Ruler size={12} /> Rulers
+              <Ruler size={12} /> <span className="editor-btn-label">Rulers</span>
             </button>
             <button
-              className={showGrid ? 'btn btn-primary' : 'btn btn-ghost'}
-              style={{ padding: '3px 8px', fontSize: 11 }}
+              className={showGrid ? 'btn btn-primary editor-footer-tools' : 'btn btn-ghost editor-footer-tools'}
+              style={{ padding: '3px 7px', fontSize: 11 }}
               onClick={() => setShowGrid((g) => !g)}
               title="Toggle Grid & Safe Area (Ctrl+')"
             >
-              <Grid size={12} /> Grid
+              <Grid size={12} /> <span className="editor-btn-label">Grid</span>
             </button>
 
-            <div style={{ width: 1, height: 18, background: 'var(--border)', margin: '0 2px' }} />
+            <div className="editor-footer-tools" style={{ width: 1, height: 18, background: 'var(--border)', margin: '0 2px' }} />
 
             <button
               className="btn btn-ghost"
@@ -3135,13 +3152,14 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
 
             <input
               type="range"
+              className="editor-zoom-slider-wrap"
               aria-label="Canvas Zoom Slider"
               min={Math.round(MIN_ZOOM * 100)}
               max={Math.round(MAX_ZOOM * 100)}
               step={5}
               value={Math.round(zoom * 100)}
               onChange={(e) => setZoom(clampZoom(Number(e.target.value) / 100))}
-              style={{ width: 96, accentColor: '#9AF2C1', cursor: 'pointer' }}
+              style={{ width: 84, accentColor: '#9AF2C1', cursor: 'pointer' }}
             />
 
             <button
@@ -3156,7 +3174,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
 
             <button
               className="btn btn-secondary btn-sm"
-              style={{ minWidth: 64, padding: '2px 8px', fontFamily: 'var(--mono)', fontSize: 11.5 }}
+              style={{ minWidth: 58, padding: '2px 7px', fontFamily: 'var(--mono)', fontSize: 11 }}
               onClick={() => setShowZoomMenu((v) => !v)}
               title="Choose exact zoom preset"
             >
@@ -3165,7 +3183,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
 
             <button
               className="btn btn-ghost"
-              style={{ padding: '3px 7px', fontSize: 11 }}
+              style={{ padding: '3px 6px', fontSize: 11 }}
               onClick={handleFitToScreen}
               title="Fit Full Canvas to Screen (Ctrl+0)"
             >
@@ -3175,11 +3193,11 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             {selectedLayer && (
               <button
                 className="btn btn-ghost"
-                style={{ padding: '3px 7px', fontSize: 11, color: 'var(--accent)' }}
+                style={{ padding: '3px 6px', fontSize: 11, color: 'var(--accent)' }}
                 onClick={() => handleZoomToSelection()}
                 title="Zoom directly to selected layer (Shift+2)"
               >
-                <ScanSearch size={12} /> Selection
+                <ScanSearch size={12} /> <span className="editor-btn-label">Selection</span>
               </button>
             )}
 
