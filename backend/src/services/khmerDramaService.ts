@@ -297,7 +297,7 @@ export async function detectDramaCapabilities(): Promise<DramaCapabilities> {
     ffprobeAvailable: Boolean(ffprobeVer || ffmpegExe),
     edgeTtsAvailable: Boolean(edgeTtsVer),
     fasterWhisperAvailable: fasterWhisperOk === 'ok',
-    geminiConfigured: isGeminiConfigured,
+    geminiConfigured: isLiveGeminiKeyConfigured(),
     groqConfigured: Boolean(process.env.GROQ_API_KEY?.trim()),
     azureSpeechConfigured: Boolean(process.env.AZURE_SPEECH_KEY?.trim()),
     hardwareEncoders,
@@ -344,8 +344,67 @@ export function validateKhmerTextBackend(
 
 function getAiClient(): GoogleGenAI | null {
   const key = process.env.GEMINI_API_KEY?.trim();
-  if (!key || key === 'your_gemini_api_key_here') return null;
+  if (!key || key === 'your_gemini_api_key_here' || key.length <= 15) return null;
   return new GoogleGenAI({ apiKey: key });
+}
+
+export function isLiveGeminiKeyConfigured(): boolean {
+  const key = process.env.GEMINI_API_KEY?.trim() || '';
+  return Boolean(key && key !== 'your_gemini_api_key_here' && key.length > 15);
+}
+
+export async function saveAndVerifyGeminiApiKey(rawKey: string): Promise<{
+  configured: boolean;
+  verified: boolean;
+  message: string;
+}> {
+  const key = String(rawKey || '').trim();
+  if (!key || key === 'your_gemini_api_key_here' || key.length < 16) {
+    throw new Error('Please enter a valid Gemini API key (from Google AI Studio).');
+  }
+  if (/[\r\n]/.test(key)) {
+    throw new Error('Invalid characters in API key.');
+  }
+
+  // Test the key live against Gemini before saving
+  const testClient = new GoogleGenAI({ apiKey: key });
+  let verified = false;
+  try {
+    const resp = await testClient.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: 'Reply with OK',
+    });
+    verified = Boolean((resp.text || '').trim());
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Gemini API key verification failed.';
+    throw new Error(`Key rejected by Gemini API: ${msg}`);
+  }
+
+  // Update live process env immediately (zero restart needed)
+  process.env.GEMINI_API_KEY = key;
+
+  // Persist to backend/.env (gitignored)
+  const envPath = path.resolve(process.cwd(), '.env');
+  const existing = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8') : '';
+  const lines = existing ? existing.split(/\r?\n/) : [];
+  let replaced = false;
+  const nextLines = lines.map((line) => {
+    if (line.trim().startsWith('GEMINI_API_KEY=')) {
+      replaced = true;
+      return `GEMINI_API_KEY=${key}`;
+    }
+    return line;
+  });
+  if (!replaced) {
+    nextLines.push(`GEMINI_API_KEY=${key}`);
+  }
+  fs.writeFileSync(envPath, nextLines.join('\n'), 'utf8');
+
+  return {
+    configured: true,
+    verified,
+    message: 'Gemini 2.5 Flash API key verified and saved to backend/.env!',
+  };
 }
 
 function fallbackTranslateSegment(

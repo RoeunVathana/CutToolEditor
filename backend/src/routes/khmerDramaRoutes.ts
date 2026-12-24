@@ -16,6 +16,7 @@ import {
   regenerateSingleRecapBeat,
   renderKhmerDramaMp4,
   resolveSafeFileInDir,
+  saveAndVerifyGeminiApiKey,
   synthesizeKhmerVoice,
   transcribeMediaChineseAsr,
   translateSubtitlesZeroDrift,
@@ -67,6 +68,21 @@ router.get('/capabilities', async (_req: Request, res: Response) => {
       error: {
         code: 'CAPABILITIES_ERROR',
         message: err instanceof Error ? err.message : 'Failed to probe capabilities',
+      },
+    });
+  }
+});
+
+router.post('/configure-gemini', async (req: Request, res: Response) => {
+  const body = req.body as { apiKey?: string };
+  try {
+    const result = await saveAndVerifyGeminiApiKey(String(body.apiKey || ''));
+    return res.json({ data: result });
+  } catch (err) {
+    return res.status(400).json({
+      error: {
+        code: 'GEMINI_KEY_ERROR',
+        message: err instanceof Error ? err.message : 'Failed to configure Gemini API key.',
       },
     });
   }

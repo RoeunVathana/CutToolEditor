@@ -295,6 +295,8 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const [stageZoom, setStageZoom] = useState<number>(1);
   const [timelineZoom, setTimelineZoom] = useState<number>(1);
   const [showShortcutsModal, setShowShortcutsModal] = useState<boolean>(false);
+  const [geminiKeyInput, setGeminiKeyInput] = useState<string>('');
+  const [isSavingGeminiKey, setIsSavingGeminiKey] = useState<boolean>(false);
   const [subtitleFontSize, setSubtitleFontSize] = useState<number>(12);
   const [subtitlePos, setSubtitlePos] = useState<'top' | 'center' | 'bottom'>('bottom');
   const [mutedTracks, setMutedTracks] = useState<Record<string, boolean>>({});
@@ -2762,8 +2764,58 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       </span>
                     </div>
                     {capabilities && !capabilities.geminiConfigured && (
-                      <div style={{ fontSize: 10.5, lineHeight: 1.4, color: '#FDE68A', background: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.28)', borderRadius: 8, padding: '6px 8px' }}>
-                        <strong>GEMINI_API_KEY not set:</strong> Real FFmpeg MP4 &amp; Edge-TTS Khmer Neural voices are active, while story recap/translation uses local fallback until a Gemini API key is configured in <code>backend/.env</code>.
+                      <div style={{ fontSize: 10.5, lineHeight: 1.4, color: '#FDE68A', background: 'rgba(245, 158, 11, 0.09)', border: '1px solid rgba(245, 158, 11, 0.28)', borderRadius: 10, padding: '8px 9px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <div>
+                          <strong>Connect Gemini API:</strong> Paste your key from{' '}
+                          <a
+                            href="https://aistudio.google.com/apikey"
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{ color: '#9AF2C1', textDecoration: 'underline' }}
+                          >
+                            Google AI Studio
+                          </a>{' '}
+                          to activate live Gemini 2.5 Flash recap &amp; translation.
+                        </div>
+                        <div style={{ display: 'flex', gap: 5 }}>
+                          <input
+                            type="password"
+                            className="input"
+                            placeholder="AIzaSy…"
+                            value={geminiKeyInput}
+                            onChange={(e) => setGeminiKeyInput(e.target.value)}
+                            style={{ flex: 1, fontSize: 11, padding: '4px 8px' }}
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            style={{ fontSize: 10.5, padding: '4px 9px', flexShrink: 0 }}
+                            disabled={isSavingGeminiKey || !geminiKeyInput.trim()}
+                            onClick={() => {
+                              setIsSavingGeminiKey(true);
+                              void apiPost<{ data: { configured: boolean; message: string } }>(
+                                '/api/drama/configure-gemini',
+                                { apiKey: geminiKeyInput.trim() }
+                              )
+                                .then((r) => {
+                                  setGeminiKeyInput('');
+                                  setCapabilities((prev) =>
+                                    prev ? { ...prev, geminiConfigured: true } : prev
+                                  );
+                                  appendLog(r.data?.message || 'Gemini Live API activated!');
+                                  flashToast('Gemini Live activated! (Saved to backend/.env)');
+                                })
+                                .catch((err: unknown) => {
+                                  const msg =
+                                    err instanceof Error ? err.message : 'Invalid Gemini API key.';
+                                  flashToast(msg);
+                                })
+                                .finally(() => setIsSavingGeminiKey(false));
+                            }}
+                          >
+                            {isSavingGeminiKey ? <Loader2 size={11} className="spin" /> : 'Activate'}
+                          </button>
+                        </div>
                       </div>
                     )}
                     <div>
