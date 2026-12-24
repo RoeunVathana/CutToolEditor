@@ -260,6 +260,27 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     return recapSegments[0] || null;
   }, [recapSegments, playheadMs]);
 
+  const lastPlayedBeatRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isPlaying) {
+      lastPlayedBeatRef.current = null;
+      if (audioRef.current && !audioRef.current.paused) {
+        audioRef.current.pause();
+      }
+      return;
+    }
+    if (videoRef.current) {
+      videoRef.current.volume = Math.max(0, Math.min(1, bgmDuckPercent / 100));
+    }
+    if (section === 'recap' && activeRecapBeat?.audioUrl && lastPlayedBeatRef.current !== activeRecapBeat.segment_id) {
+      lastPlayedBeatRef.current = activeRecapBeat.segment_id;
+      if (audioRef.current) {
+        audioRef.current.src = activeRecapBeat.audioUrl;
+        void audioRef.current.play().catch(() => {});
+      }
+    }
+  }, [isPlaying, section, activeRecapBeat, bgmDuckPercent]);
+
   const handleImportMediaFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     for (const file of Array.from(files)) {
@@ -346,14 +367,45 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     try {
       setActivePipelineStage(0);
       appendLog('Stage 01: Analyzing media metadata & scene boundaries...');
-      await new Promise((r) => setTimeout(r, 180));
+      await new Promise((r) => setTimeout(r, 120));
 
       setActivePipelineStage(1);
-      appendLog(`Stage 02: Verifying transcript segments (${asrMode})...`);
-      await new Promise((r) => setTimeout(r, 180));
+      appendLog(`Stage 02: Verifying ${segments.length} transcript segments (${asrMode})...`);
 
       setActivePipelineStage(2);
-      appendLog('Stage 03: Generating Gemini Khmer Story Recap & matching source clips...');
+      // Auto-translate any pending Chinese segments first so Recap has full Khmer context
+      const hasPendingSubs = segments.some((s) => s.status === 'pending' || !s.translated_text.trim());
+      if (hasPendingSubs && segments.length > 0) {
+        appendLog('Stage 03a: Translating pending Chinese subtitles -> Khmer...');
+        const trRes = await apiPost<{
+          data: { translations: DramaSubtitleSegment[] };
+        }>('/api/drama/translate-subtitles', {
+          segments: segments.map((s) => ({
+            id: s.id,
+            start_ms: s.start_ms,
+            end_ms: s.end_ms,
+            source_text: s.source_text,
+            speaker: s.speaker,
+          })),
+          glossary,
+          style: narrationStyle,
+        });
+        if (trRes.data?.translations) {
+          setSegments((prev) =>
+            trRes.data.translations.map((tr) => {
+              const orig = prev.find((p) => p.id === tr.id);
+              return {
+                ...tr,
+                start_ms: orig ? orig.start_ms : tr.start_ms,
+                end_ms: orig ? orig.end_ms : tr.end_ms,
+                voice: orig?.voice || selectedVoice,
+              };
+            })
+          );
+        }
+      }
+
+      appendLog('Stage 03b: Generating Gemini Khmer Story Recap & matching source clips...');
       const recapRes = await apiPost<{
         data: { recapSegments: DramaRecapSegment[]; provider: string };
       }>('/api/drama/generate-recap', {
@@ -371,30 +423,49 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         glossary,
       });
 
-      const nextRecap = recapRes.data?.recapSegments || SAMPLE_DRAMA_RECAP;
-      setActivePipelineStage(3);
-      appendLog(`Stage 04: Synthesizing Khmer voice (${selectedVoice}) for ${nextRecap.length} beats...`);
+      const lockedMap = new Map(
+        recapSegments.filter((r) => r.lockedScene).map((r) => [r.segment_id, r])
+      );
+      const nextRecap = (recapRes.data?.recapSegments || SAMPLE_DRAMA_RECAP).map((beat) => {
+        const locked = lockedMap.get(beat.segment_id);
+        return locked ? { ...beat, source_clips: locked.source_clips, lockedScene: true } : beat;
+      });
 
-      const withAudio: DramaRecapSegment[] = [];
-      for (const beat of nextRecap) {
-        try {
-          const tts = await apiPost<{ data: { audioUrl: string; provider: string } }>('/api/drama/tts', {
-            text: beat.narration_km,
-            voice: selectedVoice,
-          });
-          withAudio.push({
-            ...beat,
-            audioUrl: tts.data?.audioUrl ? `${API_BASE_URL}${tts.data.audioUrl}` : undefined,
-          });
-        } catch {
-          withAudio.push(beat);
-        }
+      setActivePipelineStage(3);
+      appendLog(
+        `Stage 04: Synthesizing Khmer voice (${selectedVoice}) with bounded 3-worker pool...`
+      );
+
+      // Bounded 3-worker parallel TTS synthesis pool
+      const withAudio: DramaRecapSegment[] = [...nextRecap];
+      const CONCURRENCY = 3;
+      for (let i = 0; i < nextRecap.length; i += CONCURRENCY) {
+        const batch = nextRecap.slice(i, i + CONCURRENCY);
+        const results = await Promise.all(
+          batch.map(async (beat) => {
+            try {
+              const tts = await apiPost<{ data: { audioUrl: string; provider: string } }>(
+                '/api/drama/tts',
+                { text: beat.narration_km, voice: selectedVoice }
+              );
+              return {
+                ...beat,
+                audioUrl: tts.data?.audioUrl ? `${API_BASE_URL}${tts.data.audioUrl}` : undefined,
+              };
+            } catch {
+              return beat;
+            }
+          })
+        );
+        results.forEach((resBeat, offset) => {
+          withAudio[i + offset] = resBeat;
+        });
       }
       setRecapSegments(withAudio);
 
       setActivePipelineStage(4);
       appendLog(`Stage 05: Assembling timeline with ${bgmDuckPercent}% sidechain audio ducking...`);
-      await new Promise((r) => setTimeout(r, 180));
+      await new Promise((r) => setTimeout(r, 120));
 
       setActivePipelineStage(5);
       appendLog(`Stage 06: Recap ready (${withAudio.length} scenes · ${aspectRatio} · ${narrationStyle}).`);
@@ -405,6 +476,59 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     } finally {
       setIsRunningPipeline(false);
     }
+  };
+
+  const handleRunBatchQueue = async () => {
+    const queued = batchJobs.filter((j) => j.status === 'queued' || j.status === 'failed');
+    if (queued.length === 0) {
+      flashToast('All jobs in the batch queue are already completed.');
+      return;
+    }
+    for (const job of queued) {
+      setBatchJobs((prev) =>
+        prev.map((j) =>
+          j.id === job.id ? { ...j, status: 'running', progress: 25, stageLabel: 'Translating & Analyzing…' } : j
+        )
+      );
+      try {
+        await apiPost('/api/drama/generate-recap', {
+          title: job.title,
+          style: narrationStyle,
+          targetDurationSec,
+          mediaDurationMs,
+          segments: segments.map((s) => ({
+            id: s.id,
+            start_ms: s.start_ms,
+            end_ms: s.end_ms,
+            source_text: s.source_text,
+            speaker: s.speaker,
+          })),
+          glossary,
+        });
+        setBatchJobs((prev) =>
+          prev.map((j) =>
+            j.id === job.id ? { ...j, progress: 70, stageLabel: 'Synthesizing Khmer Voice…' } : j
+          )
+        );
+        await apiPost('/api/drama/tts', {
+          text: `សង្ខេបរឿង ${job.title}`,
+          voice: selectedVoice,
+        });
+        setBatchJobs((prev) =>
+          prev.map((j) =>
+            j.id === job.id ? { ...j, status: 'completed', progress: 100, stageLabel: 'Export Ready' } : j
+          )
+        );
+        appendLog(`Batch job completed: ${job.title}`);
+      } catch {
+        setBatchJobs((prev) =>
+          prev.map((j) =>
+            j.id === job.id ? { ...j, status: 'failed', stageLabel: 'Error — click Run Queue to retry' } : j
+          )
+        );
+      }
+    }
+    flashToast('Batch queue processing finished!');
   };
 
   const handleSynthesizePreview = async (id: string, text: string, voice: string) => {
@@ -911,6 +1035,72 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       ? 'Generate Recap'
                       : 'Translate & Sync Dubbing'}
                 </button>
+
+                {/* Active Beat Script Editor & Lock Scene */}
+                {section === 'recap' && activeRecapBeat && (
+                  <div
+                    style={{
+                      marginTop: 4,
+                      padding: 10,
+                      borderRadius: 10,
+                      background: 'rgba(9, 13, 22, 0.72)',
+                      border: '1px solid rgba(255, 255, 255, 0.08)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 7,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: 11, fontWeight: 700, color: '#9AF2C1' }}>
+                        {activeRecapBeat.segment_id.toUpperCase()} Script
+                      </span>
+                      <button
+                        type="button"
+                        className={activeRecapBeat.lockedScene ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                        style={{ padding: '2px 7px', fontSize: 10 }}
+                        onClick={() =>
+                          setRecapSegments((prev) =>
+                            prev.map((r) =>
+                              r.segment_id === activeRecapBeat.segment_id
+                                ? { ...r, lockedScene: !r.lockedScene }
+                                : r
+                            )
+                          )
+                        }
+                      >
+                        {activeRecapBeat.lockedScene ? 'Scene Locked' : 'Lock Scene'}
+                      </button>
+                    </div>
+                    <textarea
+                      className="input"
+                      rows={3}
+                      style={{ fontFamily: "'Noto Sans Khmer', var(--sans)", fontSize: 11.5, lineHeight: 1.45 }}
+                      value={activeRecapBeat.narration_km}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setRecapSegments((prev) =>
+                          prev.map((r) =>
+                            r.segment_id === activeRecapBeat.segment_id ? { ...r, narration_km: val } : r
+                          )
+                        );
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={ttsLoadingId === activeRecapBeat.segment_id}
+                      onClick={() =>
+                        void handleSynthesizePreview(
+                          activeRecapBeat.segment_id,
+                          activeRecapBeat.narration_km,
+                          selectedVoice
+                        )
+                      }
+                    >
+                      <Volume2 size={12} /> Preview Beat Voice
+                    </button>
+                  </div>
+                )}
               </aside>
             </div>
           ) : (
@@ -1272,27 +1462,36 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 <div style={{ maxWidth: 960, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
                     <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>Batch Processing Queue</h2>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={() =>
-                        setBatchJobs((prev) => [
-                          ...prev,
-                          {
-                            id: `job-${Date.now()}`,
-                            title: `${seriesName} · Ep.0${prev.length + 1}`,
-                            seriesName,
-                            mode: 'recap',
-                            status: 'queued',
-                            progress: 0,
-                            stageLabel: 'Queued for pipeline',
-                            estimatedCostUsd: 0.05,
-                          },
-                        ])
-                      }
-                    >
-                      <Plus size={14} /> Add Episode to Queue
-                    </button>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() =>
+                          setBatchJobs((prev) => [
+                            ...prev,
+                            {
+                              id: `job-${Date.now()}`,
+                              title: `${seriesName} · Ep.0${prev.length + 1}`,
+                              seriesName,
+                              mode: 'recap',
+                              status: 'queued',
+                              progress: 0,
+                              stageLabel: 'Queued for pipeline',
+                              estimatedCostUsd: 0.05,
+                            },
+                          ])
+                        }
+                      >
+                        <Plus size={14} /> Add Episode
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => void handleRunBatchQueue()}
+                      >
+                        <Play size={14} /> Run Queue
+                      </button>
+                    </div>
                   </div>
 
                   {capabilities && (
