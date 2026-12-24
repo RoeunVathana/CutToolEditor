@@ -2099,21 +2099,23 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           {project.mode === 'design' && (
             <button
               className="btn btn-secondary btn-sm"
-              style={{ borderColor: 'rgba(188, 166, 255, 0.4)', color: '#E2E8F0' }}
+              style={{ borderColor: 'rgba(188, 166, 255, 0.42)', color: '#F8FAFC' }}
               onClick={() => setShowPresenterMode(true)}
-              title="Present slides fullscreen (Slideshow with Laser Pointer & Speaker Notes)"
+              title="Present slides fullscreen (Canva-style Slideshow with Draw, Laser & Magic Shortcuts)"
             >
               <Presentation size={14} color="#BCA6FF" /> <span className="editor-btn-label">Present</span>
             </button>
           )}
 
-          <button
-            className={previewMode ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
-            onClick={() => setPreviewMode((v) => !v)}
-            title={previewMode ? 'Exit Preview' : 'Preview'}
-          >
-            <Eye size={14} /> <span className="editor-btn-label">{previewMode ? 'Exit' : 'Preview'}</span>
-          </button>
+          {previewMode && (
+            <button
+              className="btn btn-primary btn-sm"
+              onClick={() => setPreviewMode(false)}
+              title="Exit Clean Preview Mode (F)"
+            >
+              <Eye size={14} /> Exit Preview
+            </button>
+          )}
 
           <button
             className={showLayoutMenu ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
@@ -2280,6 +2282,16 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                 </select>
               </div>
               <div style={{ height: 1, background: 'var(--border)', margin: '2px 0' }} />
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => {
+                  setShowMoreMenu(false);
+                  setPreviewMode((v) => !v);
+                }}
+              >
+                <Eye size={14} color="var(--accent)" /> {previewMode ? 'Exit Clean Preview' : 'Clean Preview Mode (F)'}
+              </button>
               <button
                 className="btn btn-ghost btn-sm"
                 style={{ justifyContent: 'flex-start' }}
@@ -3491,6 +3503,58 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               </div>
             )}
 
+            {/* Friendly Beginner Guide Pill when Text / Image / Shape / Comment Tool is Active */}
+            {!previewMode &&
+              (activeTool === 'text' ||
+                activeTool === 'image' ||
+                activeTool === 'shape' ||
+                activeTool === 'comment') && (
+                <div
+                  className="floating-action-pill"
+                  style={{
+                    position: 'absolute',
+                    top: 12,
+                    left: '50%',
+                    transform: 'translateX(-50%)',
+                    zIndex: 42,
+                    padding: '6px 12px',
+                    gap: 10,
+                  }}
+                >
+                  <span style={{ fontSize: 11.5, fontWeight: 600, color: '#E2E8F0' }}>
+                    Click anywhere on the slide to place{' '}
+                    <strong style={{ color: '#9AF2C1', textTransform: 'capitalize' }}>
+                      {activeTool}
+                    </strong>
+                  </span>
+                  {activeTool !== 'comment' && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      style={{ padding: '3px 9px', fontSize: 11, borderRadius: 999 }}
+                      onClick={() => {
+                        createElementAt(
+                          activeTool,
+                          Math.round(project.width / 2 - 120),
+                          Math.round(project.height / 2 - 50)
+                        );
+                        setActiveTool('select');
+                      }}
+                    >
+                      + Add to Center
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ padding: '3px 7px', fontSize: 11 }}
+                    onClick={() => setActiveTool('select')}
+                  >
+                    Done
+                  </button>
+                </div>
+              )}
+
             <StudioCanvas
               width={project.width}
               height={project.height}
@@ -4147,7 +4211,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
       {toast && (
         <StudioAlertToast
           message={toast}
-          position="bottom"
+          position="top-right"
           durationMs={2800}
           onDismiss={() => setToast(null)}
         />

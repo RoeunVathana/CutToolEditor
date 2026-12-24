@@ -456,21 +456,11 @@ export const SlideDeckFilmstrip: React.FC<SlideDeckFilmstripProps> = ({
           <button
             type="button"
             className="btn btn-ghost btn-sm"
-            style={{ padding: '3px 8px', fontSize: 11 }}
+            style={{ padding: '3px 9px', fontSize: 11 }}
             onClick={() => setShowGridView(true)}
-            title="Grid View — inspect, duplicate, delete & reorder all slides"
+            title="All Slides Grid View — inspect, duplicate, delete & reorder all slides"
           >
-            <LayoutGrid size={12} /> Grid
-          </button>
-
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            style={{ padding: '3px 12px', fontSize: 11 }}
-            onClick={onOpenPresentMode}
-            title="Start Fullscreen Presentation Slideshow"
-          >
-            <Presentation size={12} /> Present
+            <LayoutGrid size={12} color="#BCA6FF" /> All Slides
           </button>
         </div>
       </div>

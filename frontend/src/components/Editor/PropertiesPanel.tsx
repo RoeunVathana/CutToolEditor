@@ -627,11 +627,73 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
 }) => {
   const [fontPickerOpen, setFontPickerOpen] = useState(false);
   const [fontGroupFilter, setFontGroupFilter] = useState<'all' | 'luxury' | 'script' | 'modern' | 'khmer'>('all');
+  const [canvasTab, setCanvasTab] = useState<'canvas' | 'themes'>('canvas');
+  const [layerTab, setLayerTab] = useState<'quick' | 'style' | 'arrange'>('quick');
 
   if (!layer) {
     return (
       <aside className="properties-panel-scroll">
-        <div className="panel-section">
+        <div className="pill-tabs" style={{ width: '100%', flexShrink: 0 }}>
+          <button
+            type="button"
+            className={`pill-tab${canvasTab === 'canvas' ? ' active' : ''}`}
+            style={{ flex: 1, fontSize: 11.5, padding: '6px 4px' }}
+            onClick={() => setCanvasTab('canvas')}
+          >
+            Canvas
+          </button>
+          <button
+            type="button"
+            className={`pill-tab${canvasTab === 'themes' ? ' active' : ''}`}
+            style={{ flex: 1, fontSize: 11.5, padding: '6px 4px' }}
+            onClick={() => setCanvasTab('themes')}
+          >
+            Themes &amp; Blocks
+          </button>
+        </div>
+
+        {canvasTab === 'canvas' && (
+          <>
+            {onQuickAddElement && (
+              <div
+                className="panel-section"
+                style={{
+                  background:
+                    'linear-gradient(135deg, rgba(154,242,193,0.1), rgba(188,166,255,0.1))',
+                  borderColor: 'rgba(154, 242, 193, 0.28)',
+                }}
+              >
+                <div className="panel-title">
+                  <span style={{ color: 'var(--accent)' }}>Quick Add to Slide</span>
+                  <span className="badge" style={{ fontSize: 9.5 }}>1-Click</span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
+                  <button
+                    className="btn btn-primary btn-sm"
+                    style={{ fontSize: 11, padding: '7px 4px' }}
+                    onClick={() => onQuickAddElement('text')}
+                  >
+                    + Text
+                  </button>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    style={{ fontSize: 11, padding: '7px 4px' }}
+                    onClick={() => onQuickAddElement('image')}
+                  >
+                    + Image
+                  </button>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    style={{ fontSize: 11, padding: '7px 4px' }}
+                    onClick={() => onQuickAddElement('shape')}
+                  >
+                    + Shape
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="panel-section">
           <div className="panel-title">
             <span>Frame &amp; Canvas Size</span>
             <span className="badge">{canvasWidth} × {canvasHeight}</span>
@@ -699,8 +761,10 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             </button>
           )}
         </div>
+          </>
+        )}
 
-        {onInsertSmartBlock && (
+        {canvasTab === 'themes' && onInsertSmartBlock && (
           <div className="panel-section">
             <div className="panel-title">
               <span>Smart UI Elements</span>
@@ -730,7 +794,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           </div>
         )}
 
-        {onApplyProTheme && (
+        {canvasTab === 'themes' && onApplyProTheme && (
           <div className="panel-section">
             <div className="panel-title">
               <span>Pro Studio Themes</span>
@@ -771,7 +835,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           </div>
         )}
 
-        {onApplyHarmonicTheme && (
+        {canvasTab === 'themes' && onApplyHarmonicTheme && (
           <div className="panel-section">
             <div className="panel-title">
               <span>1-Click Color Theme Shuffle</span>
@@ -812,6 +876,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           </div>
         )}
 
+        {canvasTab === 'canvas' && (
         <div className="panel-section">
           <div className="panel-title">
             <span>Canvas Background</span>
@@ -920,47 +985,11 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             ))}
           </div>
         </div>
+        )}
 
-        <div
-          className="panel-section"
-          style={{
-            background:
-              'linear-gradient(135deg, rgba(154,242,193,0.08), rgba(188,166,255,0.09))',
-            borderColor: 'rgba(154, 242, 193, 0.22)',
-          }}
-        >
-          <div className="panel-title">
-            <span style={{ color: 'var(--accent)' }}>Quick Add to Canvas</span>
-          </div>
-          {onQuickAddElement && (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
-              <button
-                className="btn btn-secondary btn-sm"
-                style={{ fontSize: 11 }}
-                onClick={() => onQuickAddElement('text')}
-              >
-                + Text
-              </button>
-              <button
-                className="btn btn-secondary btn-sm"
-                style={{ fontSize: 11 }}
-                onClick={() => onQuickAddElement('image')}
-              >
-                + Image
-              </button>
-              <button
-                className="btn btn-secondary btn-sm"
-                style={{ fontSize: 11 }}
-                onClick={() => onQuickAddElement('shape')}
-              >
-                + Shape
-              </button>
-            </div>
-          )}
-          <div className="subtext-card" style={{ fontSize: 11.5 }}>
-            Select any layer to edit styles, drag a box to multi-select, or press{' '}
-            <span className="badge" style={{ fontFamily: 'var(--mono)', fontSize: 10 }}>?</span> for shortcuts.
-          </div>
+        <div className="subtext-card" style={{ fontSize: 11, padding: '2px 4px', flexShrink: 0 }}>
+          Tip: Click any item on the slide to edit it, or press{' '}
+          <span className="badge" style={{ fontFamily: 'var(--mono)', fontSize: 10 }}>?</span> for shortcuts.
         </div>
       </aside>
     );
@@ -985,8 +1014,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
 
   return (
     <aside className="properties-panel-scroll">
-      {/* Selected Header */}
-      <div className="panel-section">
+      {/* Compact Selected Header + Easy 3-Tab Switcher (Quick | Style | Arrange) */}
+      <div className="panel-section" style={{ padding: '10px 11px', gap: 8 }}>
         <div className="panel-title">
           <span>Selected {layer.type}</span>
           {layer.locked && <span className="badge" style={{ color: 'var(--warning)' }}>Locked</span>}
@@ -995,11 +1024,38 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           className="input"
           value={layer.name}
           onChange={(e) => onUpdateLayer(layer.id, { name: e.target.value }, true)}
+          style={{ padding: '6px 10px', fontSize: 12 }}
         />
+        <div className="pill-tabs" style={{ width: '100%' }}>
+          <button
+            type="button"
+            className={`pill-tab${layerTab === 'quick' ? ' active' : ''}`}
+            style={{ flex: 1, fontSize: 11, padding: '5px 4px' }}
+            onClick={() => setLayerTab('quick')}
+          >
+            Quick
+          </button>
+          <button
+            type="button"
+            className={`pill-tab${layerTab === 'style' ? ' active' : ''}`}
+            style={{ flex: 1, fontSize: 11, padding: '5px 4px' }}
+            onClick={() => setLayerTab('style')}
+          >
+            Style
+          </button>
+          <button
+            type="button"
+            className={`pill-tab${layerTab === 'arrange' ? ' active' : ''}`}
+            style={{ flex: 1, fontSize: 11, padding: '5px 4px' }}
+            onClick={() => setLayerTab('arrange')}
+          >
+            Arrange
+          </button>
+        </div>
       </div>
 
       {/* TEXT CONTROLS (with 1-Click Cool Style Presets!) */}
-      {layer.type === 'text' && (
+      {layer.type === 'text' && (layerTab === 'quick' || layerTab === 'style') && (
         <>
           <div className="panel-section">
             <div className="panel-title">
@@ -1441,10 +1497,12 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
         </>
       )}
 
-      {/* IMAGE CONTROLS (prioritized at top when image is selected!) */}
+      {/* IMAGE CONTROLS (Easy Quick Tab vs Deeper Style Tab!) */}
       {layer.type === 'image' && (
         <>
-          <div className="panel-section panel-hero-aurora">
+          {layerTab === 'quick' && (
+            <>
+              <div className="panel-section panel-hero-aurora">
             <div className="panel-title">
               <span style={{ color: 'var(--accent)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                 <Sparkles size={12} /> AI Cutout Studio
@@ -1528,6 +1586,72 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             </div>
           </div>
 
+          <div className="panel-section">
+            <div className="panel-title">
+              <span>Quick Photo Looks</span>
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ padding: '2px 6px', fontSize: 10.5 }}
+                onClick={() => setLayerTab('style')}
+              >
+                More Styles →
+              </button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+              {(
+                [
+                  { id: 'none', label: 'Original', grad: 'linear-gradient(135deg, #334155 0%, #64748B 52%, #CBD5E1 100%)' },
+                  { id: 'warm', label: 'Warm', grad: 'linear-gradient(135deg, #EA580C 0%, #F59E0B 55%, #FDE68A 100%)' },
+                  { id: 'cool', label: 'Cool', grad: 'linear-gradient(135deg, #1D4ED8 0%, #0EA5E9 55%, #A5F3FC 100%)' },
+                  { id: 'vivid', label: 'Vivid', grad: 'linear-gradient(135deg, #EC4899 0%, #8B5CF6 50%, #34D399 100%)' },
+                  { id: 'studio', label: 'Studio', grad: 'linear-gradient(135deg, #0F172A 0%, #475569 52%, #9AF2C1 100%)' },
+                  { id: 'bw', label: 'B&W', grad: 'linear-gradient(135deg, #09090B 0%, #52525B 52%, #F4F4F5 100%)' },
+                ] as const
+              ).map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className={`filter-swatch-card${filters.preset === preset.id ? ' active' : ''}`}
+                  onClick={() => updateFilter({ preset: preset.id })}
+                >
+                  <span className="filter-swatch-preview" style={{ background: preset.grad }} />
+                  <span>{preset.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="panel-section">
+            <div className="panel-title">Quick Position</div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ fontSize: 11 }}
+                onClick={() => {
+                  onAlignLayer(layer.id, 'center');
+                  onAlignLayer(layer.id, 'middle');
+                }}
+              >
+                Center on Slide
+              </button>
+              {onFitToCanvas && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ fontSize: 11 }}
+                  onClick={() => onFitToCanvas(layer.id)}
+                >
+                  <Maximize size={11} /> Fill Slide
+                </button>
+              )}
+            </div>
+          </div>
+            </>
+          )}
+
+          {layerTab === 'style' && (
+            <>
           <div className="panel-section">
             <div className="panel-title">Frame, Mask, Border &amp; Shadow</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.35fr) minmax(0, 0.85fr)', gap: 9 }}>
@@ -1803,11 +1927,13 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               Preserve product colors
             </label>
           </div>
+            </>
+          )}
         </>
       )}
 
       {/* SHAPE & PEN STROKE CONTROLS */}
-      {layer.type === 'shape' && (
+      {layer.type === 'shape' && (layerTab === 'quick' || layerTab === 'style') && (
         <div className="panel-section">
           <div className="panel-title">
             {layer.shapeKind === 'path' ? 'Pen Stroke Appearance' : 'Shape Appearance'}
@@ -2027,6 +2153,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
       )}
 
       {/* LAYOUT, TRANSFORM & ALIGNMENT */}
+      {layerTab === 'arrange' && (
+      <>
       <div className="panel-section">
         <div className="panel-title">
           <span>Transform &amp; Align</span>
@@ -2256,6 +2384,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           </div>
         )}
       </div>
+      </>
+      )}
     </aside>
   );
 };
