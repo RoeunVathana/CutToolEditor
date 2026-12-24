@@ -837,8 +837,14 @@ export function clearDramaCache(): { removedCount: number } {
 
 function getTargetDimensions(
   aspectRatio: '9:16' | '16:9' | '1:1' | '4:5',
-  resolution: '720p' | '1080p'
+  resolution: '720p' | '1080p' | '4k'
 ): { width: number; height: number } {
+  if (resolution === '4k') {
+    if (aspectRatio === '9:16') return { width: 2160, height: 3840 };
+    if (aspectRatio === '1:1') return { width: 2160, height: 2160 };
+    if (aspectRatio === '4:5') return { width: 2160, height: 2700 };
+    return { width: 3840, height: 2160 };
+  }
   const is1080 = resolution === '1080p';
   if (aspectRatio === '9:16') return is1080 ? { width: 1080, height: 1920 } : { width: 720, height: 1280 };
   if (aspectRatio === '1:1') return is1080 ? { width: 1080, height: 1080 } : { width: 720, height: 720 };
@@ -856,7 +862,7 @@ export async function renderKhmerDramaMp4(params: {
   sourceVideoUrl?: string;
   narrationAudioUrls: string[];
   aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
-  resolution?: '720p' | '1080p';
+  resolution?: '720p' | '1080p' | '4k';
   bgmDuckPercent?: number;
   fallbackDurationSec?: number;
 }): Promise<RenderedMp4Result> {

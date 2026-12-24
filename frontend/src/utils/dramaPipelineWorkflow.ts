@@ -1,4 +1,13 @@
-export type PipelineStepStatus = 'idle' | 'running' | 'completed' | 'failed' | 'paused';
+export type PipelineStepStatus =
+  | 'PENDING'
+  | 'READY'
+  | 'RUNNING'
+  | 'PAUSED'
+  | 'REVIEW_REQUIRED'
+  | 'COMPLETED'
+  | 'FAILED'
+  | 'CANCELLED'
+  | 'STALE';
 
 export interface PipelineStepDefinition {
   step: number;
@@ -7,6 +16,7 @@ export interface PipelineStepDefinition {
   khmerDesc: string;
   outputs: string[];
   dependsOn: number[];
+  estimatedSec: number;
   manualReview?: boolean;
 }
 
@@ -15,6 +25,7 @@ export interface PipelineStepRuntimeState {
   outputFiles: string[];
   outputUrls: string[];
   summary: string;
+  durationMs?: number;
   error?: string;
   updatedAt?: string;
 }
@@ -29,6 +40,7 @@ export const TEN_STEP_PIPELINE_DEFS: PipelineStepDefinition[] = [
     khmerDesc: 'Import វីដេអូពិត និងអាន Metadata ដោយ FFprobe',
     outputs: ['source.mp4'],
     dependsOn: [],
+    estimatedSec: 2,
   },
   {
     step: 2,
@@ -37,6 +49,7 @@ export const TEN_STEP_PIPELINE_DEFS: PipelineStepDefinition[] = [
     khmerDesc: 'បម្លែងសំឡេងចិនទៅជាអត្ថបទ និង Timestamp',
     outputs: ['transcript.json', 'source.srt'],
     dependsOn: [1],
+    estimatedSec: 8,
   },
   {
     step: 3,
@@ -45,6 +58,7 @@ export const TEN_STEP_PIPELINE_DEFS: PipelineStepDefinition[] = [
     khmerDesc: 'វិភាគតួអង្គ សកម្មភាព សាច់រឿង និង Scene',
     outputs: ['scenes.json', 'characters.json'],
     dependsOn: [1],
+    estimatedSec: 4,
   },
   {
     step: 4,
@@ -53,6 +67,7 @@ export const TEN_STEP_PIPELINE_DEFS: PipelineStepDefinition[] = [
     khmerDesc: 'បង្កើតអត្ថបទសម្រាយរឿងជាភាសាខ្មែរតាមសាច់រឿង',
     outputs: ['recap.json'],
     dependsOn: [2, 3],
+    estimatedSec: 3,
   },
   {
     step: 5,
@@ -61,6 +76,7 @@ export const TEN_STEP_PIPELINE_DEFS: PipelineStepDefinition[] = [
     khmerDesc: 'ពិនិត្យ កែប្រែ និងអនុម័តអត្ថបទសម្រាយ',
     outputs: ['approved_script.json'],
     dependsOn: [4],
+    estimatedSec: 1,
     manualReview: true,
   },
   {
@@ -70,6 +86,7 @@ export const TEN_STEP_PIPELINE_DEFS: PipelineStepDefinition[] = [
     khmerDesc: 'បង្កើតសំឡេងនិទានរឿងជាភាសាខ្មែរ',
     outputs: ['narration.wav'],
     dependsOn: [5],
+    estimatedSec: 6,
   },
   {
     step: 7,
@@ -78,6 +95,7 @@ export const TEN_STEP_PIPELINE_DEFS: PipelineStepDefinition[] = [
     khmerDesc: 'កាត់ត Scene ពិតឱ្យត្រូវនឹងអត្ថបទសម្រាយ',
     outputs: ['timeline.json'],
     dependsOn: [3, 6],
+    estimatedSec: 2,
   },
   {
     step: 8,
@@ -86,6 +104,7 @@ export const TEN_STEP_PIPELINE_DEFS: PipelineStepDefinition[] = [
     khmerDesc: 'លាយសំឡេងអ្នកសម្រាយ និង Background Music',
     outputs: ['mixed_audio.wav'],
     dependsOn: [1, 6],
+    estimatedSec: 3,
   },
   {
     step: 9,
@@ -94,22 +113,43 @@ export const TEN_STEP_PIPELINE_DEFS: PipelineStepDefinition[] = [
     khmerDesc: 'មើលវីដេអូពិត និងពិនិត្យ Audio Sync',
     outputs: ['preview.mp4'],
     dependsOn: [8],
+    estimatedSec: 4,
   },
   {
     step: 10,
     code: '10',
     title: 'Export Final Video',
     khmerDesc: 'Render វីដេអូចុងក្រោយដោយ FFmpeg',
-    outputs: ['final.mp4', 'khmer.srt'],
+    outputs: ['final.mp4', 'mixed_audio.wav', 'khmer.srt', 'project.json'],
     dependsOn: [5, 8],
+    estimatedSec: 6,
   },
 ];
+
+export function normalizeLegacyStatus(raw?: string): PipelineStepStatus {
+  const up = String(raw || 'PENDING').toUpperCase();
+  if (up === 'IDLE') return 'PENDING';
+  if (
+    up === 'PENDING' ||
+    up === 'READY' ||
+    up === 'RUNNING' ||
+    up === 'PAUSED' ||
+    up === 'REVIEW_REQUIRED' ||
+    up === 'COMPLETED' ||
+    up === 'FAILED' ||
+    up === 'CANCELLED' ||
+    up === 'STALE'
+  ) {
+    return up;
+  }
+  return 'PENDING';
+}
 
 export function createInitialPipelineState(): PipelineStateMap {
   const map: PipelineStateMap = {};
   for (const def of TEN_STEP_PIPELINE_DEFS) {
     map[def.step] = {
-      status: 'idle',
+      status: def.step === 1 ? 'READY' : 'PENDING',
       outputFiles: [],
       outputUrls: [],
       summary: '',
@@ -120,7 +160,6 @@ export function createInitialPipelineState(): PipelineStateMap {
 
 /**
  * Validates whether a pipeline step's prerequisite dependencies are satisfied.
- * Step 4 accepts either Step 2 (transcript) or Step 3 (scenes) or existing segments.
  */
 export function validatePipelineStepDependencies(
   step: number,
@@ -137,8 +176,8 @@ export function validatePipelineStepDependencies(
       : { ok: false, missingSteps: [1], reason: 'Import a local Chinese drama video first.' };
   }
   if (step === 4) {
-    const has2 = state[2]?.status === 'completed';
-    const has3 = state[3]?.status === 'completed';
+    const has2 = normalizeLegacyStatus(state[2]?.status) === 'COMPLETED';
+    const has3 = normalizeLegacyStatus(state[3]?.status) === 'COMPLETED';
     if (has2 || has3 || context.hasVideo) {
       return { ok: true, missingSteps: [], reason: '' };
     }
@@ -154,36 +193,82 @@ export function validatePipelineStepDependencies(
 
   const missing: number[] = [];
   for (const dep of def.dependsOn) {
-    if (state[dep]?.status !== 'completed') {
+    if (normalizeLegacyStatus(state[dep]?.status) !== 'COMPLETED') {
       missing.push(dep);
     }
   }
   if (missing.length > 0) {
-    const labels = missing.map((m) => `Step 0${m}`.replace('010', '10')).join(', ');
+    const labels = missing.map((m) => `Step ${String(m).padStart(2, '0')}`).join(', ');
     return {
       ok: false,
       missingSteps: missing,
-      reason: `Requires ${labels} to complete first.`,
+      reason: `Requires ${labels} to be COMPLETED first.`,
     };
   }
   return { ok: true, missingSteps: [], reason: '' };
 }
 
+/**
+ * Dependency Invalidation: when an upstream step changes or is re-run,
+ * mark all transitively dependent downstream COMPLETED steps as STALE
+ * instead of silently keeping outdated outputs.
+ */
+export function invalidateDownstreamSteps(
+  changedStep: number,
+  state: PipelineStateMap
+): PipelineStateMap {
+  const affected = new Set<number>();
+  const queue: number[] = [changedStep];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    for (const def of TEN_STEP_PIPELINE_DEFS) {
+      if (def.dependsOn.includes(cur) && !affected.has(def.step)) {
+        affected.add(def.step);
+        queue.push(def.step);
+      }
+    }
+  }
+
+  const next: PipelineStateMap = { ...state };
+  for (const stepNum of affected) {
+    const prev = next[stepNum];
+    if (prev && normalizeLegacyStatus(prev.status) === 'COMPLETED') {
+      next[stepNum] = {
+        ...prev,
+        status: 'STALE',
+        summary: `Outdated — upstream Step ${String(changedStep).padStart(2, '0')} changed. Re-run to refresh.`,
+      };
+    }
+  }
+  return next;
+}
+
 export function computePipelineProgressPct(state: PipelineStateMap): {
   completedCount: number;
   failedCount: number;
+  staleCount: number;
   percent: number;
+  estimatedRemainingSec: number;
 } {
   let completedCount = 0;
   let failedCount = 0;
+  let staleCount = 0;
+  let estimatedRemainingSec = 0;
   for (const def of TEN_STEP_PIPELINE_DEFS) {
-    const st = state[def.step]?.status;
-    if (st === 'completed') completedCount += 1;
-    else if (st === 'failed') failedCount += 1;
+    const st = normalizeLegacyStatus(state[def.step]?.status);
+    if (st === 'COMPLETED') {
+      completedCount += 1;
+    } else {
+      estimatedRemainingSec += def.estimatedSec;
+      if (st === 'FAILED') failedCount += 1;
+      else if (st === 'STALE') staleCount += 1;
+    }
   }
   return {
     completedCount,
     failedCount,
+    staleCount,
     percent: Math.round((completedCount / TEN_STEP_PIPELINE_DEFS.length) * 100),
+    estimatedRemainingSec,
   };
 }

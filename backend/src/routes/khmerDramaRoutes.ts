@@ -412,7 +412,7 @@ router.post('/render-mp4', async (req: Request, res: Response) => {
     sourceVideoUrl?: string;
     narrationAudioUrls?: string[];
     aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
-    resolution?: '720p' | '1080p';
+    resolution?: '720p' | '1080p' | '4k';
     bgmDuckPercent?: number;
     fallbackDurationSec?: number;
   };

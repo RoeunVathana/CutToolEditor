@@ -54,6 +54,8 @@ import {
 import {
   computePipelineProgressPct,
   createInitialPipelineState,
+  invalidateDownstreamSteps,
+  normalizeLegacyStatus,
   TEN_STEP_PIPELINE_DEFS,
   validatePipelineStepDependencies,
   type PipelineStateMap,
@@ -225,7 +227,10 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     initialDraft?.pipelineSteps || createInitialPipelineState()
   );
   const [isPipelinePaused, setIsPipelinePaused] = useState<boolean>(false);
+  const [stopAtScriptReview, setStopAtScriptReview] = useState<boolean>(true);
   const [showWorkflowLogs, setShowWorkflowLogs] = useState<boolean>(false);
+  const [scriptHistoryPast, setScriptHistoryPast] = useState<DramaRecapSegment[][]>([]);
+  const [scriptHistoryFuture, setScriptHistoryFuture] = useState<DramaRecapSegment[][]>([]);
   const pipelinePausedRef = useRef<boolean>(false);
   const pipelineCancelledRef = useRef<boolean>(false);
 
@@ -265,7 +270,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const [waveformPeaks, setWaveformPeaks] = useState<Record<string, number[]>>({});
   const [isExportingVideo, setIsExportingVideo] = useState<boolean>(false);
   const [exportProgressPct, setExportProgressPct] = useState<number>(0);
-  const [exportResolution, setExportResolution] = useState<'720p' | '1080p'>('720p');
+  const [exportResolution, setExportResolution] = useState<'720p' | '1080p' | '4k'>('720p');
   const [isRenderingMp4, setIsRenderingMp4] = useState<boolean>(false);
   const [lastRenderedMp4, setLastRenderedMp4] = useState<RenderedMp4Info | null>(null);
 
@@ -486,7 +491,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             const next: PipelineStateMap = { ...prev };
             Object.values(manifest).forEach((art) => {
               next[art.step] = {
-                status: art.status,
+                status: normalizeLegacyStatus(art.status),
                 outputFiles: art.outputFiles || [],
                 outputUrls: art.outputUrls || [],
                 summary: art.summary || '',
@@ -1008,7 +1013,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       ...prev,
       [stepNum]: {
         ...(prev[stepNum] || { outputFiles: [], outputUrls: [], summary: '' }),
-        status: 'running',
+        status: 'RUNNING',
         error: undefined,
       },
     }));
@@ -1024,6 +1029,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           outputFiles: string[];
           outputUrls: string[];
           summary: string;
+          durationMs?: number;
           updatedAt: string;
           data?: Record<string, unknown>;
         };
@@ -1106,21 +1112,29 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       }
 
       const updatedStep = {
-        status: 'completed' as const,
+        status: 'COMPLETED' as const,
         outputFiles: art.outputFiles || [],
         outputUrls: art.outputUrls || [],
         summary: art.summary || '',
+        durationMs: art.durationMs,
         updatedAt: art.updatedAt,
       };
-      const nextState: PipelineStateMap = { ...currentMap, [stepNum]: updatedStep };
-      setPipelineSteps((prev) => ({ ...prev, [stepNum]: updatedStep }));
-      appendLog(`[Step ${def?.code || stepNum}] ✓ ${art.summary}`);
+      const nextState = invalidateDownstreamSteps(stepNum, {
+        ...currentMap,
+        [stepNum]: updatedStep,
+      });
+      setPipelineSteps((prev) =>
+        invalidateDownstreamSteps(stepNum, { ...prev, [stepNum]: updatedStep })
+      );
+      appendLog(
+        `[Step ${def?.code || stepNum}] ✓ ${art.summary}${art.durationMs ? ` (${(art.durationMs / 1000).toFixed(1)}s)` : ''}`
+      );
       return { ok: true, nextState };
     } catch (err) {
       const msg = err instanceof Error ? err.message : `Step ${stepNum} failed.`;
       const failedStep = {
         ...(currentMap[stepNum] || { outputFiles: [], outputUrls: [], summary: '' }),
-        status: 'failed' as const,
+        status: 'FAILED' as const,
         error: msg,
       };
       const nextState: PipelineStateMap = { ...currentMap, [stepNum]: failedStep };
@@ -1146,6 +1160,14 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     try {
       for (let s = startFromStep; s <= 10; s++) {
         if (pipelineCancelledRef.current) {
+          stateCursor = {
+            ...stateCursor,
+            [s]: {
+              ...(stateCursor[s] || { outputFiles: [], outputUrls: [], summary: '' }),
+              status: 'CANCELLED',
+            },
+          };
+          setPipelineSteps(stateCursor);
           appendLog('Pipeline cancelled by user.');
           flashToast('Pipeline cancelled.');
           break;
@@ -1158,6 +1180,22 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           flashToast('Pipeline cancelled.');
           break;
         }
+        // Stop automatically at Step 05 (Script Review) when manual approval gate is enabled
+        if (s === 5 && stopAtScriptReview && normalizeLegacyStatus(stateCursor[5]?.status) !== 'COMPLETED') {
+          stateCursor = {
+            ...stateCursor,
+            5: {
+              ...(stateCursor[5] || { outputFiles: [], outputUrls: [], summary: '' }),
+              status: 'REVIEW_REQUIRED',
+              summary: 'Paused for manual Script Review — edit Khmer beats and click Approve & Continue.',
+            },
+          };
+          setPipelineSteps(stateCursor);
+          setRightTab('script');
+          appendLog('[Step 05] REVIEW_REQUIRED — paused for manual script approval.');
+          flashToast('Paused at Step 05 (Script Review) — edit or approve to continue.');
+          break;
+        }
         const res = await handleRunSinglePipelineStep(s, stateCursor);
         stateCursor = res.nextState;
         if (!res.ok) {
@@ -1165,14 +1203,21 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           break;
         }
       }
-      if (!pipelineCancelledRef.current && stateCursor[10]?.status === 'completed') {
-        flashToast('All 10 Pipeline Steps completed! final.mp4 + khmer.srt ready.');
+      if (!pipelineCancelledRef.current && normalizeLegacyStatus(stateCursor[10]?.status) === 'COMPLETED') {
+        flashToast('All 10 Pipeline Steps completed! final.mp4 + WAV/SRT/JSON ready.');
       }
     } finally {
       setIsRunningPipeline(false);
       setIsPipelinePaused(false);
       pipelinePausedRef.current = false;
     }
+  };
+
+  const updateRecapWithUndo = (updater: (prev: DramaRecapSegment[]) => DramaRecapSegment[]) => {
+    setScriptHistoryPast((h) => [...h.slice(-19), recapSegments]);
+    setScriptHistoryFuture([]);
+    setRecapSegments(updater);
+    setPipelineSteps((prev) => invalidateDownstreamSteps(5, prev));
   };
 
   const handleClearEverything = () => {
@@ -1692,14 +1737,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>
                       10-STEP PIPELINE ({pipelineProgress.completedCount}/10 · {pipelineProgress.percent}%)
                     </span>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      style={{ padding: '2px 6px', fontSize: 10 }}
-                      onClick={() => setShowWorkflowLogs((v) => !v)}
-                    >
-                      {showWorkflowLogs ? 'Hide Logs' : 'Logs'}
-                    </button>
+                    <span style={{ fontSize: 10, fontFamily: 'var(--mono)', color: '#94A3B8' }}>
+                      {pipelineProgress.estimatedRemainingSec > 0 ? `~${pipelineProgress.estimatedRemainingSec}s left` : 'Ready'}
+                    </span>
                   </div>
 
                   {/* Real Progress Bar */}
@@ -1708,10 +1748,34 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       style={{
                         width: `${pipelineProgress.percent}%`,
                         height: '100%',
-                        background: pipelineProgress.failedCount > 0 ? '#F87171' : 'linear-gradient(90deg, #10B981, #9AF2C1)',
+                        background:
+                          pipelineProgress.failedCount > 0
+                            ? '#F87171'
+                            : pipelineProgress.staleCount > 0
+                              ? '#F59E0B'
+                              : 'linear-gradient(90deg, #10B981, #9AF2C1)',
                         transition: 'width 240ms ease',
                       }}
                     />
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 10, color: 'var(--text-secondary)', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={stopAtScriptReview}
+                        onChange={(e) => setStopAtScriptReview(e.target.checked)}
+                      />
+                      Stop at Step 05 (Script Review)
+                    </label>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ padding: '2px 6px', fontSize: 10 }}
+                      onClick={() => setShowWorkflowLogs((v) => !v)}
+                    >
+                      {showWorkflowLogs ? 'Hide Console' : 'Console'}
+                    </button>
                   </div>
 
                   {/* Run All / Pause / Cancel Controls */}
@@ -1721,7 +1785,13 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       className="btn btn-primary btn-sm"
                       style={{ flex: 1, fontSize: 10.5 }}
                       disabled={isRunningPipeline}
-                      onClick={() => void handleRunAllPipelineSteps(1)}
+                      onClick={() => {
+                        const firstPending =
+                          TEN_STEP_PIPELINE_DEFS.find(
+                            (d) => normalizeLegacyStatus(pipelineSteps[d.step]?.status) !== 'COMPLETED'
+                          )?.step ?? 1;
+                        void handleRunAllPipelineSteps(firstPending);
+                      }}
                     >
                       {isRunningPipeline ? <Loader2 size={11} className="spin" /> : <Play size={11} />}
                       {pipelineProgress.completedCount > 0 && pipelineProgress.completedCount < 10
@@ -1770,7 +1840,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                     {TEN_STEP_PIPELINE_DEFS.map((def) => {
                       const st = pipelineSteps[def.step] || {
-                        status: 'idle',
+                        status: 'PENDING' as const,
                         outputFiles: [],
                         outputUrls: [],
                         summary: '',
@@ -1779,9 +1849,14 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                         hasVideo: Boolean(videoFileUrl && videoFileUrl.includes('/uploads/media/')),
                         hasRecapBeats: recapSegments.length > 0,
                       });
-                      const isDone = st.status === 'completed';
-                      const isRunning = st.status === 'running';
-                      const isFailed = st.status === 'failed';
+                      const normStatus = normalizeLegacyStatus(st.status);
+                      const displayStatus =
+                        normStatus === 'PENDING' && depCheck.ok ? 'READY' : normStatus;
+                      const isDone = displayStatus === 'COMPLETED';
+                      const isRunning = displayStatus === 'RUNNING';
+                      const isFailed = displayStatus === 'FAILED';
+                      const isStale = displayStatus === 'STALE';
+                      const isReview = displayStatus === 'REVIEW_REQUIRED';
                       return (
                         <div
                           key={def.step}
@@ -1790,19 +1865,23 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                             borderRadius: 9,
                             background: isFailed
                               ? 'rgba(248, 113, 113, 0.08)'
-                              : isRunning
-                                ? 'rgba(59, 130, 246, 0.12)'
-                                : isDone
-                                  ? 'rgba(154, 242, 193, 0.08)'
-                                  : 'rgba(255,255,255,0.03)',
+                              : isStale || isReview
+                                ? 'rgba(245, 158, 11, 0.09)'
+                                : isRunning
+                                  ? 'rgba(59, 130, 246, 0.12)'
+                                  : isDone
+                                    ? 'rgba(154, 242, 193, 0.08)'
+                                    : 'rgba(255,255,255,0.03)',
                             border: `1px solid ${
                               isFailed
-                                ? 'rgba(248, 113, 113, 0.4)'
-                                : isRunning
-                                  ? 'rgba(96, 165, 250, 0.45)'
-                                  : isDone
-                                    ? 'rgba(154, 242, 193, 0.35)'
-                                    : 'rgba(255,255,255,0.08)'
+                                ? 'rgba(248, 113, 113, 0.42)'
+                                : isStale || isReview
+                                  ? 'rgba(245, 158, 11, 0.45)'
+                                  : isRunning
+                                    ? 'rgba(96, 165, 250, 0.45)'
+                                    : isDone
+                                      ? 'rgba(154, 242, 193, 0.35)'
+                                      : 'rgba(255,255,255,0.08)'
                             }`,
                             display: 'flex',
                             flexDirection: 'column',
@@ -1811,8 +1890,16 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                         >
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                             <div style={{ minWidth: 0 }}>
-                              <div style={{ fontSize: 11, fontWeight: 700, color: isFailed ? '#FCA5A5' : '#9AF2C1' }}>
-                                {def.code}. {def.title}
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700, color: isFailed ? '#FCA5A5' : isStale || isReview ? '#FDE68A' : '#9AF2C1' }}>
+                                <span>{def.code}. {def.title}</span>
+                                <span style={{ fontSize: 8.5, fontFamily: 'var(--mono)', padding: '1px 4px', borderRadius: 4, background: 'rgba(0,0,0,0.3)', color: isFailed ? '#FCA5A5' : isStale || isReview ? '#FCD34D' : isDone ? '#8DE9B8' : '#94A3B8' }}>
+                                  {displayStatus}
+                                </span>
+                                {typeof st.durationMs === 'number' && st.durationMs > 0 && (
+                                  <span style={{ fontSize: 9, fontFamily: 'var(--mono)', color: '#94A3B8', fontWeight: 400 }}>
+                                    {(st.durationMs / 1000).toFixed(1)}s
+                                  </span>
+                                )}
                               </div>
                               <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: "'Noto Sans Khmer', var(--sans)" }}>
                                 {def.khmerDesc}
@@ -1832,8 +1919,8 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                               )}
                               <button
                                 type="button"
-                                className={isFailed ? 'btn btn-secondary btn-sm' : 'btn btn-ghost btn-sm'}
-                                style={{ padding: '2px 6px', fontSize: 9.5, color: isFailed ? '#FCA5A5' : '#E2E8F0' }}
+                                className={isFailed || isStale || isReview ? 'btn btn-secondary btn-sm' : 'btn btn-ghost btn-sm'}
+                                style={{ padding: '2px 6px', fontSize: 9.5, color: isFailed ? '#FCA5A5' : isStale || isReview ? '#FDE68A' : '#E2E8F0' }}
                                 disabled={isRunningPipeline}
                                 title={depCheck.ok ? `Run Step ${def.code}` : depCheck.reason}
                                 onClick={() => {
@@ -1849,12 +1936,12 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                               >
                                 {isRunning ? (
                                   <Loader2 size={11} className="spin" />
-                                ) : isFailed ? (
+                                ) : isFailed || isStale ? (
                                   <RefreshCw size={10} />
                                 ) : (
                                   <Play size={10} />
                                 )}
-                                {isFailed ? 'Retry' : isDone ? 'Re-run' : 'Run'}
+                                {isFailed ? 'Retry' : isReview ? 'Approve' : isStale ? 'Refresh' : isDone ? 'Re-run' : 'Run'}
                               </button>
                             </div>
                           </div>
@@ -2503,6 +2590,12 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       {activeRecapBeat.lockedScene ? 'Locked' : 'Lock Scene'}
                     </button>
                   </div>
+                  <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between' }}>
+                    <span>
+                      Source: {formatClockShort(activeRecapBeat.source_clips[0]?.start_ms ?? 0)}–{formatClockShort(activeRecapBeat.source_clips[0]?.end_ms ?? 4000)}
+                    </span>
+                    <span>Est: {(activeRecapBeat.estimated_duration_ms / 1000).toFixed(1)}s</span>
+                  </div>
                   <textarea
                     className="input"
                     rows={5}
@@ -2510,11 +2603,88 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     value={activeRecapBeat.narration_km}
                     onChange={(e) => {
                       const val = e.target.value;
-                      setRecapSegments((prev) =>
+                      updateRecapWithUndo((prev) =>
                         prev.map((r) => (r.segment_id === activeRecapBeat.segment_id ? { ...r, narration_km: val } : r))
                       );
                     }}
                   />
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ fontSize: 10, padding: '3px 4px' }}
+                      disabled={scriptHistoryPast.length === 0}
+                      onClick={() => {
+                        const prevSnap = scriptHistoryPast[scriptHistoryPast.length - 1];
+                        if (!prevSnap) return;
+                        setScriptHistoryPast((h) => h.slice(0, -1));
+                        setScriptHistoryFuture((f) => [recapSegments, ...f.slice(0, 19)]);
+                        setRecapSegments(prevSnap);
+                      }}
+                    >
+                      Undo
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ fontSize: 10, padding: '3px 4px' }}
+                      disabled={scriptHistoryFuture.length === 0}
+                      onClick={() => {
+                        const nextSnap = scriptHistoryFuture[0];
+                        if (!nextSnap) return;
+                        setScriptHistoryFuture((f) => f.slice(1));
+                        setScriptHistoryPast((h) => [...h.slice(-19), recapSegments]);
+                        setRecapSegments(nextSnap);
+                      }}
+                    >
+                      Redo
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ fontSize: 10, padding: '3px 4px' }}
+                      onClick={() => {
+                        const cur = activeRecapBeat.narration_km.trim();
+                        const shorter = cur.length > 48 ? `${cur.slice(0, Math.round(cur.length * 0.72)).trim()}។` : cur;
+                        updateRecapWithUndo((prev) =>
+                          prev.map((r) => (r.segment_id === activeRecapBeat.segment_id ? { ...r, narration_km: shorter } : r))
+                        );
+                      }}
+                    >
+                      Shorten
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ fontSize: 10, padding: '3px 4px' }}
+                      onClick={() => {
+                        const cur = activeRecapBeat.narration_km.trim().replace(/។$/, '');
+                        const expanded = `${cur} ដែលនាំឱ្យសាច់រឿងកាន់តែតានតឹង និងគួរឱ្យចាប់អារម្មណ៍។`;
+                        updateRecapWithUndo((prev) =>
+                          prev.map((r) => (r.segment_id === activeRecapBeat.segment_id ? { ...r, narration_km: expanded } : r))
+                        );
+                      }}
+                    >
+                      Expand
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={isRunningPipeline}
+                    onClick={() => {
+                      setIsRunningPipeline(true);
+                      void handleRunSinglePipelineStep(5).then((r) => {
+                        if (r.ok && normalizeLegacyStatus(pipelineSteps[5]?.status) === 'REVIEW_REQUIRED') {
+                          void handleRunAllPipelineSteps(6);
+                        } else {
+                          setIsRunningPipeline(false);
+                        }
+                      });
+                    }}
+                  >
+                    <CheckCircle2 size={12} /> Approve Script (approved_script.json)
+                  </button>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
                     <button
                       type="button"
@@ -2912,12 +3082,12 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
               <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>FFmpeg Output Resolution ({aspectRatio})</span>
               <div className="pill-tabs" style={{ padding: 2 }}>
-                {(['720p', '1080p'] as const).map((resOpt) => (
+                {(['720p', '1080p', '4k'] as const).map((resOpt) => (
                   <button
                     key={resOpt}
                     type="button"
                     className={`pill-tab${exportResolution === resOpt ? ' active' : ''}`}
-                    style={{ padding: '4px 10px', fontSize: 11, fontFamily: 'var(--mono)' }}
+                    style={{ padding: '4px 10px', fontSize: 11, fontFamily: 'var(--mono)', textTransform: 'uppercase' }}
                     onClick={() => setExportResolution(resOpt)}
                   >
                     {resOpt}

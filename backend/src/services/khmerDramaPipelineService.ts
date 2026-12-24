@@ -53,6 +53,7 @@ export interface PipelineStepArtifact {
   outputFiles: string[];
   outputUrls: string[];
   summary: string;
+  durationMs: number;
   updatedAt: string;
   data?: Record<string, unknown>;
 }
@@ -66,7 +67,7 @@ export interface PipelineStepRequest {
   selectedVoice?: string;
   targetDurationSec?: number;
   aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
-  resolution?: '720p' | '1080p';
+  resolution?: '720p' | '1080p' | '4k';
   bgmDuckPercent?: number;
   segments?: SubtitleSegmentInput[];
   recapSegments?: RecapSegmentPlan[];
@@ -125,10 +126,12 @@ function saveManifestStep(projectId: string, artifact: PipelineStepArtifact): vo
  * and updates pipeline_manifest.json for project resume.
  */
 export async function executePipelineStep(req: PipelineStepRequest): Promise<PipelineStepArtifact> {
+  const startedAt = Date.now();
   const safeId = sanitizeProjectId(req.projectId);
   const dir = getProjectWorkspaceDir(safeId);
   const urlBase = `/uploads/drama-projects/${safeId}`;
   const now = new Date().toISOString();
+  const elapsedMs = () => Math.max(1, Date.now() - startedAt);
 
   // Helper to resolve uploaded video
   const resolveSourceVideo = (): string | null => {
@@ -163,6 +166,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       outputFiles: ['source.mp4', 'source_meta.json'],
       outputUrls: [`${urlBase}/source.mp4`, `${urlBase}/source_meta.json`],
       summary: `Imported ${probe.width}×${probe.height} · ${probe.fps || 30}fps · ${probe.durationSec}s (${probe.videoCodec || 'video'}/${probe.audioCodec || 'no-audio'})`,
+      durationMs: elapsedMs(),
       updatedAt: now,
       data: { probe },
     };
@@ -195,6 +199,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       outputFiles: ['transcript.json', 'source.srt'],
       outputUrls: [`${urlBase}/transcript.json`, `${urlBase}/source.srt`],
       summary: `Faster-Whisper transcribed ${asr.segments.length} Chinese segments (${asr.language})`,
+      durationMs: elapsedMs(),
       updatedAt: now,
       data: { asr },
     };
@@ -224,6 +229,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       outputFiles: ['scenes.json', 'characters.json'],
       outputUrls: [`${urlBase}/scenes.json`, `${urlBase}/characters.json`],
       summary: `Detected ${sceneRes.scenes.length} real scenes (${sceneRes.method}) & ${characters.length} characters`,
+      durationMs: elapsedMs(),
       updatedAt: now,
       data: { scenes: sceneRes.scenes, method: sceneRes.method },
     };
@@ -264,6 +270,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       outputFiles: ['recap.json'],
       outputUrls: [`${urlBase}/recap.json`],
       summary: `Generated ${recap.recapSegments.length}-beat Khmer recap (${recap.provider})`,
+      durationMs: elapsedMs(),
       updatedAt: now,
       data: { recapSegments: recap.recapSegments, provider: recap.provider },
     };
@@ -295,6 +302,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       outputFiles: ['approved_script.json'],
       outputUrls: [`${urlBase}/approved_script.json`],
       summary: `Approved ${beats.length} Khmer narration beats for voice generation`,
+      durationMs: elapsedMs(),
       updatedAt: now,
       data: { recapSegments: beats },
     };
@@ -359,6 +367,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       outputFiles: ['narration.wav'],
       outputUrls: [`${urlBase}/narration.wav`],
       summary: `Synthesized ${beatAudioUrls.length} Khmer Neural clips → narration.wav (${wavProbe.durationSec}s)`,
+      durationMs: elapsedMs(),
       updatedAt: now,
       data: { beatAudioUrls, narrationDurationSec: wavProbe.durationSec },
     };
@@ -420,6 +429,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       outputFiles: ['timeline.json'],
       outputUrls: [`${urlBase}/timeline.json`],
       summary: `Matched ${timelineClips.length} real video scenes (${(cursorMs / 1000).toFixed(1)}s timeline)`,
+      durationMs: elapsedMs(),
       updatedAt: now,
       data: { clips: timelineClips, totalDurationMs: cursorMs },
     };
@@ -441,6 +451,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     const bgmGain = Math.max(0.05, Math.min(1, (req.bgmDuckPercent ?? 18) / 100));
 
     if (srcVideoPath && srcProbe?.hasAudio) {
+      // Real FFmpeg sidechain compression ducking + limiter
       await execFileAsync(
         ffmpegExe,
         [
@@ -453,7 +464,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
           '-i',
           narrationWavPath,
           '-filter_complex',
-          `[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${bgmGain.toFixed(2)}[bgm];[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[nar];[bgm][nar]amix=inputs=2:duration=longest:dropout_transition=2,alimiter=limit=0.95[mix]`,
+          `[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${bgmGain.toFixed(2)}[bgm];[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asplit=2[nar_sc][nar_mix];[bgm][nar_sc]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=250[bgm_ducked];[bgm_ducked][nar_mix]amix=inputs=2:duration=longest:dropout_transition=2,alimiter=limit=0.95[mix]`,
           '-map',
           '[mix]',
           '-acodec',
@@ -473,9 +484,10 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       status: 'completed',
       outputFiles: ['mixed_audio.wav'],
       outputUrls: [`${urlBase}/mixed_audio.wav`],
-      summary: `Mixed Khmer narration + ${req.bgmDuckPercent ?? 18}% ducked BGM → mixed_audio.wav (${mixProbe.durationSec}s)`,
+      summary: `Sidechain-ducked (${req.bgmDuckPercent ?? 18}%) + limiter → mixed_audio.wav (${mixProbe.durationSec}s)`,
+      durationMs: elapsedMs(),
       updatedAt: now,
-      data: { durationSec: mixProbe.durationSec },
+      data: { durationSec: mixProbe.durationSec, sidechainCompress: Boolean(srcVideoPath && srcProbe?.hasAudio) },
     };
     saveManifestStep(safeId, art);
     return art;
@@ -538,6 +550,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       outputFiles: ['preview.mp4'],
       outputUrls: [`${urlBase}/preview.mp4`],
       summary: `Preview ready: preview.mp4 (${prevProbe.width}×${prevProbe.height} · ${prevProbe.durationSec}s)`,
+      durationMs: elapsedMs(),
       updatedAt: now,
       data: { previewUrl: `${urlBase}/preview.mp4`, probe: prevProbe },
     };
@@ -584,17 +597,35 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       })
       .join('\n\n');
     fs.writeFileSync(path.join(dir, 'khmer.srt'), khmerSrt, 'utf8');
+    writeJsonAtomic(path.join(dir, 'project.json'), {
+      projectId: safeId,
+      title: req.title || safeId,
+      aspectRatio: req.aspectRatio || '9:16',
+      resolution: req.resolution || '720p',
+      bgmDuckPercent: req.bgmDuckPercent ?? 18,
+      exportedAt: now,
+      probe: rendered.probe,
+      recapSegments: beats,
+    });
+
+    const hasMixedWav = fs.existsSync(path.join(dir, 'mixed_audio.wav'));
+    const outFiles = hasMixedWav
+      ? ['final.mp4', 'mixed_audio.wav', 'khmer.srt', 'project.json']
+      : ['final.mp4', 'khmer.srt', 'project.json'];
+    const outUrls = outFiles.map((f) => `${urlBase}/${f}`);
 
     const art: PipelineStepArtifact = {
       step: 10,
       status: 'completed',
-      outputFiles: ['final.mp4', 'khmer.srt'],
-      outputUrls: [`${urlBase}/final.mp4`, `${urlBase}/khmer.srt`],
-      summary: `Exported final.mp4 (${(rendered.sizeBytes / 1024 / 1024).toFixed(2)} MB · ${rendered.probe.width}×${rendered.probe.height} · ${rendered.probe.videoCodec}/${rendered.probe.audioCodec}) + khmer.srt`,
+      outputFiles: outFiles,
+      outputUrls: outUrls,
+      summary: `Exported final.mp4 (${(rendered.sizeBytes / 1024 / 1024).toFixed(2)} MB · ${rendered.probe.width}×${rendered.probe.height} · ${rendered.probe.videoCodec}/${rendered.probe.audioCodec}) + WAV/SRT/JSON`,
+      durationMs: elapsedMs(),
       updatedAt: now,
       data: {
         finalMp4Url: `${urlBase}/final.mp4`,
         khmerSrtUrl: `${urlBase}/khmer.srt`,
+        projectJsonUrl: `${urlBase}/project.json`,
         sizeBytes: rendered.sizeBytes,
         probe: rendered.probe,
       },
