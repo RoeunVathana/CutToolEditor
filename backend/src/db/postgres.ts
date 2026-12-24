@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { Pool } from 'pg';
 import { STARTER_STUDIO_ASSETS } from '../data/starterAssets';
+import { ensureStarterAudioFiles, STARTER_STUDIO_SONGS } from '../data/starterSongs';
 
 const connectionString = process.env.DATABASE_URL?.trim();
 
@@ -86,6 +87,21 @@ CREATE TABLE IF NOT EXISTS media_assets (
   uploaded_by TEXT NOT NULL DEFAULT 'admin',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS studio_songs (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  artist TEXT NOT NULL DEFAULT 'CutTool Studio',
+  category TEXT NOT NULL DEFAULT 'vlog',
+  tags TEXT NOT NULL DEFAULT '',
+  duration_sec REAL NOT NULL DEFAULT 15,
+  mime_type TEXT NOT NULL DEFAULT 'audio/mpeg',
+  audio_url TEXT NOT NULL,
+  cover_url TEXT NOT NULL DEFAULT '',
+  is_sfx BOOLEAN NOT NULL DEFAULT FALSE,
+  uploaded_by TEXT NOT NULL DEFAULT 'admin',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `;
 
 export async function initDatabase(): Promise<boolean> {
@@ -110,10 +126,36 @@ export async function initDatabase(): Promise<boolean> {
       }
     }
 
+    // Ensure playable starter studio songs exist on disk and seed studio_songs if empty
+    ensureStarterAudioFiles();
+    const songCountRes = await pool.query('SELECT COUNT(*)::int AS count FROM studio_songs');
+    if ((songCountRes.rows[0]?.count || 0) === 0) {
+      for (const song of STARTER_STUDIO_SONGS) {
+        await pool.query(
+          `INSERT INTO studio_songs
+            (id, title, artist, category, tags, duration_sec, mime_type, audio_url, cover_url, is_sfx, uploaded_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'admin')
+           ON CONFLICT (id) DO NOTHING`,
+          [
+            song.id,
+            song.title,
+            song.artist,
+            song.category,
+            song.tags,
+            song.durationSec,
+            song.mimeType,
+            `/uploads/audio/${song.fileName}`,
+            song.coverUrl,
+            song.isSfx,
+          ]
+        );
+      }
+    }
+
     dbReady = true;
     dbErrorMessage = null;
     console.log(
-      'PostgreSQL connected and schema verified (tables: projects, export_snapshots, project_versions, media_assets)'
+      'PostgreSQL connected and schema verified (tables: projects, export_snapshots, project_versions, media_assets, studio_songs)'
     );
     return true;
   } catch (err) {

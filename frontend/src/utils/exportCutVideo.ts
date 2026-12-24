@@ -12,6 +12,16 @@ export interface ExportCutVideoOptions {
   editorState: EditorState;
   aspectRatio: VideoAspectRatio;
   filterCss: string;
+  effectOverlayStyle?:
+    | 'none'
+    | 'vignette'
+    | 'star-frame'
+    | 'scanlines'
+    | 'prism'
+    | 'neon-border'
+    | 'warm-flare'
+    | 'mist'
+    | 'grain';
   projectTitle: string;
   targetDurationSec?: number;
   onProgress?: (pct: number) => void;
@@ -71,7 +81,16 @@ function seekVideoTo(vid: HTMLVideoElement, targetSec: number): Promise<void> {
 }
 
 export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Promise<string> {
-  const { clips, editorState, aspectRatio, filterCss, projectTitle, targetDurationSec, onProgress } = opts;
+  const {
+    clips,
+    editorState,
+    aspectRatio,
+    filterCss,
+    effectOverlayStyle = 'none',
+    projectTitle,
+    targetDurationSec,
+    onProgress,
+  } = opts;
 
   if (typeof MediaRecorder === 'undefined') {
     throw new Error('WebM MediaRecorder is not supported in this browser.');
@@ -295,6 +314,54 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
         ctx.fillRect(0, 0, width, height);
         ctx.restore();
       }
+    }
+
+    // Live Video Effect Overlay (Vignette, Star Frame, Neon Edge, VHS Scanlines, Prism, Sun Flare)
+    if (effectOverlayStyle && effectOverlayStyle !== 'none') {
+      ctx.save();
+      if (effectOverlayStyle === 'vignette') {
+        const vg = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.25, width / 2, height / 2, Math.max(width, height) * 0.65);
+        vg.addColorStop(0, 'rgba(0,0,0,0)');
+        vg.addColorStop(1, 'rgba(0,0,0,0.68)');
+        ctx.fillStyle = vg;
+        ctx.fillRect(0, 0, width, height);
+      } else if (effectOverlayStyle === 'star-frame') {
+        ctx.strokeStyle = 'rgba(239, 68, 68, 0.9)';
+        ctx.lineWidth = 16;
+        ctx.strokeRect(8, 8, width - 16, height - 16);
+        ctx.strokeStyle = 'rgba(253, 230, 138, 0.92)';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(18, 18, width - 36, height - 36);
+      } else if (effectOverlayStyle === 'neon-border') {
+        ctx.strokeStyle = 'rgba(154, 242, 193, 0.9)';
+        ctx.lineWidth = 8;
+        ctx.shadowColor = '#BCA6FF';
+        ctx.shadowBlur = 22;
+        ctx.strokeRect(4, 4, width - 8, height - 8);
+      } else if (effectOverlayStyle === 'scanlines') {
+        ctx.fillStyle = 'rgba(0,0,0,0.22)';
+        for (let y = 0; y < height; y += 5) {
+          ctx.fillRect(0, y, width, 2);
+        }
+      } else if (effectOverlayStyle === 'prism') {
+        const pg = ctx.createLinearGradient(0, 0, width, height);
+        pg.addColorStop(0, 'rgba(236, 72, 153, 0.22)');
+        pg.addColorStop(0.5, 'rgba(0, 0, 0, 0)');
+        pg.addColorStop(1, 'rgba(56, 189, 248, 0.22)');
+        ctx.fillStyle = pg;
+        ctx.fillRect(0, 0, width, height);
+      } else if (effectOverlayStyle === 'warm-flare') {
+        const fg = ctx.createRadialGradient(width * 0.18, height * 0.18, 10, width * 0.18, height * 0.18, width * 0.65);
+        fg.addColorStop(0, 'rgba(253, 224, 71, 0.38)');
+        fg.addColorStop(0.4, 'rgba(249, 115, 22, 0.16)');
+        fg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = fg;
+        ctx.fillRect(0, 0, width, height);
+      } else if (effectOverlayStyle === 'mist') {
+        ctx.fillStyle = 'rgba(221, 214, 254, 0.14)';
+        ctx.fillRect(0, 0, width, height);
+      }
+      ctx.restore();
     }
 
     for (const ov of activeOverlays) {

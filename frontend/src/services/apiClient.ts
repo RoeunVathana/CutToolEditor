@@ -120,6 +120,74 @@ export async function deleteAdminAsset(assetId: string): Promise<void> {
   if (!res.ok) throw new Error(`Delete failed (${res.status})`);
 }
 
+export type SongCategory =
+  | 'trending'
+  | 'vlog'
+  | 'phonk'
+  | 'chill'
+  | 'romantic'
+  | 'cinematic'
+  | 'pop'
+  | 'holiday'
+  | 'sfx';
+
+export interface StudioSongItem {
+  id: string;
+  title: string;
+  artist: string;
+  category: SongCategory | string;
+  tags: string;
+  durationSec: number;
+  mimeType: string;
+  audioUrl: string;
+  coverUrl?: string;
+  isSfx?: boolean;
+  uploadedBy?: string;
+  createdAt?: string;
+}
+
+export function resolveSongAudioUrl(audioUrl: string): string {
+  if (!audioUrl) return '';
+  if (audioUrl.startsWith('http://') || audioUrl.startsWith('https://') || audioUrl.startsWith('data:') || audioUrl.startsWith('blob:')) {
+    return audioUrl;
+  }
+  return `${API_BASE_URL}${audioUrl.startsWith('/') ? audioUrl : `/${audioUrl}`}`;
+}
+
+export async function searchStudioSongs(
+  q = '',
+  category = 'all'
+): Promise<{ songs: StudioSongItem[]; source: string }> {
+  const params = new URLSearchParams();
+  if (q.trim()) params.set('q', q.trim());
+  if (category && category !== 'all') params.set('category', category);
+  const res = await fetch(`${API_BASE_URL}/api/songs?${params.toString()}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return (await res.json()) as { songs: StudioSongItem[]; source: string };
+}
+
+export async function uploadAdminSong(payload: {
+  title: string;
+  artist: string;
+  category: string;
+  tags: string;
+  durationSec: number;
+  mimeType: string;
+  audioDataUrl: string;
+  coverUrl?: string;
+  isSfx?: boolean;
+}): Promise<StudioSongItem> {
+  const data = await apiPost<{ song: StudioSongItem }>('/api/songs', payload);
+  return data.song;
+}
+
+export async function deleteAdminSong(songId: string): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/api/songs/${encodeURIComponent(songId)}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) throw new Error(`Delete failed (${res.status})`);
+}
+
 export async function restoreProjectInDb(projectId: string): Promise<void> {
   try {
     await fetch(`${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/restore`, {

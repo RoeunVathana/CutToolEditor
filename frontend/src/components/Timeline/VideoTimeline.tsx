@@ -26,9 +26,11 @@ import {
   Scissors,
   Search,
   SkipBack,
+  Sliders,
   Snowflake,
   Sparkles,
   Square,
+  Star,
   Sticker,
   Trash2,
   Type,
@@ -58,7 +60,26 @@ import {
 } from '../../types/editor';
 import { useEditorHistory } from '../../hooks/useEditorHistory';
 import { createImmutableExportSnapshot } from '../../services/exportService';
-import { apiPost, searchStudioAssets, type StudioLibraryAsset } from '../../services/apiClient';
+import {
+  apiPost,
+  resolveSongAudioUrl,
+  searchStudioAssets,
+  searchStudioSongs,
+  type StudioLibraryAsset,
+  type StudioSongItem,
+} from '../../services/apiClient';
+import {
+  combineStageFilterAndEffect,
+  formatSongDuration,
+  getCategoryCoverGradient,
+  loadCreativeFavorites,
+  SONG_CATEGORIES,
+  toggleCreativeFavorite,
+  VIDEO_EFFECT_PRESETS,
+  VIDEO_FILTER_PRESETS,
+  type EffectCategory,
+  type FilterCategory,
+} from '../../data/videoCreativeLibrary';
 import { buildWavMixBuffer, parseSubtitles } from '../../utils/subtitleParser';
 import { isTextInputTarget } from '../../utils/keyboardHelpers';
 import {
@@ -107,15 +128,6 @@ interface VideoTimelineProps {
   onChangeEditorState?: (state: EditorState) => void;
   onAddExportSnapshot?: (snapshot: ExportSnapshot) => void;
 }
-
-const STAGE_FILTERS: Array<{ id: string; label: string; css: string }> = [
-  { id: 'none', label: 'Original', css: 'none' },
-  { id: 'cinema', label: 'Cinema', css: 'contrast(1.12) saturate(0.92) brightness(0.98)' },
-  { id: 'warm', label: 'Warm Glow', css: 'sepia(0.18) saturate(1.16) brightness(1.04)' },
-  { id: 'cool', label: 'Cool Studio', css: 'hue-rotate(-10deg) contrast(1.06) saturate(1.08)' },
-  { id: 'vivid', label: 'Vivid Pop', css: 'contrast(1.1) saturate(1.32) brightness(1.03)' },
-  { id: 'noir', label: 'Noir B&W', css: 'grayscale(1) contrast(1.22)' },
-];
 
 const SFX_PRESETS = [
   { name: 'Whoosh Transition', dur: 1.0, color: '#06b6d4' },
@@ -375,17 +387,35 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     return () => ro.disconnect();
   }, [theaterMode]);
   const [stageFilterId, setStageFilterId] = useState('none');
-  const [leftDockTab, setLeftDockTab] = useState<'media' | 'stickers' | 'fx'>('media');
+  const [stageEffectId, setStageEffectId] = useState('none');
+  const [leftDockTab, setLeftDockTab] = useState<
+    'media' | 'audio' | 'stickers' | 'effects' | 'filters' | 'animate'
+  >(() => (focusMode === 'audio' ? 'audio' : 'media'));
   const [studioStickers, setStudioStickers] = useState<StudioLibraryAsset[]>([]);
   const [stickerQuery, setStickerQuery] = useState('');
+  const [stickerCat, setStickerCat] = useState<string>('all');
+  const [studioSongs, setStudioSongs] = useState<StudioSongItem[]>([]);
+  const [songQuery, setSongQuery] = useState('');
+  const [songCat, setSongCat] = useState<string>('all');
+  const [previewingSongId, setPreviewingSongId] = useState<string | null>(null);
+  const songPreviewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [effectQuery, setEffectQuery] = useState('');
+  const [effectCat, setEffectCat] = useState<EffectCategory>('All');
+  const [filterQuery, setFilterQuery] = useState('');
+  const [filterCat, setFilterCat] = useState<FilterCategory>('All');
+  const [creativeFavs, setCreativeFavs] = useState<string[]>(loadCreativeFavorites);
   const [videoQrInput, setVideoQrInput] = useState('https://cuttool.studio');
   const [isDraggingMedia, setIsDraggingMedia] = useState(false);
+
+  const handleToggleFav = (key: string) => {
+    setCreativeFavs((prev) => toggleCreativeFavorite(prev, key));
+  };
 
   useEffect(() => {
     if (leftDockTab !== 'stickers') return;
     let active = true;
     const t = setTimeout(() => {
-      void searchStudioAssets(stickerQuery, 'all')
+      void searchStudioAssets(stickerQuery, stickerCat === 'favorites' ? 'all' : stickerCat)
         .then((res) => {
           if (active) setStudioStickers(res.assets || []);
         })
@@ -395,7 +425,84 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
       active = false;
       clearTimeout(t);
     };
-  }, [leftDockTab, stickerQuery]);
+  }, [leftDockTab, stickerQuery, stickerCat]);
+
+  useEffect(() => {
+    if (leftDockTab !== 'audio') return;
+    let active = true;
+    const t = setTimeout(() => {
+      void searchStudioSongs(songQuery, songCat === 'favorites' ? 'all' : songCat)
+        .then((res) => {
+          if (active) setStudioSongs(res.songs || []);
+        })
+        .catch(() => {});
+    }, 150);
+    return () => {
+      active = false;
+      clearTimeout(t);
+    };
+  }, [leftDockTab, songQuery, songCat]);
+
+  useEffect(() => {
+    return () => {
+      if (songPreviewAudioRef.current) {
+        songPreviewAudioRef.current.pause();
+        songPreviewAudioRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleToggleSongPreview = (song: StudioSongItem) => {
+    if (previewingSongId === song.id && songPreviewAudioRef.current) {
+      songPreviewAudioRef.current.pause();
+      setPreviewingSongId(null);
+      return;
+    }
+    if (songPreviewAudioRef.current) {
+      songPreviewAudioRef.current.pause();
+    }
+    const audio = new Audio(resolveSongAudioUrl(song.audioUrl));
+    audio.crossOrigin = 'anonymous';
+    audio.onended = () => setPreviewingSongId(null);
+    audio.onerror = () => {
+      setPreviewingSongId(null);
+      flashCutNotice(`Could not audition "${song.title}".`);
+    };
+    songPreviewAudioRef.current = audio;
+    setPreviewingSongId(song.id);
+    void audio.play().catch(() => setPreviewingSongId(null));
+  };
+
+  const handleAddStudioSongToTimeline = (song: StudioSongItem) => {
+    if (songPreviewAudioRef.current) {
+      songPreviewAudioRef.current.pause();
+      setPreviewingSongId(null);
+    }
+    const targetTrack: VideoClip['track'] = song.isSfx || song.category === 'sfx' ? 'sfx' : 'audio';
+    const trackEnd = clips
+      .filter((c) => c.track === targetTrack)
+      .reduce((max, c) => Math.max(max, c.startSec + c.durationSec), 0);
+    const startSec = targetTrack === 'sfx' ? Number(playhead.toFixed(1)) : Number(trackEnd.toFixed(1));
+    const dur = Math.max(1, Number((song.durationSec || 12).toFixed(1)));
+    const nextClip: VideoClip = {
+      id: `clip-song-${Date.now()}`,
+      name: song.title,
+      track: targetTrack,
+      startSec,
+      durationSec: dur,
+      sourceStartSec: 0,
+      sourceDurationSec: dur,
+      color: targetTrack === 'sfx' ? '#06b6d4' : '#10b981',
+      label: `${song.title} (${formatSongDuration(dur)})`,
+      mediaUrl: resolveSongAudioUrl(song.audioUrl),
+      volume: 100,
+      muted: false,
+    };
+    commitClips([...clips, nextClip]);
+    setSelectedClipId(nextClip.id);
+    setInspectorTab('clip');
+    flashCutNotice(`Added "${song.title}" onto ${targetTrack === 'sfx' ? 'Sound FX' : 'Audio'} track!`);
+  };
   const [selectedClipId, setSelectedClipId] = useState<string | null>(clips[0]?.id || null);
   const [pxPerSec, setPxPerSec] = useState(TIMELINE_DEFAULT_PX_PER_SEC);
   const pxPerSecRef = useRef(pxPerSec);
@@ -1252,6 +1359,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
         editorState: liveDraft,
         aspectRatio,
         filterCss: activeStageFilterCss,
+        effectOverlayStyle: activeEffectPreset?.overlayStyle || 'none',
         projectTitle,
         targetDurationSec,
         onProgress: (pct) => setExportingVideoPct(pct),
@@ -1712,8 +1820,8 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
         ? { top: '50%', transform: 'translateY(-50%)' }
         : { bottom: 20 };
 
-  const activeStageFilterCss =
-    STAGE_FILTERS.find((f) => f.id === stageFilterId)?.css || 'none';
+  const activeEffectPreset = VIDEO_EFFECT_PRESETS.find((e) => e.id === stageEffectId);
+  const activeStageFilterCss = combineStageFilterAndEffect(stageFilterId, stageEffectId);
 
   const activeAnimationVisual = activeVideoClip
     ? computeClipAnimationFrame(
@@ -1810,12 +1918,12 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
       )}
       {/* Upper 3-Column Studio Workspace: Media/Stickers/FX Dock | Cinematic Monitor | Inspector */}
       <div style={{ display: 'flex', flex: 1, overflow: 'hidden', minHeight: 0 }}>
-        {/* Left Media, Stickers & FX Dock */}
+        {/* Left Creative Media Hub: Media | Audio | Stickers | Effects | Filters | Animate */}
         {!theaterMode && (
         <aside
           className="video-left-dock"
           style={{
-            width: 248,
+            width: 282,
             borderRight: '1px solid var(--border)',
             background: 'var(--bg-panel)',
             display: 'flex',
@@ -1824,29 +1932,38 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             flexShrink: 0,
           }}
         >
-          <div style={{ padding: '10px 8px 8px', borderBottom: '1px solid var(--border)' }}>
-            <div className="pill-tabs" style={{ width: '100%' }}>
-              <button
-                className={`pill-tab${leftDockTab === 'media' ? ' active' : ''}`}
-                style={{ flex: 1, fontSize: 10.5, padding: '5px 2px' }}
-                onClick={() => setLeftDockTab('media')}
-              >
-                <Film size={11} /> Media
-              </button>
-              <button
-                className={`pill-tab${leftDockTab === 'stickers' ? ' active' : ''}`}
-                style={{ flex: 1, fontSize: 10.5, padding: '5px 2px' }}
-                onClick={() => setLeftDockTab('stickers')}
-              >
-                <Sticker size={11} /> Stickers
-              </button>
-              <button
-                className={`pill-tab${leftDockTab === 'fx' ? ' active' : ''}`}
-                style={{ flex: 1, fontSize: 10.5, padding: '5px 2px' }}
-                onClick={() => setLeftDockTab('fx')}
-              >
-                <Wand2 size={11} /> Animate
-              </button>
+          <div style={{ padding: '8px 8px 8px', borderBottom: '1px solid var(--border)' }}>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(3, 1fr)',
+                gap: 4,
+                background: 'rgba(255,255,255,0.03)',
+                border: '1px solid var(--border)',
+                borderRadius: 10,
+                padding: 3,
+              }}
+            >
+              {(
+                [
+                  { id: 'media', label: 'Media', icon: <Film size={11} /> },
+                  { id: 'audio', label: 'Audio', icon: <Music size={11} /> },
+                  { id: 'stickers', label: 'Stickers', icon: <Sticker size={11} /> },
+                  { id: 'effects', label: 'Effects', icon: <Sparkles size={11} /> },
+                  { id: 'filters', label: 'Filters', icon: <Sliders size={11} /> },
+                  { id: 'animate', label: 'Animate', icon: <Wand2 size={11} /> },
+                ] as const
+              ).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`pill-tab${leftDockTab === t.id ? ' active' : ''}`}
+                  style={{ fontSize: 10.5, padding: '5px 3px', justifyContent: 'center' }}
+                  onClick={() => setLeftDockTab(t.id)}
+                >
+                  {t.icon} {t.label}
+                </button>
+              ))}
             </div>
           </div>
 
@@ -1988,8 +2105,290 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                   </div>
                 </div>
               </>
+            ) : leftDockTab === 'audio' ? (
+              <>
+                {/* CapCut-Style PostgreSQL Song & SFX Audio Library */}
+                <div style={{ position: 'relative' }}>
+                  <Search
+                    size={12}
+                    style={{
+                      position: 'absolute',
+                      left: 9,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      color: 'var(--text-muted)',
+                    }}
+                  />
+                  <input
+                    className="input"
+                    value={songQuery}
+                    onChange={(e) => setSongQuery(e.target.value)}
+                    placeholder="Search songs, artists, vlog, chill…"
+                    style={{ paddingLeft: 28, fontSize: 11.5, paddingTop: 6, paddingBottom: 6 }}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                  {SONG_CATEGORIES.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      className={`aurora-chip${songCat === c.id ? ' active' : ''}`}
+                      style={{ fontSize: 10, padding: '3px 8px' }}
+                      onClick={() => setSongCat(c.id)}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                  {studioSongs
+                    .filter((s) =>
+                      songCat === 'favorites' ? creativeFavs.includes(`song:${s.id}`) : true
+                    )
+                    .map((song) => {
+                      const isPrev = previewingSongId === song.id;
+                      const isFav = creativeFavs.includes(`song:${song.id}`);
+                      return (
+                        <div
+                          key={song.id}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            padding: 7,
+                            borderRadius: 11,
+                            background: isPrev
+                              ? 'rgba(154, 242, 193, 0.1)'
+                              : 'rgba(255, 255, 255, 0.03)',
+                            border: isPrev
+                              ? '1px solid rgba(154, 242, 193, 0.42)'
+                              : '1px solid var(--border)',
+                          }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleToggleSongPreview(song)}
+                            title={isPrev ? 'Pause song preview' : 'Play song preview'}
+                            style={{
+                              position: 'relative',
+                              width: 38,
+                              height: 38,
+                              borderRadius: 9,
+                              border: 'none',
+                              cursor: 'pointer',
+                              flexShrink: 0,
+                              padding: 0,
+                              overflow: 'hidden',
+                              background: song.coverUrl
+                                ? `url(${song.coverUrl}) center/cover`
+                                : getCategoryCoverGradient(song.category),
+                              display: 'grid',
+                              placeItems: 'center',
+                            }}
+                          >
+                            <span
+                              style={{
+                                width: 22,
+                                height: 22,
+                                borderRadius: '50%',
+                                background: 'rgba(6, 10, 18, 0.72)',
+                                display: 'grid',
+                                placeItems: 'center',
+                                color: '#FFFFFF',
+                              }}
+                            >
+                              {isPrev ? <Pause size={11} /> : <Play size={11} />}
+                            </span>
+                          </button>
+
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div
+                              style={{
+                                fontSize: 11.5,
+                                fontWeight: 700,
+                                color: '#F8FAFC',
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                              }}
+                            >
+                              {song.title}
+                            </div>
+                            <div
+                              style={{
+                                fontSize: 10,
+                                color: 'var(--text-muted)',
+                                fontFamily: 'var(--mono)',
+                              }}
+                            >
+                              {song.artist} · {formatSongDuration(song.durationSec)}
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            style={{ width: 24, height: 24, color: isFav ? '#FACC15' : 'var(--text-muted)' }}
+                            onClick={() => handleToggleFav(`song:${song.id}`)}
+                            title={isFav ? 'Remove from favorites' : 'Save to favorites'}
+                          >
+                            <Star size={12} fill={isFav ? '#FACC15' : 'none'} />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            style={{ padding: '4px 7px', fontSize: 10.5 }}
+                            onClick={() => handleAddStudioSongToTimeline(song)}
+                            title="Add song onto timeline"
+                          >
+                            <Plus size={12} />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  {studioSongs.filter((s) =>
+                    songCat === 'favorites' ? creativeFavs.includes(`song:${s.id}`) : true
+                  ).length === 0 && (
+                    <div style={{ padding: 14, textAlign: 'center', fontSize: 11, color: 'var(--text-muted)' }}>
+                      No songs match this filter. Admins can upload MP3/WAV tracks in Admin → Songs &amp; Audio.
+                    </div>
+                  )}
+                </div>
+
+                <label className="btn btn-secondary btn-sm" style={{ width: '100%', cursor: 'pointer', fontSize: 11 }}>
+                  <Upload size={12} /> Import Song from PC (MP3/WAV)
+                  <input
+                    type="file"
+                    multiple
+                    accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac"
+                    hidden
+                    onChange={handleUploadTimelineMedia}
+                  />
+                </label>
+              </>
             ) : leftDockTab === 'stickers' ? (
               <>
+                <div style={{ position: 'relative' }}>
+                  <Search
+                    size={12}
+                    style={{
+                      position: 'absolute',
+                      left: 9,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      color: 'var(--text-muted)',
+                    }}
+                  />
+                  <input
+                    className="input"
+                    value={stickerQuery}
+                    onChange={(e) => setStickerQuery(e.target.value)}
+                    placeholder="Search stickers, icons, badges…"
+                    style={{ paddingLeft: 28, fontSize: 11.5, paddingTop: 6, paddingBottom: 6 }}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                  {[
+                    ['all', 'All'],
+                    ['favorites', '★ Favs'],
+                    ['icon', 'Icons'],
+                    ['badge', 'Badges'],
+                    ['logo', 'Logos'],
+                    ['image', 'Images'],
+                  ].map(([id, lbl]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`aurora-chip${stickerCat === id ? ' active' : ''}`}
+                      style={{ fontSize: 10, padding: '3px 8px' }}
+                      onClick={() => setStickerCat(id)}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 }}>
+                  {studioStickers
+                    .filter((item) =>
+                      stickerCat === 'favorites' ? creativeFavs.includes(`sticker:${item.id}`) : true
+                    )
+                    .slice(0, 20)
+                    .map((item) => {
+                      const isFav = creativeFavs.includes(`sticker:${item.id}`);
+                      return (
+                        <div
+                          key={item.id}
+                          className="asset-tile"
+                          style={{ padding: 5, gap: 4, position: 'relative' }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleToggleFav(`sticker:${item.id}`)}
+                            title={isFav ? 'Unfavorite sticker' : 'Favorite sticker'}
+                            style={{
+                              position: 'absolute',
+                              top: 6,
+                              right: 6,
+                              zIndex: 3,
+                              width: 20,
+                              height: 20,
+                              borderRadius: 999,
+                              border: 'none',
+                              background: 'rgba(6, 10, 18, 0.72)',
+                              color: isFav ? '#FACC15' : '#CBD5E1',
+                              display: 'grid',
+                              placeItems: 'center',
+                              cursor: 'pointer',
+                              padding: 0,
+                            }}
+                          >
+                            <Star size={10} fill={isFav ? '#FACC15' : 'none'} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleAddOverlaySticker(item.name, item.dataUrl, 'top-right')}
+                            title={`Add "${item.name}" overlay onto video`}
+                            style={{
+                              width: '100%',
+                              border: 'none',
+                              background: 'transparent',
+                              padding: 0,
+                              cursor: 'pointer',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 4,
+                              color: 'inherit',
+                            }}
+                          >
+                            <div className="asset-preview-well" style={{ height: 52, padding: 6 }}>
+                              <img
+                                src={item.dataUrl}
+                                alt={item.name}
+                                style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
+                              />
+                            </div>
+                            <span
+                              style={{
+                                width: '100%',
+                                fontSize: 9.5,
+                                fontWeight: 600,
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                              }}
+                            >
+                              {item.name}
+                            </span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                </div>
+
                 <label className="btn btn-primary btn-sm" style={{ width: '100%', cursor: 'pointer' }}>
                   <Upload size={12} /> Add Logo / PIP Photo Overlay
                   <input
@@ -2034,60 +2433,246 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                     <QrCode size={12} color="var(--accent)" /> Add QR onto Video
                   </button>
                 </div>
+              </>
+            ) : leftDockTab === 'effects' ? (
+              <>
+                {/* CapCut-Style Video Effects Grid */}
+                <div style={{ position: 'relative' }}>
+                  <Search
+                    size={12}
+                    style={{
+                      position: 'absolute',
+                      left: 9,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      color: 'var(--text-muted)',
+                    }}
+                  />
+                  <input
+                    className="input"
+                    value={effectQuery}
+                    onChange={(e) => setEffectQuery(e.target.value)}
+                    placeholder="Search video effects (Retro, Neon)…"
+                    style={{ paddingLeft: 28, fontSize: 11.5, paddingTop: 6, paddingBottom: 6 }}
+                  />
+                </div>
 
-                <div className="panel-section" style={{ gap: 8 }}>
-                  <div className="panel-title">Studio Icons &amp; Badges</div>
-                  <div style={{ position: 'relative' }}>
-                    <Search
-                      size={12}
-                      style={{
-                        position: 'absolute',
-                        left: 8,
-                        top: '50%',
-                        transform: 'translateY(-50%)',
-                        color: 'var(--text-muted)',
-                      }}
-                    />
-                    <input
-                      className="input"
-                      value={stickerQuery}
-                      onChange={(e) => setStickerQuery(e.target.value)}
-                      placeholder="Search stickers & logos..."
-                      style={{ paddingLeft: 26, fontSize: 11.5, paddingTop: 5, paddingBottom: 5 }}
-                    />
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 }}>
-                    {studioStickers.slice(0, 14).map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className="asset-tile"
-                        style={{ padding: 5, gap: 4 }}
-                        title={`Add "${item.name}" overlay onto video`}
-                        onClick={() => handleAddOverlaySticker(item.name, item.dataUrl, 'top-right')}
+                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                  {(['All', 'Favorites', 'Trending', 'Light', 'Retro', 'Glitch', 'Frame'] as EffectCategory[]).map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      className={`aurora-chip${effectCat === c ? ' active' : ''}`}
+                      style={{ fontSize: 10, padding: '3px 8px' }}
+                      onClick={() => setEffectCat(c)}
+                    >
+                      {c === 'Favorites' ? '★ Favs' : c}
+                    </button>
+                  ))}
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 7 }}>
+                  {VIDEO_EFFECT_PRESETS.filter((ef) => {
+                    if (effectCat === 'Favorites' && !creativeFavs.includes(`effect:${ef.id}`)) return false;
+                    if (effectCat !== 'All' && effectCat !== 'Favorites' && ef.category !== effectCat) return false;
+                    if (effectQuery.trim() && !ef.label.toLowerCase().includes(effectQuery.trim().toLowerCase())) return false;
+                    return true;
+                  }).map((ef) => {
+                    const active = stageEffectId === ef.id;
+                    const isFav = creativeFavs.includes(`effect:${ef.id}`);
+                    return (
+                      <div
+                        key={ef.id}
+                        style={{
+                          position: 'relative',
+                          borderRadius: 11,
+                          padding: 5,
+                          background: active ? 'rgba(154, 242, 193, 0.14)' : 'rgba(255,255,255,0.03)',
+                          border: active ? '1.5px solid var(--accent)' : '1px solid var(--border)',
+                        }}
                       >
-                        <div className="asset-preview-well" style={{ height: 46, padding: 5 }}>
-                          <img
-                            src={item.dataUrl}
-                            alt={item.name}
-                            style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
-                          />
-                        </div>
-                        <span
+                        <button
+                          type="button"
+                          onClick={() => handleToggleFav(`effect:${ef.id}`)}
+                          title={isFav ? 'Unfavorite effect' : 'Favorite effect'}
                           style={{
-                            width: '100%',
-                            fontSize: 9.5,
-                            fontWeight: 600,
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
+                            position: 'absolute',
+                            top: 8,
+                            right: 8,
+                            zIndex: 3,
+                            width: 20,
+                            height: 20,
+                            borderRadius: 999,
+                            border: 'none',
+                            background: 'rgba(6, 10, 18, 0.68)',
+                            color: isFav ? '#FACC15' : '#CBD5E1',
+                            display: 'grid',
+                            placeItems: 'center',
+                            cursor: 'pointer',
+                            padding: 0,
                           }}
                         >
-                          {item.name}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
+                          <Star size={10} fill={isFav ? '#FACC15' : 'none'} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStageEffectId(ef.id);
+                            flashCutNotice(`Video Effect: ${ef.label}`);
+                          }}
+                          style={{
+                            width: '100%',
+                            border: 'none',
+                            background: 'transparent',
+                            padding: 0,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 5,
+                            color: 'inherit',
+                          }}
+                        >
+                          <div
+                            style={{
+                              width: '100%',
+                              height: 54,
+                              borderRadius: 8,
+                              background: ef.previewGradient,
+                              display: 'grid',
+                              placeItems: 'center',
+                              border: ef.overlayStyle === 'star-frame'
+                                ? '2px dashed #FDE68A'
+                                : ef.overlayStyle === 'neon-border'
+                                  ? '2px solid #9AF2C1'
+                                  : '1px solid rgba(255,255,255,0.12)',
+                            }}
+                          >
+                            <Sparkles size={16} color={ef.accentColor} />
+                          </div>
+                          <span style={{ fontSize: 10.5, fontWeight: 700, textAlign: 'center' }}>
+                            {ef.label}
+                          </span>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            ) : leftDockTab === 'filters' ? (
+              <>
+                {/* CapCut-Style Color Grading Filters Grid */}
+                <div style={{ position: 'relative' }}>
+                  <Search
+                    size={12}
+                    style={{
+                      position: 'absolute',
+                      left: 9,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      color: 'var(--text-muted)',
+                    }}
+                  />
+                  <input
+                    className="input"
+                    value={filterQuery}
+                    onChange={(e) => setFilterQuery(e.target.value)}
+                    placeholder="Search color filters (Warm, Cinema)…"
+                    style={{ paddingLeft: 28, fontSize: 11.5, paddingTop: 6, paddingBottom: 6 }}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                  {(['All', 'Favorites', 'Featured', 'Cinema', 'Warm', 'Cool', 'Retro', 'Mono'] as FilterCategory[]).map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      className={`aurora-chip${filterCat === c ? ' active' : ''}`}
+                      style={{ fontSize: 10, padding: '3px 8px' }}
+                      onClick={() => setFilterCat(c)}
+                    >
+                      {c === 'Favorites' ? '★ Favs' : c}
+                    </button>
+                  ))}
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 7 }}>
+                  {VIDEO_FILTER_PRESETS.filter((f) => {
+                    if (filterCat === 'Favorites' && !creativeFavs.includes(`filter:${f.id}`)) return false;
+                    if (filterCat !== 'All' && filterCat !== 'Favorites' && f.category !== filterCat) return false;
+                    if (filterQuery.trim() && !f.label.toLowerCase().includes(filterQuery.trim().toLowerCase())) return false;
+                    return true;
+                  }).map((f) => {
+                    const active = stageFilterId === f.id;
+                    const isFav = creativeFavs.includes(`filter:${f.id}`);
+                    return (
+                      <div
+                        key={f.id}
+                        style={{
+                          position: 'relative',
+                          borderRadius: 11,
+                          padding: 5,
+                          background: active ? 'rgba(154, 242, 193, 0.14)' : 'rgba(255,255,255,0.03)',
+                          border: active ? '1.5px solid var(--accent)' : '1px solid var(--border)',
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleToggleFav(`filter:${f.id}`)}
+                          title={isFav ? 'Unfavorite filter' : 'Favorite filter'}
+                          style={{
+                            position: 'absolute',
+                            top: 8,
+                            right: 8,
+                            zIndex: 3,
+                            width: 20,
+                            height: 20,
+                            borderRadius: 999,
+                            border: 'none',
+                            background: 'rgba(6, 10, 18, 0.68)',
+                            color: isFav ? '#FACC15' : '#CBD5E1',
+                            display: 'grid',
+                            placeItems: 'center',
+                            cursor: 'pointer',
+                            padding: 0,
+                          }}
+                        >
+                          <Star size={10} fill={isFav ? '#FACC15' : 'none'} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStageFilterId(f.id);
+                            flashCutNotice(`Color Filter: ${f.label}`);
+                          }}
+                          style={{
+                            width: '100%',
+                            border: 'none',
+                            background: 'transparent',
+                            padding: 0,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 5,
+                            color: 'inherit',
+                          }}
+                        >
+                          <div
+                            style={{
+                              width: '100%',
+                              height: 52,
+                              borderRadius: 8,
+                              background: f.previewGradient,
+                              filter: f.css !== 'none' ? f.css : undefined,
+                              border: '1px solid rgba(255,255,255,0.12)',
+                            }}
+                          />
+                          <span style={{ fontSize: 10.5, fontWeight: 700, textAlign: 'center' }}>
+                            {f.label}
+                          </span>
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               </>
             ) : (
@@ -2154,22 +2739,6 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                     >
                       All Cuts
                     </button>
-                  </div>
-                </div>
-
-                <div className="panel-section">
-                  <div className="panel-title">Video Color Grade</div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                    {STAGE_FILTERS.map((f) => (
-                      <button
-                        key={f.id}
-                        className={stageFilterId === f.id ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
-                        style={{ fontSize: 11, padding: '6px 4px' }}
-                        onClick={() => setStageFilterId(f.id)}
-                      >
-                        {f.label}
-                      </button>
-                    ))}
                   </div>
                 </div>
 
@@ -2622,6 +3191,62 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                   </div>
                 )}
               </div>
+
+              {activeEffectPreset?.overlayStyle && activeEffectPreset.overlayStyle !== 'none' && (
+                <div
+                  aria-hidden="true"
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    pointerEvents: 'none',
+                    zIndex: 4,
+                    ...(activeEffectPreset.overlayStyle === 'vignette'
+                      ? {
+                          background:
+                            'radial-gradient(circle at center, transparent 50%, rgba(0,0,0,0.68) 100%)',
+                        }
+                      : activeEffectPreset.overlayStyle === 'star-frame'
+                        ? {
+                            border: '8px solid rgba(239, 68, 68, 0.85)',
+                            boxShadow: 'inset 0 0 0 3px rgba(253, 230, 138, 0.9), inset 0 0 28px rgba(245, 158, 11, 0.45)',
+                            borderRadius: 16,
+                          }
+                        : activeEffectPreset.overlayStyle === 'neon-border'
+                          ? {
+                              boxShadow:
+                                'inset 0 0 0 3px rgba(154, 242, 193, 0.85), inset 0 0 36px rgba(188, 166, 255, 0.42)',
+                              borderRadius: 16,
+                            }
+                          : activeEffectPreset.overlayStyle === 'scanlines'
+                            ? {
+                                background:
+                                  'repeating-linear-gradient(0deg, rgba(0,0,0,0.22) 0px, rgba(0,0,0,0.22) 2px, transparent 2px, transparent 5px)',
+                              }
+                            : activeEffectPreset.overlayStyle === 'prism'
+                              ? {
+                                  background:
+                                    'linear-gradient(125deg, rgba(236,72,153,0.22) 0%, transparent 45%, rgba(56,189,248,0.22) 100%)',
+                                  mixBlendMode: 'screen',
+                                }
+                              : activeEffectPreset.overlayStyle === 'warm-flare'
+                                ? {
+                                    background:
+                                      'radial-gradient(circle at 18% 18%, rgba(253, 224, 71, 0.36) 0%, rgba(249, 115, 22, 0.16) 34%, transparent 68%)',
+                                  }
+                                : activeEffectPreset.overlayStyle === 'mist'
+                                  ? {
+                                      background:
+                                        'radial-gradient(circle at 50% 45%, rgba(233, 213, 255, 0.18) 0%, rgba(147, 197, 253, 0.16) 70%, rgba(255,255,255,0.08) 100%)',
+                                    }
+                                  : {
+                                      backgroundImage:
+                                        'radial-gradient(rgba(255,255,255,0.14) 1px, transparent 0)',
+                                      backgroundSize: '6px 6px',
+                                      opacity: 0.35,
+                                    }),
+                  }}
+                />
+              )}
 
               {activeAnimationVisual.flashOpacity > 0.01 && (
                 <div

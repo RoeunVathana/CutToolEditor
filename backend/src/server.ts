@@ -5,6 +5,8 @@ import aiRoutes from './routes/aiRoutes';
 import projectRoutes from './routes/projectRoutes';
 import adminRoutes from './routes/adminRoutes';
 import assetRoutes from './routes/assetRoutes';
+import songRoutes from './routes/songRoutes';
+import { getAudioUploadDir } from './data/starterSongs';
 import { isGeminiConfigured } from './services/geminiService';
 import { getDbStatus, initDatabase } from './db/postgres';
 import { errorHandler } from './middleware/errorHandler';
@@ -20,7 +22,8 @@ app.use(
     methods: ['GET', 'POST', 'PATCH', 'DELETE'],
   })
 );
-app.use(express.json({ limit: '15mb' }));
+app.use(express.json({ limit: '32mb' }));
+app.use('/uploads/audio', express.static(getAudioUploadDir()));
 
 app.get('/api/health', (_req, res) => {
   res.json({
@@ -35,6 +38,7 @@ app.use('/api/ai', aiRoutes);
 app.use('/api/projects', projectRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/assets', assetRoutes);
+app.use('/api/songs', songRoutes);
 app.use(errorHandler);
 
 void initDatabase().finally(() => {

@@ -16,6 +16,8 @@ import {
   LayoutTemplate,
   Loader2,
   Music,
+  Pause,
+  Play,
   RefreshCw,
   RotateCcw,
   Search,
@@ -29,10 +31,16 @@ import type { ProjectStatus, StudioProject } from '../../types/studio';
 import {
   API_BASE_URL,
   deleteAdminAsset,
+  deleteAdminSong,
+  resolveSongAudioUrl,
   searchStudioAssets,
+  searchStudioSongs,
   uploadAdminAsset,
+  uploadAdminSong,
   type StudioLibraryAsset,
+  type StudioSongItem,
 } from '../../services/apiClient';
+import { formatSongDuration, getCategoryCoverGradient } from '../../data/videoCreativeLibrary';
 import { STATUS_META } from '../../services/lifecycleService';
 import { formatRelativeTime } from '../../utils/canvasHelpers';
 import { StudioDialogModal, type StudioDialogConfig } from '../Modals/StudioDialogModal';
@@ -56,6 +64,7 @@ interface AdminOverviewData {
     totalExports: number;
     totalVersions: number;
     totalAssets?: number;
+    totalSongs?: number;
   };
   projects: Array<{
     id: string;
@@ -95,6 +104,9 @@ ORDER BY created_at DESC;
 
 SELECT project_id, version, file_name, status, created_at
 FROM export_snapshots
+-- 5. View admin-uploaded studio songs & SFX (used in Video Audio Library)
+SELECT id, title, artist, category, duration_sec, is_sfx, audio_url, created_at
+FROM studio_songs
 ORDER BY created_at DESC;`;
 
 function formatUptime(sec: number): string {
@@ -115,9 +127,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [data, setData] = useState<AdminOverviewData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<'projects' | 'assets' | 'exports' | 'database'>('projects');
+  const [tab, setTab] = useState<'projects' | 'assets' | 'songs' | 'exports' | 'database'>('projects');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [projectSearch, setProjectSearch] = useState('');
+
+  // Admin Song & Audio Media Library state
+  const [adminSongs, setAdminSongs] = useState<StudioSongItem[]>([]);
+  const [songsLoading, setSongsLoading] = useState(false);
+  const [songSearch, setSongSearch] = useState('');
+  const [songFilterCat, setSongFilterCat] = useState<string>('all');
+  const [songTitle, setSongTitle] = useState('');
+  const [songArtist, setSongArtist] = useState('CutTool Studio');
+  const [songCategory, setSongCategory] = useState('vlog');
+  const [songTags, setSongTags] = useState('');
+  const [songIsSfx, setSongIsSfx] = useState(false);
+  const [songDurationSec, setSongDurationSec] = useState(15);
+  const [songMime, setSongMime] = useState('audio/mpeg');
+  const [songAudioDataUrl, setSongAudioDataUrl] = useState('');
+  const [songFileName, setSongFileName] = useState('');
+  const [songCoverUrl, setSongCoverUrl] = useState('');
+  const [uploadingSong, setUploadingSong] = useState(false);
+  const [isDraggingSong, setIsDraggingSong] = useState(false);
+  const [songMsg, setSongMsg] = useState('');
+  const [playingSongId, setPlayingSongId] = useState<string | null>(null);
+  const adminAudioPreviewRef = React.useRef<HTMLAudioElement | null>(null);
 
   // Admin Icons & Images Library state
   const [adminAssets, setAdminAssets] = useState<StudioLibraryAsset[]>([]);
@@ -154,6 +187,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   }, []);
 
+  const loadAdminSongs = useCallback(async () => {
+    setSongsLoading(true);
+    try {
+      const res = await searchStudioSongs('', 'all');
+      setAdminSongs(res.songs || []);
+    } catch {
+      // ignore
+    } finally {
+      setSongsLoading(false);
+    }
+  }, []);
+
   const loadOverview = useCallback(async (showSpinner = true) => {
     if (showSpinner) setLoading(true);
     setError('');
@@ -176,8 +221,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         if (active) setAdminAssets(res.assets || []);
       })
       .catch(() => {});
+    void searchStudioSongs('', 'all')
+      .then((res) => {
+        if (active) setAdminSongs(res.songs || []);
+      })
+      .catch(() => {});
     return () => {
       active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (adminAudioPreviewRef.current) {
+        adminAudioPreviewRef.current.pause();
+        adminAudioPreviewRef.current = null;
+      }
     };
   }, []);
 
@@ -198,6 +257,113 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       active = false;
     };
   }, []);
+
+  const togglePreviewAdminSong = (song: StudioSongItem) => {
+    if (playingSongId === song.id && adminAudioPreviewRef.current) {
+      adminAudioPreviewRef.current.pause();
+      setPlayingSongId(null);
+      return;
+    }
+    if (adminAudioPreviewRef.current) {
+      adminAudioPreviewRef.current.pause();
+    }
+    const audio = new Audio(resolveSongAudioUrl(song.audioUrl));
+    audio.crossOrigin = 'anonymous';
+    audio.onended = () => setPlayingSongId(null);
+    audio.onerror = () => {
+      setPlayingSongId(null);
+      triggerAdminToast(`Could not play "${song.title}".`);
+    };
+    adminAudioPreviewRef.current = audio;
+    setPlayingSongId(song.id);
+    void audio.play().catch(() => {
+      setPlayingSongId(null);
+    });
+  };
+
+  const ingestSongAudioFile = (file: File) => {
+    const isAudio =
+      file.type.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac|flac|webm)$/i.test(file.name);
+    if (!isAudio) {
+      const msg = 'Please upload an MP3, WAV, OGG, M4A, AAC, or FLAC audio file.';
+      setSongMsg(msg);
+      triggerAdminToast(msg);
+      return;
+    }
+    if (file.size > 22 * 1024 * 1024) {
+      const msg = 'Audio file exceeds 22MB limit. Choose a smaller track.';
+      setSongMsg(msg);
+      triggerAdminToast(msg);
+      return;
+    }
+    setSongFileName(file.name);
+    setSongMime(file.type || 'audio/mpeg');
+    if (!songTitle) {
+      setSongTitle(file.name.replace(/\.[^.]+$/, ''));
+    }
+
+    // Probe real audio duration
+    const blobUrl = URL.createObjectURL(file);
+    const probe = document.createElement('audio');
+    probe.preload = 'metadata';
+    probe.onloadedmetadata = () => {
+      if (Number.isFinite(probe.duration) && probe.duration > 0.2) {
+        setSongDurationSec(Number(probe.duration.toFixed(1)));
+      }
+      URL.revokeObjectURL(blobUrl);
+    };
+    probe.onerror = () => URL.revokeObjectURL(blobUrl);
+    probe.src = blobUrl;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      setSongAudioDataUrl(String(reader.result || ''));
+      setSongMsg('');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleUploadSong = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!songTitle.trim() || !songAudioDataUrl) {
+      const msg = 'Please enter a song title and choose an MP3 / WAV audio file.';
+      setSongMsg(msg);
+      triggerAdminToast(msg);
+      return;
+    }
+    setUploadingSong(true);
+    setSongMsg('');
+    try {
+      const created = await uploadAdminSong({
+        title: songTitle.trim(),
+        artist: songArtist.trim() || 'CutTool Studio',
+        category: songIsSfx ? 'sfx' : songCategory,
+        tags: songTags.trim(),
+        durationSec: songDurationSec,
+        mimeType: songMime,
+        audioDataUrl: songAudioDataUrl,
+        coverUrl: songCoverUrl,
+        isSfx: songIsSfx || songCategory === 'sfx',
+      });
+      setAdminSongs((prev) => [created, ...prev]);
+      setSongTitle('');
+      setSongTags('');
+      setSongAudioDataUrl('');
+      setSongFileName('');
+      setSongCoverUrl('');
+      setSongDurationSec(15);
+      const okMsg = `Published song "${created.title}" to PostgreSQL — live in every user's Video Audio Library!`;
+      setSongMsg(okMsg);
+      triggerAdminToast(okMsg);
+      void loadOverview(false);
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : 'Song upload failed.';
+      setSongMsg(errMsg);
+      triggerAdminToast(errMsg);
+    } finally {
+      setUploadingSong(false);
+    }
+  };
 
   const ingestAssetFile = (file: File) => {
     if (!file.type.startsWith('image/')) {
@@ -291,6 +457,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       return (
         item.name.toLowerCase().includes(q) ||
         (item.tags || '').toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
+  const filteredSongs = adminSongs.filter((s) => {
+    if (songFilterCat !== 'all' && s.category !== songFilterCat) return false;
+    if (songSearch.trim()) {
+      const q = songSearch.trim().toLowerCase();
+      return (
+        s.title.toLowerCase().includes(q) ||
+        s.artist.toLowerCase().includes(q) ||
+        (s.tags || '').toLowerCase().includes(q)
       );
     }
     return true;
@@ -508,6 +687,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <Upload size={15} /> Upload Studio Icon
                 </button>
                 <button
+                  className="btn btn-primary"
+                  onClick={() => {
+                    setTab('songs');
+                    void loadAdminSongs();
+                  }}
+                >
+                  <Music size={15} /> Upload Song Media
+                </button>
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    setTab('assets');
+                    void loadAdminAssets();
+                  }}
+                >
+                  <Upload size={15} /> Upload Icons
+                </button>
+                <button
                   className="btn btn-ai"
                   onClick={() => setTab('database')}
                 >
@@ -549,6 +746,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 color: '#F4C56B',
                 glow: 'rgba(244, 197, 107, 0.16)',
                 icon: <ImageIcon size={17} />,
+              },
+              {
+                label: 'Song & SFX Library',
+                value: adminSongs.length,
+                sub: 'PostgreSQL studio_songs',
+                color: '#34D399',
+                glow: 'rgba(52, 211, 153, 0.18)',
+                icon: <Music size={17} />,
               },
               {
                 label: 'Immutable Exports',
@@ -642,6 +847,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 }}
               >
                 <ImageIcon size={13} /> Icons &amp; Assets ({adminAssets.length})
+              </button>
+              <button
+                className={`pill-tab${tab === 'songs' ? ' active' : ''}`}
+                onClick={() => {
+                  setTab('songs');
+                  void loadAdminSongs();
+                }}
+              >
+                <Music size={13} /> Songs &amp; Audio ({adminSongs.length})
               </button>
               <button
                 className={`pill-tab${tab === 'exports' ? ' active' : ''}`}
@@ -1061,6 +1275,348 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       )}
                     </div>
                   ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Admin Songs & Audio Media Studio Tab */}
+          {tab === 'songs' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+              <form
+                onSubmit={(e) => void handleUploadSong(e)}
+                className="studio-card"
+                style={{
+                  padding: 22,
+                  borderRadius: 18,
+                  display: 'grid',
+                  gridTemplateColumns: 'minmax(250px, 310px) 1fr',
+                  gap: 22,
+                  alignItems: 'start',
+                }}
+              >
+                {/* Song Dropzone + Optional Cover Art */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div
+                    className={`admin-dropzone${isDraggingSong ? ' is-dragging' : ''}`}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setIsDraggingSong(true);
+                    }}
+                    onDragLeave={() => setIsDraggingSong(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setIsDraggingSong(false);
+                      const dropped = e.dataTransfer.files?.[0];
+                      if (dropped) ingestSongAudioFile(dropped);
+                    }}
+                  >
+                    <input
+                      type="file"
+                      accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac"
+                      hidden
+                      id="admin-song-file-input"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) ingestSongAudioFile(f);
+                        e.target.value = '';
+                      }}
+                    />
+                    <label
+                      htmlFor="admin-song-file-input"
+                      style={{
+                        cursor: 'pointer',
+                        width: '100%',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: 10,
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: 68,
+                          height: 68,
+                          borderRadius: 16,
+                          background: songCoverUrl
+                            ? `url(${songCoverUrl}) center/cover`
+                            : getCategoryCoverGradient(songIsSfx ? 'sfx' : songCategory),
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          boxShadow: '0 10px 26px rgba(0,0,0,0.45)',
+                        }}
+                      >
+                        {!songCoverUrl && <Music size={28} color="#FFFFFF" />}
+                      </div>
+                      <div style={{ fontWeight: 700, fontSize: 13 }}>
+                        {songFileName ? songFileName : 'Drop Song / Audio File Here'}
+                      </div>
+                      <div className="subtext-meta" style={{ fontSize: 11 }}>
+                        {songAudioDataUrl
+                          ? `Ready · Duration ${formatSongDuration(songDurationSec)}`
+                          : 'MP3 · WAV · OGG · M4A · AAC (max 22MB)'}
+                      </div>
+                    </label>
+                  </div>
+
+                  <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', width: '100%', fontSize: 11 }}>
+                    <ImageIcon size={12} /> {songCoverUrl ? 'Change Album Cover Art' : 'Optional: Add Cover Image'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      hidden
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!f) return;
+                        const reader = new FileReader();
+                        reader.onload = () => setSongCoverUrl(String(reader.result || ''));
+                        reader.readAsDataURL(f);
+                      }}
+                    />
+                  </label>
+                </div>
+
+                {/* Song Metadata Fields */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <div>
+                    <div className="display-title" style={{ fontWeight: 800, fontSize: 16.5 }}>
+                      Publish Song / Sound FX to Studio Audio Library
+                    </div>
+                    <div className="subtext-meta" style={{ marginTop: 2 }}>
+                      Uploaded MP3 &amp; WAV tracks are saved in PostgreSQL + server audio storage and appear immediately inside every user&rsquo;s Video Editor → Audio tab.
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                    <div>
+                      <label style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>
+                        Song Title *
+                      </label>
+                      <input
+                        className="input"
+                        value={songTitle}
+                        onChange={(e) => setSongTitle(e.target.value)}
+                        placeholder="e.g. Summer Vlog Beat"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>
+                        Artist / Producer
+                      </label>
+                      <input
+                        className="input"
+                        value={songArtist}
+                        onChange={(e) => setSongArtist(e.target.value)}
+                        placeholder="e.g. CutTool Studio"
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 110px', gap: 10 }}>
+                    <div>
+                      <label style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>
+                        Category / Genre
+                      </label>
+                      <select
+                        className="input"
+                        value={songCategory}
+                        onChange={(e) => {
+                          setSongCategory(e.target.value);
+                          setSongIsSfx(e.target.value === 'sfx');
+                        }}
+                      >
+                        <option value="vlog">Vlog / Lifestyle</option>
+                        <option value="phonk">Phonk / Viral Edit</option>
+                        <option value="chill">Chill / Lo-Fi</option>
+                        <option value="cinematic">Cinematic / Promo</option>
+                        <option value="romantic">Romantic / Beauty</option>
+                        <option value="pop">Pop / Dance</option>
+                        <option value="holiday">Holiday / Festive</option>
+                        <option value="trending">Trending</option>
+                        <option value="sfx">Sound Effect (SFX)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>
+                        Search Tags
+                      </label>
+                      <input
+                        className="input"
+                        value={songTags}
+                        onChange={(e) => setSongTags(e.target.value)}
+                        placeholder="tiktok, upbeat, khmer, promo"
+                      />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>
+                        Duration (s)
+                      </label>
+                      <input
+                        className="input"
+                        type="number"
+                        step={0.1}
+                        min={0.5}
+                        value={songDurationSec}
+                        onChange={(e) => setSongDurationSec(Math.max(0.5, Number(e.target.value) || 10))}
+                        style={{ fontFamily: 'var(--mono)' }}
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                    <button type="submit" className="btn btn-primary" disabled={uploadingSong}>
+                      {uploadingSong ? (
+                        <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} />
+                      ) : (
+                        <Upload size={14} />
+                      )}
+                      {uploadingSong ? 'Publishing Song…' : 'Publish Song to PostgreSQL'}
+                    </button>
+                    {songMsg && (
+                      <span style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 600 }}>
+                        {songMsg}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </form>
+
+              {/* Search & Filter Published Songs */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {['all', 'vlog', 'phonk', 'chill', 'cinematic', 'romantic', 'pop', 'holiday', 'sfx'].map((cat) => (
+                    <button
+                      key={cat}
+                      className={`aurora-chip${songFilterCat === cat ? ' active' : ''}`}
+                      style={{ textTransform: 'capitalize' }}
+                      onClick={() => setSongFilterCat(cat)}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+                <div style={{ position: 'relative', width: 250 }}>
+                  <Search
+                    size={13}
+                    style={{
+                      position: 'absolute',
+                      left: 10,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      color: 'var(--text-muted)',
+                    }}
+                  />
+                  <input
+                    className="input"
+                    value={songSearch}
+                    onChange={(e) => setSongSearch(e.target.value)}
+                    placeholder="Search songs or artists…"
+                    style={{ paddingLeft: 30, fontSize: 12 }}
+                  />
+                </div>
+              </div>
+
+              {songsLoading ? (
+                <StudioLoadingScreen
+                  variant="inline"
+                  title="Song Library"
+                  subtitle="Loading published songs & SFX from PostgreSQL…"
+                  badge="STUDIO AUDIO"
+                  steps={['Querying studio_songs', 'Verifying Streams', 'Ready']}
+                />
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 12 }}>
+                  {filteredSongs.map((song) => {
+                    const isPlayingThis = playingSongId === song.id;
+                    return (
+                      <div
+                        key={song.id}
+                        className="studio-card"
+                        style={{
+                          padding: 12,
+                          borderRadius: 14,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 12,
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: 48,
+                            height: 48,
+                            borderRadius: 11,
+                            background: song.coverUrl
+                              ? `url(${song.coverUrl}) center/cover`
+                              : getCategoryCoverGradient(song.category),
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {!song.coverUrl && <Music size={20} color="#FFFFFF" />}
+                        </div>
+
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontWeight: 700, fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {song.title}
+                          </div>
+                          <div className="subtext-meta" style={{ fontSize: 11 }}>
+                            {song.artist} · {formatSongDuration(song.durationSec)} ·{' '}
+                            <span style={{ textTransform: 'capitalize', color: 'var(--accent)' }}>
+                              {song.category}
+                            </span>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          className={isPlayingThis ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                          style={{ width: 32, height: 32, padding: 0, borderRadius: 999 }}
+                          onClick={() => togglePreviewAdminSong(song)}
+                          title={isPlayingThis ? 'Pause preview' : 'Play preview'}
+                        >
+                          {isPlayingThis ? <Pause size={13} /> : <Play size={13} />}
+                        </button>
+
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ color: 'var(--danger)' }}
+                          title="Delete song from library"
+                          onClick={() =>
+                            setAdminDialog({
+                              kind: 'confirm',
+                              title: `Delete "${song.title}"?`,
+                              message: 'This removes the song from PostgreSQL and from every user’s Video Audio Library.',
+                              confirmLabel: 'Delete Song',
+                              danger: true,
+                              onConfirm: () => {
+                                if (playingSongId === song.id && adminAudioPreviewRef.current) {
+                                  adminAudioPreviewRef.current.pause();
+                                  setPlayingSongId(null);
+                                }
+                                void deleteAdminSong(song.id)
+                                  .then(() => {
+                                    setAdminSongs((prev) => prev.filter((x) => x.id !== song.id));
+                                    triggerAdminToast(`Deleted "${song.title}" from Audio Library.`);
+                                    void loadOverview(false);
+                                  })
+                                  .catch((err) => {
+                                    triggerAdminToast(err instanceof Error ? err.message : 'Delete failed.');
+                                  });
+                              },
+                            })
+                          }
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
