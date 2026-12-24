@@ -6,6 +6,7 @@ import {
   Captions,
   Clock,
   Copy,
+  Diamond,
   Download,
   Film,
   History,
@@ -65,6 +66,7 @@ import { CapCutMediaHub, type HoverPreviewPayload } from './CapCutMediaHub';
 import { buildWavMixBuffer, parseSubtitles } from '../../utils/subtitleParser';
 import { isTextInputTarget } from '../../utils/keyboardHelpers';
 import {
+  buildKeyframePreset,
   clampTimelinePxPerSec,
   computeClipAnimationFrame,
   computeFocalZoomScrollLeft,
@@ -72,8 +74,10 @@ import {
   computeRulerStepSec,
   computeSourcePlaybackTime,
   findCutTargetClip,
+  findKeyframeAtTime,
   findVideoCutJunctions,
   formatRulerMark,
+  interpolateClipKeyframes,
   minutesSecondsToSec,
   rippleDeleteClip,
   secToMinutesSeconds,
@@ -86,7 +90,9 @@ import {
   trimClipRight,
   trimLeftToPlayhead,
   trimRightToPlayhead,
+  upsertClipKeyframe,
   VIDEO_DURATION_PRESETS,
+  type KeyframePresetId,
 } from '../../utils/videoCutEngine';
 import { exportCutTimelineToWebm } from '../../utils/exportCutVideo';
 import { computeKenBurnsTransform, generateScannableQrDataUrl } from '../../utils/designerToolkit';
@@ -1291,7 +1297,51 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     flashCutNotice(`Saved immutable Export v${snapshot.version}.`);
   };
 
-  // CapCut / Premiere Pro Keyboard Shortcuts (V, B, S/Ctrl+B, Q, W, F, N, Shift+Del, Ctrl+Z/Y, Space, J/K/L)
+  const handleToggleKeyframeAtPlayhead = (explicitClip?: VideoClip) => {
+    const target =
+      explicitClip ||
+      (selectedClip && (selectedClip.track === 'video' || selectedClip.track === 'text' || selectedClip.track === 'overlay')
+        ? selectedClip
+        : activeVideoClip);
+    if (!target) {
+      flashCutNotice('Select a Video or Overlay clip to add a Keyframe ◆.');
+      return;
+    }
+    const localT = Number(Math.max(0, Math.min(target.durationSec, playhead - target.startSec)).toFixed(2));
+    const existing = findKeyframeAtTime(target.keyframes, localT, 0.12);
+    if (existing) {
+      commitClips(
+        clips.map((c) =>
+          c.id === target.id
+            ? { ...c, keyframes: (c.keyframes || []).filter((k) => k.id !== existing.id) }
+            : c
+        )
+      );
+      flashCutNotice(`Removed Keyframe ◆ at ${formatTimecode(target.startSec + existing.timeSec)}.`);
+      return;
+    }
+    const curVal = interpolateClipKeyframes(target.keyframes, localT);
+    const nextKfs = upsertClipKeyframe(
+      target.keyframes,
+      {
+        id: `kf-${Date.now()}`,
+        timeSec: localT,
+        scale: curVal.scale,
+        xPercent: curVal.xPercent,
+        yPercent: curVal.yPercent,
+        rotationDeg: curVal.rotationDeg,
+        opacity: curVal.opacity,
+        easing: 'smooth',
+      },
+      target.durationSec
+    );
+    commitClips(clips.map((c) => (c.id === target.id ? { ...c, keyframes: nextKfs } : c)));
+    setSelectedClipId(target.id);
+    setInspectorTab('clip');
+    flashCutNotice(`Added Keyframe ◆ (${Math.round(curVal.scale * 100)}% scale) — adjust Scale/Pos to animate!`);
+  };
+
+  // CapCut / Premiere Pro Keyboard Shortcuts (V, B, S/Ctrl+B, Q, W, F, N, Shift+K, Shift+Del, Ctrl+Z/Y, Space, J/K/L)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (isTextInputTarget(e.target)) return;
@@ -1314,7 +1364,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
           e.preventDefault();
           redo();
         }
-      } else if (e.code === 'Space' || (!mod && lower === 'k')) {
+      } else if (e.code === 'Space' || (!mod && !e.shiftKey && lower === 'k')) {
         e.preventDefault();
         handleTogglePlay();
       } else if (!mod && lower === 'v') {
@@ -1373,12 +1423,15 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
           setSelectedClipId(null);
           flashCutNotice(`Deleted "${selectedClip.label}".`);
         }
-      } else if (e.key === '+' || e.key === '=') {
+      } else if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') {
         e.preventDefault();
         stepTimelineZoom('in');
-      } else if (e.key === '-') {
+      } else if (e.key === '-' || e.code === 'NumpadSubtract') {
         e.preventDefault();
         stepTimelineZoom('out');
+      } else if (!mod && e.shiftKey && lower === 'k') {
+        e.preventDefault();
+        handleToggleKeyframeAtPlayhead();
       } else if (!mod && e.shiftKey && lower === 'z') {
         e.preventDefault();
         fitTimelineToDuration(effectiveDurationSec);
@@ -1394,6 +1447,90 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   });
+
+  const handleUpdateClipKeyframeValue = (
+    clip: VideoClip,
+    patch: Partial<{ scale: number; xPercent: number; yPercent: number; rotationDeg: number; opacity: number }>,
+    commitToUndo = false
+  ) => {
+    const localT = Number(Math.max(0, Math.min(clip.durationSec, playhead - clip.startSec)).toFixed(2));
+    const curVal = interpolateClipKeyframes(clip.keyframes, localT);
+    const nextKfs = upsertClipKeyframe(
+      clip.keyframes,
+      {
+        id: `kf-${Date.now()}`,
+        timeSec: localT,
+        scale: patch.scale ?? curVal.scale,
+        xPercent: patch.xPercent ?? curVal.xPercent,
+        yPercent: patch.yPercent ?? curVal.yPercent,
+        rotationDeg: patch.rotationDeg ?? curVal.rotationDeg,
+        opacity: patch.opacity ?? curVal.opacity,
+        easing: 'smooth',
+      },
+      clip.durationSec
+    );
+    const nextAll = clips.map((c) => (c.id === clip.id ? { ...c, keyframes: nextKfs } : c));
+    if (commitToUndo) commitClips(nextAll);
+    else onChangeClips(nextAll);
+  };
+
+  const handleApplyKeyframePreset = (clip: VideoClip, preset: KeyframePresetId) => {
+    const nextKfs = buildKeyframePreset(preset, clip.durationSec);
+    commitClips(clips.map((c) => (c.id === clip.id ? { ...c, keyframes: nextKfs } : c)));
+    setPlayhead(clip.startSec);
+    setIsPlaying(true);
+    audioEngine.unlock();
+    flashCutNotice(`Applied "${preset}" Keyframe Scale animation (${nextKfs.length} ◆) ▶`);
+  };
+
+  const startDragKeyframeDiamond = (
+    e: React.MouseEvent,
+    clip: VideoClip,
+    kfId: string,
+    origLocalTime: number
+  ) => {
+    e.stopPropagation();
+    e.preventDefault();
+    setSelectedClipId(clip.id);
+    setInspectorTab('clip');
+    setPlayhead(Number((clip.startSec + origLocalTime).toFixed(2)));
+    const startX = e.clientX;
+    const snapshotBefore = structuredClone(clipsRef.current);
+    let moved = false;
+
+    const onMove = (ev: MouseEvent) => {
+      const deltaSec = (ev.clientX - startX) / pxPerSecRef.current;
+      if (Math.abs(deltaSec) < 0.03) return;
+      moved = true;
+      const nextLocal = Number(Math.max(0, Math.min(clip.durationSec, origLocalTime + deltaSec)).toFixed(2));
+      setPlayhead(Number((clip.startSec + nextLocal).toFixed(2)));
+      setDragHudText(`Keyframe ◆ · ${formatTimecode(clip.startSec + nextLocal)}`);
+      onChangeClips(
+        clipsRef.current.map((c) =>
+          c.id === clip.id
+            ? {
+                ...c,
+                keyframes: (c.keyframes || [])
+                  .map((k) => (k.id === kfId ? { ...k, timeSec: nextLocal } : k))
+                  .sort((a, b) => a.timeSec - b.timeSec),
+              }
+            : c
+        )
+      );
+    };
+
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      setDragHudText(null);
+      if (moved) {
+        setClipPast((prev) => [...prev.slice(-39), snapshotBefore]);
+        setClipFuture([]);
+      }
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
 
   const handleAddCreditsRoll = () => {
     const endOfVideo = clips
@@ -1767,6 +1904,10 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
       };
 
   const videoCutJunctions = findVideoCutJunctions(clips);
+
+  const activeKeyframeVisual = activeVideoClip
+    ? interpolateClipKeyframes(activeVideoClip.keyframes, playhead - activeVideoClip.startSec)
+    : { scale: 1, xPercent: 0, yPercent: 0, rotationDeg: 0, opacity: 1 };
 
   const activeMotionVisual = activeVideoClip
     ? computeKenBurnsTransform(
@@ -2243,7 +2384,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  opacity: activeAnimationVisual.opacity,
+                  opacity: Number((activeAnimationVisual.opacity * activeKeyframeVisual.opacity).toFixed(3)),
                   filter:
                     activeAnimationVisual.blurPx > 0.05
                       ? `blur(${activeAnimationVisual.blurPx}px)`
@@ -2255,7 +2396,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                   transform:
                     hoverPreview?.kind === 'transition'
                       ? undefined
-                      : `translate(${activeAnimationVisual.translateXPercent + activeMotionVisual.translateXPercent}%, ${activeAnimationVisual.translateYPercent + activeMotionVisual.translateYPercent}%) scale(${Number((activeAnimationVisual.scale * activeMotionVisual.scale).toFixed(4))}) rotate(${activeAnimationVisual.rotateDeg}deg)`,
+                      : `translate(${activeAnimationVisual.translateXPercent + activeMotionVisual.translateXPercent + activeKeyframeVisual.xPercent}%, ${activeAnimationVisual.translateYPercent + activeMotionVisual.translateYPercent + activeKeyframeVisual.yPercent}%) scale(${Number((activeAnimationVisual.scale * activeMotionVisual.scale * activeKeyframeVisual.scale).toFixed(4))}) rotate(${activeAnimationVisual.rotateDeg + activeKeyframeVisual.rotationDeg}deg)`,
                 }}
               >
                 {activeVideoClip?.mediaUrl && !activeVideoClip.isFrozen && !expiredClipIds.includes(activeVideoClip.id) ? (
@@ -2531,8 +2672,9 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                   playhead - ov.startSec,
                   ov.durationSec
                 );
+                const ovKf = interpolateClipKeyframes(ov.keyframes, playhead - ov.startSec);
                 const place = ov.overlayPlacement || (ov.overlaySrc ? 'top-right' : 'top');
-                const scaleFactor = ov.overlayScale || 1;
+                const scaleFactor = (ov.overlayScale || 1) * ovKf.scale;
 
                 // Scrolling Cinema Credits Roll Animation
                 if (ov.overlayAnimation === 'credits-roll') {
@@ -2588,7 +2730,8 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                   );
                 }
 
-                const animTransform = `translate(${ovAnim.translateXPercent}%, ${ovAnim.translateYPercent}%) scale(${ovAnim.scale})`;
+                const animTransform = `translate(${ovAnim.translateXPercent + ovKf.xPercent}%, ${ovAnim.translateYPercent + ovKf.yPercent}%) scale(${ovAnim.scale}) rotate(${ovKf.rotationDeg}deg)`;
+                const combinedOvOpacity = Number((ovAnim.opacity * ovKf.opacity).toFixed(3));
                 const posStyle: React.CSSProperties =
                   place === 'top-left'
                     ? { top: 14, left: 14, transform: animTransform }
@@ -2618,7 +2761,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                       style={{
                         position: 'absolute',
                         ...posStyle,
-                        opacity: ovAnim.opacity,
+                        opacity: combinedOvOpacity,
                         width: baseSize,
                         height: baseSize,
                         objectFit: 'contain',
@@ -2635,7 +2778,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                     style={{
                       position: 'absolute',
                       ...posStyle,
-                      opacity: ovAnim.opacity,
+                      opacity: combinedOvOpacity,
                       fontFamily:
                         ov.overlayFontFamily ||
                         "'Space Grotesk', 'Khmer OS Siemreap', sans-serif",
@@ -3305,6 +3448,192 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                         </span>
                       </div>
                     )}
+
+                    {(selectedClip.track === 'video' || selectedClip.track === 'text' || selectedClip.track === 'overlay') && (() => {
+                      const localElapsed = Number(
+                        Math.max(0, Math.min(selectedClip.durationSec, playhead - selectedClip.startSec)).toFixed(2)
+                      );
+                      const kfList = selectedClip.keyframes || [];
+                      const curKfVal = interpolateClipKeyframes(kfList, localElapsed);
+                      const kfOnPlayhead = findKeyframeAtTime(kfList, localElapsed, 0.12);
+                      const prevKf = [...kfList].reverse().find((k) => k.timeSec < localElapsed - 0.12);
+                      const nextKf = kfList.find((k) => k.timeSec > localElapsed + 0.12);
+
+                      return (
+                        <div
+                          style={{
+                            padding: 10,
+                            borderRadius: 10,
+                            background: 'rgba(154, 242, 193, 0.055)',
+                            border: '1px solid rgba(154, 242, 193, 0.22)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 8,
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                            <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                              <Diamond size={11} fill="currentColor" /> Keyframe Scale ({kfList.length})
+                            </span>
+                            <div style={{ display: 'flex', gap: 3 }}>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                style={{ padding: '2px 5px', fontSize: 10 }}
+                                disabled={!prevKf}
+                                onClick={() => prevKf && setPlayhead(Number((selectedClip.startSec + prevKf.timeSec).toFixed(2)))}
+                                title="Jump to previous keyframe"
+                              >
+                                ◀
+                              </button>
+                              <button
+                                type="button"
+                                className={kfOnPlayhead ? 'btn btn-danger btn-sm' : 'btn btn-primary btn-sm'}
+                                style={{ padding: '2px 7px', fontSize: 10 }}
+                                onClick={() => handleToggleKeyframeAtPlayhead(selectedClip)}
+                                title="Add or remove Keyframe at Playhead (Shift+K)"
+                              >
+                                {kfOnPlayhead ? '− ◆' : '+ ◆'}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                style={{ padding: '2px 5px', fontSize: 10 }}
+                                disabled={!nextKf}
+                                onClick={() => nextKf && setPlayhead(Number((selectedClip.startSec + nextKf.timeSec).toFixed(2)))}
+                                title="Jump to next keyframe"
+                              >
+                                ▶
+                              </button>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label style={{ fontSize: 10.5, color: 'var(--text-secondary)', display: 'flex', justifyContent: 'space-between' }}>
+                              <span>Key Scale</span>
+                              <span style={{ fontFamily: 'var(--mono)', color: 'var(--accent)' }}>
+                                {Math.round(curKfVal.scale * 100)}%
+                              </span>
+                            </label>
+                            <input
+                              type="range"
+                              min={0.3}
+                              max={3}
+                              step={0.05}
+                              value={curKfVal.scale}
+                              onChange={(e) =>
+                                handleUpdateClipKeyframeValue(selectedClip, { scale: Number(e.target.value) })
+                              }
+                              style={{ width: '100%' }}
+                            />
+                          </div>
+
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                            <div>
+                              <label style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                                Pos X ({curKfVal.xPercent}%)
+                              </label>
+                              <input
+                                type="range"
+                                min={-50}
+                                max={50}
+                                step={1}
+                                value={curKfVal.xPercent}
+                                onChange={(e) =>
+                                  handleUpdateClipKeyframeValue(selectedClip, { xPercent: Number(e.target.value) })
+                                }
+                                style={{ width: '100%' }}
+                              />
+                            </div>
+                            <div>
+                              <label style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                                Pos Y ({curKfVal.yPercent}%)
+                              </label>
+                              <input
+                                type="range"
+                                min={-50}
+                                max={50}
+                                step={1}
+                                value={curKfVal.yPercent}
+                                onChange={(e) =>
+                                  handleUpdateClipKeyframeValue(selectedClip, { yPercent: Number(e.target.value) })
+                                }
+                                style={{ width: '100%' }}
+                              />
+                            </div>
+                            <div>
+                              <label style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                                Rotate ({curKfVal.rotationDeg}°)
+                              </label>
+                              <input
+                                type="range"
+                                min={-180}
+                                max={180}
+                                step={1}
+                                value={curKfVal.rotationDeg}
+                                onChange={(e) =>
+                                  handleUpdateClipKeyframeValue(selectedClip, { rotationDeg: Number(e.target.value) })
+                                }
+                                style={{ width: '100%' }}
+                              />
+                            </div>
+                            <div>
+                              <label style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                                Opacity ({Math.round(curKfVal.opacity * 100)}%)
+                              </label>
+                              <input
+                                type="range"
+                                min={0}
+                                max={1}
+                                step={0.05}
+                                value={curKfVal.opacity}
+                                onChange={(e) =>
+                                  handleUpdateClipKeyframeValue(selectedClip, { opacity: Number(e.target.value) })
+                                }
+                                style={{ width: '100%' }}
+                              />
+                            </div>
+                          </div>
+
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
+                            {(
+                              [
+                                ['zoom-in', 'Zoom In'],
+                                ['zoom-out', 'Zoom Out'],
+                                ['pan-scale', 'Pan+Scale'],
+                                ['beat-pulse', 'Beat Pulse'],
+                                ['spin-pop', 'Spin Pop'],
+                              ] as Array<[KeyframePresetId, string]>
+                            ).map(([id, lbl]) => (
+                              <button
+                                key={id}
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                style={{ fontSize: 9.5, padding: '4px 2px' }}
+                                onClick={() => handleApplyKeyframePreset(selectedClip, id)}
+                              >
+                                ◆ {lbl}
+                              </button>
+                            ))}
+                            {kfList.length > 0 && (
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                style={{ fontSize: 9.5, padding: '4px 2px', color: '#FCA5A5' }}
+                                onClick={() => {
+                                  commitClips(
+                                    clips.map((c) => (c.id === selectedClip.id ? { ...c, keyframes: [] } : c))
+                                  );
+                                  flashCutNotice('Cleared all keyframes on clip.');
+                                }}
+                              >
+                                Clear ◆
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     {(selectedClip.track === 'video' || selectedClip.track === 'audio' || selectedClip.track === 'sfx') && (
                       <div>
@@ -4042,6 +4371,13 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             <Snowflake size={12} color="#38bdf8" /> Freeze
           </button>
           <button
+            className="btn btn-ai btn-sm"
+            onClick={() => handleToggleKeyframeAtPlayhead()}
+            title="Add or Remove Scale/Position Keyframe ◆ at Playhead (Shift+K)"
+          >
+            <Diamond size={11} color="#FDE047" fill="#FDE047" /> Keyframe
+          </button>
+          <button
             className="btn btn-secondary btn-sm"
             disabled={!selectedClip}
             onClick={handleRippleDelete}
@@ -4593,6 +4929,39 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                               {clip.transition}
                             </span>
                           )}
+
+                          {/* CapCut Pro Draggable Keyframe Diamonds (◆) right on the clip bar! */}
+                          {clip.keyframes &&
+                            clip.keyframes.length > 0 &&
+                            clip.keyframes.map((kf) => {
+                              const isCurrentKf =
+                                Math.abs(playhead - (clip.startSec + kf.timeSec)) <= 0.14;
+                              return (
+                                <button
+                                  key={kf.id}
+                                  type="button"
+                                  onMouseDown={(e) => startDragKeyframeDiamond(e, clip, kf.id, kf.timeSec)}
+                                  title={`Keyframe ◆ at ${formatTimecode(clip.startSec + kf.timeSec)} · Scale ${Math.round(kf.scale * 100)}% (Drag to move)`}
+                                  style={{
+                                    position: 'absolute',
+                                    left: Math.max(8, Math.min(clipWidthPx - 16, kf.timeSec * pxPerSec - 5)),
+                                    bottom: 2,
+                                    width: 10,
+                                    height: 10,
+                                    padding: 0,
+                                    borderRadius: 2,
+                                    transform: 'rotate(45deg)',
+                                    border: isCurrentKf ? '1.5px solid #FFFFFF' : '1px solid #090D16',
+                                    background: isCurrentKf ? '#FDE047' : '#9AF2C1',
+                                    boxShadow: isCurrentKf
+                                      ? '0 0 8px rgba(253, 224, 71, 0.95)'
+                                      : '0 0 6px rgba(154, 242, 193, 0.85)',
+                                    cursor: 'ew-resize',
+                                    zIndex: 6,
+                                  }}
+                                />
+                              );
+                            })}
 
                           {/* Live Razor Blade Cut Line Preview */}
                           {isRazorOver && razorHover && (

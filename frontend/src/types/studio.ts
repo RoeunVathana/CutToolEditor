@@ -174,6 +174,23 @@ export type OverlayPlacement =
   | 'bottom-left'
   | 'bottom-right';
 
+export interface ClipKeyframe {
+  id: string;
+  /** Time offset in seconds from clip.startSec (0 .. clip.durationSec) */
+  timeSec: number;
+  /** Scale multiplier (1 = 100%, 0.3..3.0) */
+  scale: number;
+  /** Horizontal shift in percent of stage width (-60..60) */
+  xPercent: number;
+  /** Vertical shift in percent of stage height (-60..60) */
+  yPercent: number;
+  /** Rotation in degrees (-180..180) */
+  rotationDeg: number;
+  /** Opacity 0..1 */
+  opacity: number;
+  easing?: TransitionEasing;
+}
+
 export interface VideoClip {
   id: string;
   name: string;
@@ -201,6 +218,8 @@ export interface VideoClip {
   mediaUrl?: string;
   videoFit?: 'contain' | 'cover';
   videoScale?: number;
+  /** CapCut-style timeline keyframes for Scale, Position, Rotation & Opacity */
+  keyframes?: ClipKeyframe[];
   /** Image/Sticker/QR Picture-in-Picture overlay source on the text/overlay track */
   overlaySrc?: string;
   overlayPlacement?: OverlayPlacement;

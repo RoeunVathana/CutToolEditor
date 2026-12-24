@@ -9,11 +9,493 @@ export interface RemoveBgOptions {
   trimTransparent?: boolean; // Auto-crop empty transparent padding around cutout
 }
 
+export interface CutoutRefineOptions {
+  /** 0 - 100%: Photoshop "Decontaminate Colors" — recolors semi-transparent & halo edges using clean interior pixels */
+  decontaminate: number;
+  /** 0 - 100%: Targeted Cyan/Blue/Green/Red color spill killer along hair & ear boundaries */
+  spillSuppression: number;
+  /** -4 to +2 px: Shift Edge (negative contracts/shaves outer halo crust, positive expands) */
+  shiftEdgePx: number;
+  /** 0 to 4 px: Smooth anti-aliased alpha edge feathering */
+  featherPx: number;
+  /** Original image border backdrop color for targeted color spill removal */
+  backdropRgb?: [number, number, number];
+}
+
+export interface CutoutCompositeOptions {
+  cutoutDataUrl: string;
+  bgMode: 'transparent' | 'solid' | 'gradient' | 'photo';
+  bgColor?: string;
+  bgGradient?: string;
+  bgPhotoUrl?: string;
+  bgBlurPx?: number;
+  outlinePx?: number;
+  outlineColor?: string;
+  dropShadow?: boolean;
+  trimTransparent?: boolean;
+}
+
 export interface RemoveBgResult {
   dataUrl: string;
+  /** Raw un-refined AI cutout PNG so user can adjust halo/edge/feather sliders instantly without re-running AI */
+  rawCutoutDataUrl?: string;
   removedPercent: number;
   sampledHex: string;
+  backdropRgb?: [number, number, number];
   engine: 'ai-neural' | 'studio-matte';
+}
+
+export const DEFAULT_PORTRAIT_REFINE: CutoutRefineOptions = {
+  decontaminate: 88,
+  spillSuppression: 92,
+  shiftEdgePx: -1,
+  featherPx: 1,
+};
+
+/**
+ * Photoshop "Select & Mask"-grade RGBA refinement pipeline:
+ * 1. Shift Edge (smooth morphological contract/expand to shave off outer fringe crust)
+ * 2. Orphan dust removal + edge-only Gaussian feathering
+ * 3. Multi-ring BFS distance map (`0..6px` inward from transparency)
+ * 4. Targeted Cyan / Blue / Green / Red backdrop spill suppression (kills blue ID-photo hair halo!)
+ * 5. Interior-sampled Color Decontamination (recolors outer hair & ear fringe to natural hair/skin color!)
+ */
+export function refineCutoutRgba(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  options: CutoutRefineOptions
+): void {
+  const total = width * height;
+  if (total === 0 || width < 4 || height < 4) return;
+
+  const shiftPx = Math.max(-4, Math.min(2, Math.round(options.shiftEdgePx || 0)));
+  const featherPx = Math.max(0, Math.min(4, Math.round(options.featherPx || 0)));
+  const deconStrength = Math.max(0, Math.min(100, options.decontaminate ?? 85)) / 100;
+  const spillStrength = Math.max(0, Math.min(100, options.spillSuppression ?? 90)) / 100;
+
+  // 1. Shift Edge (contract negative = erode halo crust; positive = gently dilate)
+  const alpha = new Uint8Array(total);
+  for (let i = 0; i < total; i += 1) alpha[i] = data[i * 4 + 3];
+
+  if (shiftPx < 0) {
+    const passes = Math.abs(shiftPx);
+    for (let step = 0; step < passes; step += 1) {
+      const prev = new Uint8Array(alpha);
+      for (let y = 1; y < height - 1; y += 1) {
+        const row = y * width;
+        for (let x = 1; x < width - 1; x += 1) {
+          const idx = row + x;
+          if (prev[idx] === 0) continue;
+          const minN = Math.min(
+            prev[idx - 1],
+            prev[idx + 1],
+            prev[idx - width],
+            prev[idx + width],
+            prev[idx - width - 1],
+            prev[idx - width + 1],
+            prev[idx + width - 1],
+            prev[idx + width + 1]
+          );
+          if (minN < prev[idx]) {
+            // Smooth fractional erosion keeps hair silky instead of blocky
+            alpha[idx] = Math.round(prev[idx] * 0.18 + minN * 0.82);
+          }
+        }
+      }
+    }
+  } else if (shiftPx > 0) {
+    for (let step = 0; step < shiftPx; step += 1) {
+      const prev = new Uint8Array(alpha);
+      for (let y = 1; y < height - 1; y += 1) {
+        const row = y * width;
+        for (let x = 1; x < width - 1; x += 1) {
+          const idx = row + x;
+          if (prev[idx] === 255) continue;
+          const maxN = Math.max(
+            prev[idx - 1],
+            prev[idx + 1],
+            prev[idx - width],
+            prev[idx + width]
+          );
+          if (maxN > prev[idx]) {
+            alpha[idx] = Math.round(prev[idx] * 0.35 + maxN * 0.65);
+          }
+        }
+      }
+    }
+  }
+
+  // 2. Kill isolated floating dust + edge-only silky Gaussian feathering
+  const alphaWork = new Uint8Array(alpha);
+  for (let pass = 0; pass < Math.max(1, featherPx); pass += 1) {
+    const src = new Uint8Array(alphaWork);
+    for (let y = 1; y < height - 1; y += 1) {
+      const row = y * width;
+      for (let x = 1; x < width - 1; x += 1) {
+        const idx = row + x;
+        const a = src[idx];
+        const n0 = src[idx - width - 1];
+        const n1 = src[idx - width];
+        const n2 = src[idx - width + 1];
+        const n3 = src[idx - 1];
+        const n5 = src[idx + 1];
+        const n6 = src[idx + width - 1];
+        const n7 = src[idx + width];
+        const n8 = src[idx + width + 1];
+
+        const tCount =
+          (n0 < 20 ? 1 : 0) +
+          (n1 < 20 ? 1 : 0) +
+          (n2 < 20 ? 1 : 0) +
+          (n3 < 20 ? 1 : 0) +
+          (n5 < 20 ? 1 : 0) +
+          (n6 < 20 ? 1 : 0) +
+          (n7 < 20 ? 1 : 0) +
+          (n8 < 20 ? 1 : 0);
+
+        if (pass === 0 && a > 0 && tCount >= 7) {
+          alphaWork[idx] = 0;
+          continue;
+        }
+        if (featherPx > 0 && ((a > 0 && a < 255) || (a === 255 && tCount >= 1))) {
+          const blurred = (n0 + n2 + n6 + n8 + 2 * (n1 + n3 + n5 + n7) + 4 * a) / 16;
+          alphaWork[idx] = Math.round(a * 0.35 + blurred * 0.65);
+        }
+      }
+    }
+  }
+
+  for (let i = 0; i < total; i += 1) {
+    // Clean very faint ghost alpha (< 10) to pure transparent
+    const cleanA = alphaWork[i] < 10 ? 0 : alphaWork[i];
+    data[i * 4 + 3] = cleanA;
+    alphaWork[i] = cleanA;
+  }
+
+  if (deconStrength <= 0 && spillStrength <= 0) return;
+
+  // 3. Multi-ring BFS distance map from transparency (`0` = transparent, `1..6` = pixels inward)
+  const MAX_RING = 6;
+  const distMap = new Uint8Array(total);
+  distMap.fill(MAX_RING + 1);
+  const queue = new Int32Array(total);
+  let qHead = 0;
+  let qTail = 0;
+
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const idx = row + x;
+      if (alphaWork[idx] < 24 || x === 0 || y === 0 || x === width - 1 || y === height - 1) {
+        if (alphaWork[idx] < 24) {
+          distMap[idx] = 0;
+          queue[qTail++] = idx;
+        }
+      }
+    }
+  }
+
+  while (qHead < qTail) {
+    const p = queue[qHead++];
+    const d = distMap[p];
+    if (d >= MAX_RING) continue;
+    const x = p % width;
+    const y = (p - x) / width;
+    const nextD = d + 1;
+    if (x > 0 && distMap[p - 1] > nextD) {
+      distMap[p - 1] = nextD;
+      queue[qTail++] = p - 1;
+    }
+    if (x < width - 1 && distMap[p + 1] > nextD) {
+      distMap[p + 1] = nextD;
+      queue[qTail++] = p + 1;
+    }
+    if (y > 0 && distMap[p - width] > nextD) {
+      distMap[p - width] = nextD;
+      queue[qTail++] = p - width;
+    }
+    if (y < height - 1 && distMap[p + width] > nextD) {
+      distMap[p + width] = nextD;
+      queue[qTail++] = p + width;
+    }
+  }
+
+  // 4. Identify backdrop spill type (ID Cyan/Blue, Green Screen, Red, or Bright White)
+  const bg = options.backdropRgb;
+  const isCyanBlueBackdrop = Boolean(bg && bg[2] > bg[0] + 24 && (bg[2] + bg[1]) * 0.5 > bg[0] + 20);
+  const isGreenBackdrop = Boolean(bg && bg[1] > bg[0] + 24 && bg[1] > bg[2] + 24);
+  const isRedBackdrop = Boolean(bg && bg[0] > bg[2] + 35 && bg[0] > bg[1] + 25);
+
+  const snapshot = new Uint8ClampedArray(data);
+  const haloMaxRing = Math.max(2, Math.min(5, Math.round(2 + deconStrength * 3)));
+
+  // 5. Targeted Chroma Spill Killer + Interior-Sampled Color Decontamination
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const idx = row + x;
+      const off = idx * 4;
+      const a = snapshot[off + 3];
+      if (a === 0) continue;
+
+      const d = distMap[idx];
+      const inHaloBand = d <= haloMaxRing || a < 248;
+      if (!inHaloBand) continue;
+
+      let r = snapshot[off];
+      let g = snapshot[off + 1];
+      let b = snapshot[off + 2];
+
+      // 5a. Targeted Chroma Spill Neutralization (kills bright cyan/blue halo on black hair & ears!)
+      if (spillStrength > 0) {
+        const edgeWeight = a < 235 ? 1 : Math.max(0.25, 1 - (d - 1) / (haloMaxRing + 0.5));
+        const sp = spillStrength * edgeWeight;
+
+        // Works both when cyan/blue backdrop is detected AND generically on obvious cyan fringe near transparent edges
+        const cyanExcess = b - r;
+        const greenCyanExcess = g - r;
+        if ((isCyanBlueBackdrop || (!bg && cyanExcess > 24)) && cyanExcess > 10) {
+          const targetB = Math.min(b, Math.max(r, g * 0.85) + 4);
+          b = Math.round(b * (1 - sp) + targetB * sp);
+          if (greenCyanExcess > 12) {
+            const targetG = Math.min(g, r + 6);
+            g = Math.round(g * (1 - sp * 0.85) + targetG * sp * 0.85);
+          }
+          // If outer semi-transparent edge pixel is strongly cyan-tinted dark hair, tighten luminance slightly
+          if (d <= 2 && cyanExcess > 38) {
+            const dim = 1 - sp * 0.28;
+            r = Math.round(r * dim);
+            g = Math.round(g * dim);
+            b = Math.round(b * dim);
+          }
+        } else if (isGreenBackdrop && g > Math.max(r, b) + 10) {
+          const targetG = Math.max(r, b) + 2;
+          g = Math.round(g * (1 - sp) + targetG * sp);
+        } else if (isRedBackdrop && r > Math.max(g, b) + 22 && d <= 2) {
+          const targetR = Math.max(g, b) + 10;
+          r = Math.round(r * (1 - sp * 0.65) + targetR * sp * 0.65);
+        }
+      }
+
+      // 5b. Interior-Sampled Decontamination (replace halo RGB with nearest clean deep-interior color!)
+      if (deconStrength > 0) {
+        let sumR = 0;
+        let sumG = 0;
+        let sumB = 0;
+        let wSum = 0;
+        const searchR = 4;
+
+        for (let dy = -searchR; dy <= searchR; dy += 1) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= height) continue;
+          const nRow = ny * width;
+          for (let dx = -searchR; dx <= searchR; dx += 1) {
+            const nx = x + dx;
+            if (nx < 0 || nx >= width) continue;
+            const nIdx = nRow + nx;
+            // Require true clean interior pixel (away from transparency halo!)
+            if (distMap[nIdx] < 3 || snapshot[nIdx * 4 + 3] < 245) continue;
+            const nOff = nIdx * 4;
+            const nr = snapshot[nOff];
+            const ng = snapshot[nOff + 1];
+            const nb = snapshot[nOff + 2];
+
+            // Skip interior pixels that still resemble the backdrop color
+            if (bg && perceptualDistance(nr, ng, nb, bg[0], bg[1], bg[2]) < 52) continue;
+            // Skip bright cyan spill pixels even if deep
+            if (isCyanBlueBackdrop && nb - nr > 34 && (nb + ng) * 0.5 - nr > 28) continue;
+
+            const w = 1 / (1 + dx * dx + dy * dy);
+            sumR += nr * w;
+            sumG += ng * w;
+            sumB += nb * w;
+            wSum += w;
+          }
+        }
+
+        if (wSum > 0) {
+          const cleanR = sumR / wSum;
+          const cleanG = sumG / wSum;
+          const cleanB = sumB / wSum;
+          const bgSimilarity = bg ? perceptualDistance(r, g, b, bg[0], bg[1], bg[2]) : 999;
+          const baseBlend =
+            a < 210
+              ? 0.94
+              : d <= 1
+                ? 0.88
+                : d === 2
+                  ? bgSimilarity < 120
+                    ? 0.82
+                    : 0.55
+                  : bgSimilarity < 110
+                    ? 0.62
+                    : 0.25;
+          const blend = Math.min(0.96, baseBlend * deconStrength);
+          r = Math.round(r * (1 - blend) + cleanR * blend);
+          g = Math.round(g * (1 - blend) + cleanG * blend);
+          b = Math.round(b * (1 - blend) + cleanB * blend);
+        }
+      }
+
+      data[off] = Math.max(0, Math.min(255, r));
+      data[off + 1] = Math.max(0, Math.min(255, g));
+      data[off + 2] = Math.max(0, Math.min(255, b));
+    }
+  }
+}
+
+/**
+ * Re-run fast client-side Photoshop edge refinement (Decontaminate, Spill Kill, Shift Edge, Feather)
+ * on an already-computed raw cutout PNG in ~15-40ms without re-running the AI neural network!
+ */
+export async function refineCutoutDataUrl(
+  rawCutoutDataUrl: string,
+  options: CutoutRefineOptions & { trimTransparent?: boolean }
+): Promise<string> {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  await new Promise<void>((resolve, reject) => {
+    img.onload = () => resolve();
+    img.onerror = () => reject(new Error('Could not load cutout for refinement.'));
+    img.src = rawCutoutDataUrl;
+  });
+
+  const width = img.naturalWidth || 400;
+  const height = img.naturalHeight || 400;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return rawCutoutDataUrl;
+
+  ctx.drawImage(img, 0, 0, width, height);
+  const imageData = ctx.getImageData(0, 0, width, height);
+  refineCutoutRgba(imageData.data, width, height, options);
+  ctx.putImageData(imageData, 0, 0);
+
+  const finalCanvas = options.trimTransparent ? cropTransparentPadding(canvas) : canvas;
+  return finalCanvas.toDataURL('image/png');
+}
+
+/**
+ * Composite a refined transparent cutout with optional Sticker Outline, Studio Drop Shadow,
+ * and Replacement Background (Transparent / Solid ID Color / Luxury Gradient / Custom Photo + DSLR Blur).
+ */
+export async function composeCutoutWithEffects(opts: CutoutCompositeOptions): Promise<string> {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  await new Promise<void>((resolve, reject) => {
+    img.onload = () => resolve();
+    img.onerror = () => reject(new Error('Could not load cutout for compositing.'));
+    img.src = opts.cutoutDataUrl;
+  });
+
+  const pad = Math.max(opts.outlinePx || 0, opts.dropShadow ? 22 : 0);
+  const w = (img.naturalWidth || 400) + pad * 2;
+  const h = (img.naturalHeight || 400) + pad * 2;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return opts.cutoutDataUrl;
+
+  // 1. Optional Background Replacement
+  if (opts.bgMode === 'solid' && opts.bgColor) {
+    ctx.fillStyle = opts.bgColor;
+    ctx.fillRect(0, 0, w, h);
+  } else if (opts.bgMode === 'gradient' && opts.bgGradient) {
+    const colors = opts.bgGradient.match(/#[0-9a-fA-F]{3,8}|rgba?\([^)]+\)/g) || ['#0f172a', '#312e81'];
+    const grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, colors[0] || '#0f172a');
+    grad.addColorStop(1, colors[colors.length - 1] || '#312e81');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+  } else if (opts.bgMode === 'photo' && opts.bgPhotoUrl) {
+    const bgImg = new Image();
+    bgImg.crossOrigin = 'anonymous';
+    await new Promise<void>((resolve) => {
+      bgImg.onload = () => resolve();
+      bgImg.onerror = () => resolve();
+      bgImg.src = opts.bgPhotoUrl || '';
+    });
+    if (bgImg.naturalWidth > 0) {
+      ctx.save();
+      if ((opts.bgBlurPx || 0) > 0) {
+        ctx.filter = `blur(${opts.bgBlurPx}px)`;
+      }
+      const scale = Math.max((w + 32) / bgImg.naturalWidth, (h + 32) / bgImg.naturalHeight);
+      const dw = bgImg.naturalWidth * scale;
+      const dh = bgImg.naturalHeight * scale;
+      ctx.drawImage(bgImg, (w - dw) / 2, (h - dh) / 2, dw, dh);
+      ctx.restore();
+    }
+  }
+
+  // 2. Optional Studio Drop Shadow
+  if (opts.dropShadow) {
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 12;
+    ctx.drawImage(img, pad, pad);
+    ctx.restore();
+  }
+
+  // 3. Optional Crisp Sticker Outline (multi-angle silhouette stroke!)
+  const outlinePx = Math.max(0, Math.min(24, Math.round(opts.outlinePx || 0)));
+  if (outlinePx > 0) {
+    const tint = document.createElement('canvas');
+    tint.width = img.naturalWidth || 400;
+    tint.height = img.naturalHeight || 400;
+    const tCtx = tint.getContext('2d');
+    if (tCtx) {
+      tCtx.drawImage(img, 0, 0);
+      tCtx.globalCompositeOperation = 'source-in';
+      tCtx.fillStyle = opts.outlineColor || '#FFFFFF';
+      tCtx.fillRect(0, 0, tint.width, tint.height);
+
+      const steps = Math.max(16, outlinePx * 3);
+      for (let i = 0; i < steps; i += 1) {
+        const ang = (i / steps) * Math.PI * 2;
+        ctx.drawImage(tint, pad + Math.cos(ang) * outlinePx, pad + Math.sin(ang) * outlinePx);
+      }
+    }
+  }
+
+  // 4. Draw crisp foreground subject on top
+  ctx.drawImage(img, pad, pad);
+
+  const outCanvas = opts.trimTransparent && opts.bgMode === 'transparent'
+    ? cropTransparentPadding(canvas)
+    : canvas;
+  return outCanvas.toDataURL('image/png');
+}
+
+async function detectImageBorderBackdropRgb(imageSrc: string): Promise<[number, number, number] | undefined> {
+  try {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error('load failed'));
+      img.src = imageSrc;
+    });
+    const w = Math.min(256, img.naturalWidth || 256);
+    const h = Math.min(256, img.naturalHeight || 256);
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+    if (!ctx) return undefined;
+    ctx.drawImage(img, 0, 0, w, h);
+    const palette = sampleEdgePalette(ctx.getImageData(0, 0, w, h).data, w, h);
+    return palette[0];
+  } catch {
+    return undefined;
+  }
 }
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -582,30 +1064,37 @@ export async function removeImageBackground(
 }
 
 /**
- * True AI Neural Segmentation (@imgly/background-removal via ONNX/WASM in browser).
- * Produces Photoshop / remove.bg-grade hair, portrait, and complex scene cutouts.
+ * True AI Neural Segmentation (@imgly/background-removal via ONNX/WASM in browser)
+ * PLUS automatic Photoshop-grade Color Decontamination, Cyan/Green Spill Suppression,
+ * and Edge Matte Refinement so hair, ears & ID portraits have ZERO blue/white halo!
  */
 export async function removeImageBackgroundAI(
   imageSrc: string,
   onProgress?: (status: string, percent: number) => void,
-  trimTransparent = false
+  trimTransparent = false,
+  refineOverrides?: Partial<CutoutRefineOptions>
 ): Promise<RemoveBgResult> {
-  onProgress?.('Loading AI cutout engine…', 10);
-  const { removeBackground } = await import('@imgly/background-removal');
+  onProgress?.('Sampling backdrop & loading AI cutout engine…', 10);
+  const [backdropRgb, { removeBackground }] = await Promise.all([
+    detectImageBorderBackdropRgb(imageSrc),
+    import('@imgly/background-removal'),
+  ]);
 
   const blob = await removeBackground(imageSrc, {
     model: 'isnet_fp16',
-    output: { format: 'image/png', quality: 0.95 },
+    output: { format: 'image/png', quality: 0.98 },
     progress: (key, current, total) => {
       if (total > 0) {
-        const pct = Math.min(95, Math.max(12, Math.round((current / total) * 100)));
-        const label = key.includes('fetch') ? 'Downloading AI model (cached after 1st run)…' : 'AI segmenting subject…';
+        const pct = Math.min(88, Math.max(12, Math.round((current / total) * 88)));
+        const label = key.includes('fetch')
+          ? 'Downloading AI model (cached after 1st run)…'
+          : 'AI neural hair & subject segmentation…';
         onProgress?.(label, pct);
       }
     },
   });
 
-  onProgress?.('Refining transparent edges…', 96);
+  onProgress?.('Decontaminating color halo & refining hair edges…', 93);
 
   const rawDataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -614,40 +1103,21 @@ export async function removeImageBackgroundAI(
     reader.readAsDataURL(blob);
   });
 
-  if (!trimTransparent) {
-    return {
-      dataUrl: rawDataUrl,
-      removedPercent: 100,
-      sampledHex: 'AI Neural',
-      engine: 'ai-neural',
-    };
-  }
-
-  const img = new Image();
-  await new Promise<void>((resolve, reject) => {
-    img.onload = () => resolve();
-    img.onerror = () => reject(new Error('Failed to post-process AI cutout.'));
-    img.src = rawDataUrl;
+  const refinedUrl = await refineCutoutDataUrl(rawDataUrl, {
+    ...DEFAULT_PORTRAIT_REFINE,
+    ...refineOverrides,
+    backdropRgb,
+    trimTransparent,
   });
-  const canvas = document.createElement('canvas');
-  canvas.width = img.naturalWidth || 400;
-  canvas.height = img.naturalHeight || 400;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.drawImage(img, 0, 0);
-    const trimmed = cropTransparentPadding(canvas);
-    return {
-      dataUrl: trimmed.toDataURL('image/png'),
-      removedPercent: 100,
-      sampledHex: 'AI Neural',
-      engine: 'ai-neural',
-    };
-  }
+
+  onProgress?.('Studio HD Cutout ready!', 100);
 
   return {
-    dataUrl: rawDataUrl,
+    dataUrl: refinedUrl,
+    rawCutoutDataUrl: rawDataUrl,
     removedPercent: 100,
-    sampledHex: 'AI Neural',
+    sampledHex: backdropRgb ? rgbToHex(backdropRgb[0], backdropRgb[1], backdropRgb[2]) : 'AI Neural',
+    backdropRgb,
     engine: 'ai-neural',
   };
 }

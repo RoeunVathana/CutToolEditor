@@ -4,6 +4,7 @@ import {
   computeClipAnimationFrame,
   computeOverlayAnimationFrame,
   computeSourcePlaybackTime,
+  interpolateClipKeyframes,
 } from './videoCutEngine';
 import { computeKenBurnsTransform } from './designerToolkit';
 
@@ -256,21 +257,23 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
         t - activeVideo.startSec,
         activeVideo.durationSec
       );
+      const kf = interpolateClipKeyframes(activeVideo.keyframes, t - activeVideo.startSec);
       const kb = computeKenBurnsTransform(
         activeVideo.motion,
         (t - activeVideo.startSec) / Math.max(0.1, activeVideo.durationSec)
       );
       const userZoom = activeVideo.videoScale || 1;
-      const totalScale = anim.scale * kb.scale * userZoom;
-      const totalShiftX = ((anim.translateXPercent + kb.translateXPercent) / 100) * width;
-      const totalShiftY = ((anim.translateYPercent + kb.translateYPercent) / 100) * height;
+      const totalScale = anim.scale * kb.scale * userZoom * kf.scale;
+      const totalShiftX = ((anim.translateXPercent + kb.translateXPercent + kf.xPercent) / 100) * width;
+      const totalShiftY = ((anim.translateYPercent + kb.translateYPercent + kf.yPercent) / 100) * height;
+      const totalRot = anim.rotateDeg + kf.rotationDeg;
       ctx.save();
       if (anim.wipeRevealPercent < 99.5) {
         ctx.beginPath();
         ctx.rect(0, 0, (width * anim.wipeRevealPercent) / 100, height);
         ctx.clip();
       }
-      ctx.globalAlpha = anim.opacity;
+      ctx.globalAlpha = anim.opacity * kf.opacity;
       const combinedFilters = [
         filterCss && filterCss !== 'none' ? filterCss : '',
         anim.blurPx > 0.05 ? `blur(${anim.blurPx}px)` : '',
@@ -279,8 +282,8 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
         .join(' ');
       ctx.filter = combinedFilters || 'none';
       ctx.translate(width / 2 + totalShiftX, height / 2 + totalShiftY);
-      if (Math.abs(anim.rotateDeg) > 0.01) {
-        ctx.rotate((anim.rotateDeg * Math.PI) / 180);
+      if (Math.abs(totalRot) > 0.01) {
+        ctx.rotate((totalRot * Math.PI) / 180);
       }
       ctx.scale(totalScale, totalScale);
       ctx.translate(-width / 2, -height / 2);
@@ -366,8 +369,9 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
 
     for (const ov of activeOverlays) {
       const ovAnim = computeOverlayAnimationFrame(ov.overlayAnimation, t - ov.startSec, ov.durationSec);
+      const ovKf = interpolateClipKeyframes(ov.keyframes, t - ov.startSec);
       const place = ov.overlayPlacement || (ov.overlaySrc ? 'top-right' : 'top');
-      const sc = ov.overlayScale || 1;
+      const sc = (ov.overlayScale || 1) * ovKf.scale;
 
       if (ov.overlayAnimation === 'credits-roll') {
         const lines =
@@ -396,8 +400,9 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
         continue;
       }
 
-      const animShiftX = (ovAnim.translateXPercent / 100) * width;
-      const animShiftY = (ovAnim.translateYPercent / 100) * height;
+      const animShiftX = ((ovAnim.translateXPercent + ovKf.xPercent) / 100) * width;
+      const animShiftY = ((ovAnim.translateYPercent + ovKf.yPercent) / 100) * height;
+      const ovFinalOpacity = ovAnim.opacity * ovKf.opacity;
       if (ov.overlaySrc) {
         const imgEl = imageMap.get(ov.overlaySrc);
         if (imgEl) {
@@ -415,7 +420,7 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
                 ? (height - box) / 2
                 : 20) + animShiftY;
           ctx.save();
-          ctx.globalAlpha = ovAnim.opacity;
+          ctx.globalAlpha = ovFinalOpacity;
           ctx.shadowColor = 'rgba(0,0,0,0.55)';
           ctx.shadowBlur = 14;
           ctx.drawImage(imgEl, ox, oy, box, box);
@@ -423,7 +428,7 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
         }
       } else {
         ctx.save();
-        ctx.globalAlpha = ovAnim.opacity;
+        ctx.globalAlpha = ovFinalOpacity;
         const fontPx = Math.max(22, Math.round(height * 0.052 * sc * ovAnim.scale));
         ctx.fillStyle = ov.overlayColor || '#FFFFFF';
         ctx.font = `800 ${fontPx}px ${ov.overlayFontFamily || '"Space Grotesk", "Khmer OS Siemreap", sans-serif'}`;

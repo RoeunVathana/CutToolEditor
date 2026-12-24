@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { VideoClip } from '../types/studio';
 import {
   applyTransitionEasing,
+  buildKeyframePreset,
   clampVideoDurationSec,
   computeClipAnimationFrame,
   computeFocalZoomScrollLeft,
@@ -10,8 +11,10 @@ import {
   computeSourcePlaybackTime,
   computeTransitionVisual,
   findCutTargetClip,
+  findKeyframeAtTime,
   findVideoCutJunctions,
   formatRulerMark,
+  interpolateClipKeyframes,
   minutesSecondsToSec,
   rippleDeleteClip,
   secToMinutesSeconds,
@@ -25,6 +28,7 @@ import {
   trimClipRight,
   trimLeftToPlayhead,
   trimRightToPlayhead,
+  upsertClipKeyframe,
 } from './videoCutEngine';
 
 const sampleClips: VideoClip[] = [
@@ -185,5 +189,31 @@ describe('videoCutEngine — CapCut-style splitting, trimming, ripple delete & p
     expect(computeRulerStepSec(200)).toEqual({ majorSec: 0.5, minorSec: 0.1 });
     expect(computeRulerStepSec(100)).toEqual({ majorSec: 1, minorSec: 0.25 });
     expect(formatRulerMark(4.5, true)).toBe('0:04.5');
+  });
+
+  it('interpolates CapCut Keyframes for Scale, Position, Rotation & Opacity and supports upsert/presets', () => {
+    const kfs = buildKeyframePreset('zoom-in', 4);
+    expect(kfs).toHaveLength(2);
+
+    const startVal = interpolateClipKeyframes(kfs, 0);
+    const midVal = interpolateClipKeyframes(kfs, 2);
+    const endVal = interpolateClipKeyframes(kfs, 4);
+    expect(startVal.scale).toBe(1);
+    expect(midVal.scale).toBeGreaterThan(1.2);
+    expect(midVal.scale).toBeLessThan(1.45);
+    expect(endVal.scale).toBe(1.45);
+
+    // Upsert near existing 0s updates instead of duplicating
+    const updated = upsertClipKeyframe(
+      kfs,
+      { id: 'new-id', timeSec: 0.05, scale: 1.15, xPercent: 5, yPercent: 0, rotationDeg: 0, opacity: 1 },
+      4
+    );
+    expect(updated).toHaveLength(2);
+    expect(updated[0].scale).toBe(1.15);
+    expect(findKeyframeAtTime(updated, 0.05)?.scale).toBe(1.15);
+
+    const pulse = buildKeyframePreset('beat-pulse', 4);
+    expect(pulse).toHaveLength(5);
   });
 });

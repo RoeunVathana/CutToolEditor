@@ -1,4 +1,10 @@
-import type { ClipTransition, OverlayAnimation, TransitionEasing, VideoClip } from '../types/studio';
+import type {
+  ClipKeyframe,
+  ClipTransition,
+  OverlayAnimation,
+  TransitionEasing,
+  VideoClip,
+} from '../types/studio';
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
@@ -662,4 +668,158 @@ export function computeRulerStepSec(pxPerSec: number): { majorSec: number; minor
   if (pxPerSec >= 8) return { majorSec: 10, minorSec: 5 };
   if (pxPerSec >= 4) return { majorSec: 30, minorSec: 10 };
   return { majorSec: 60, minorSec: 15 };
+}
+
+export interface KeyframeTransformValues {
+  scale: number;
+  xPercent: number;
+  yPercent: number;
+  rotationDeg: number;
+  opacity: number;
+}
+
+export const DEFAULT_KEYFRAME_VALUES: KeyframeTransformValues = {
+  scale: 1,
+  xPercent: 0,
+  yPercent: 0,
+  rotationDeg: 0,
+  opacity: 1,
+};
+
+/**
+ * CapCut Pro Keyframe Interpolation:
+ * Smoothly interpolates Scale, X/Y Position, Rotation, and Opacity across any number of
+ * timeline keyframes at `elapsedSec` (seconds from clip.startSec).
+ */
+export function interpolateClipKeyframes(
+  keyframes: ClipKeyframe[] | undefined,
+  elapsedSec: number
+): KeyframeTransformValues {
+  if (!keyframes || keyframes.length === 0) {
+    return { ...DEFAULT_KEYFRAME_VALUES };
+  }
+  const sorted = [...keyframes].sort((a, b) => a.timeSec - b.timeSec);
+  const first = sorted[0];
+  const last = sorted[sorted.length - 1];
+
+  if (elapsedSec <= first.timeSec) {
+    return {
+      scale: first.scale,
+      xPercent: first.xPercent,
+      yPercent: first.yPercent,
+      rotationDeg: first.rotationDeg,
+      opacity: first.opacity,
+    };
+  }
+  if (elapsedSec >= last.timeSec) {
+    return {
+      scale: last.scale,
+      xPercent: last.xPercent,
+      yPercent: last.yPercent,
+      rotationDeg: last.rotationDeg,
+      opacity: last.opacity,
+    };
+  }
+
+  for (let i = 0; i < sorted.length - 1; i += 1) {
+    const a = sorted[i];
+    const b = sorted[i + 1];
+    if (elapsedSec >= a.timeSec && elapsedSec <= b.timeSec) {
+      const span = Math.max(0.001, b.timeSec - a.timeSec);
+      const rawP = (elapsedSec - a.timeSec) / span;
+      const t = applyTransitionEasing(rawP, b.easing ?? 'smooth');
+      const clampedT = Math.max(0, Math.min(1, t));
+      return {
+        scale: Number((a.scale + (b.scale - a.scale) * t).toFixed(4)),
+        xPercent: Number((a.xPercent + (b.xPercent - a.xPercent) * t).toFixed(2)),
+        yPercent: Number((a.yPercent + (b.yPercent - a.yPercent) * t).toFixed(2)),
+        rotationDeg: Number((a.rotationDeg + (b.rotationDeg - a.rotationDeg) * t).toFixed(2)),
+        opacity: Number(Math.max(0, Math.min(1, a.opacity + (b.opacity - a.opacity) * clampedT)).toFixed(3)),
+      };
+    }
+  }
+
+  return { ...DEFAULT_KEYFRAME_VALUES };
+}
+
+/**
+ * Insert a new keyframe or update an existing keyframe within `toleranceSec` of `nextKf.timeSec`.
+ */
+export function upsertClipKeyframe(
+  keyframes: ClipKeyframe[] | undefined,
+  nextKf: ClipKeyframe,
+  clipDurationSec: number,
+  toleranceSec = 0.12
+): ClipKeyframe[] {
+  const clampedTime = round2(Math.max(0, Math.min(clipDurationSec, nextKf.timeSec)));
+  const normalized: ClipKeyframe = {
+    ...nextKf,
+    timeSec: clampedTime,
+    scale: Number(Math.max(0.25, Math.min(3.5, nextKf.scale)).toFixed(2)),
+    xPercent: Number(Math.max(-60, Math.min(60, nextKf.xPercent)).toFixed(1)),
+    yPercent: Number(Math.max(-60, Math.min(60, nextKf.yPercent)).toFixed(1)),
+    rotationDeg: Number(Math.max(-180, Math.min(180, nextKf.rotationDeg)).toFixed(1)),
+    opacity: Number(Math.max(0, Math.min(1, nextKf.opacity)).toFixed(2)),
+  };
+
+  const list = [...(keyframes || [])];
+  const existingIdx = list.findIndex((k) => Math.abs(k.timeSec - clampedTime) <= toleranceSec);
+  if (existingIdx >= 0) {
+    list[existingIdx] = { ...normalized, id: list[existingIdx].id };
+  } else {
+    list.push(normalized);
+  }
+  return list.sort((a, b) => a.timeSec - b.timeSec);
+}
+
+export function findKeyframeAtTime(
+  keyframes: ClipKeyframe[] | undefined,
+  elapsedSec: number,
+  toleranceSec = 0.12
+): ClipKeyframe | null {
+  if (!keyframes || keyframes.length === 0) return null;
+  return keyframes.find((k) => Math.abs(k.timeSec - elapsedSec) <= toleranceSec) || null;
+}
+
+export type KeyframePresetId = 'zoom-in' | 'zoom-out' | 'pan-scale' | 'beat-pulse' | 'spin-pop';
+
+export function buildKeyframePreset(preset: KeyframePresetId, durationSec: number): ClipKeyframe[] {
+  const dur = Math.max(0.5, round2(durationSec));
+  const mid = round2(dur * 0.5);
+  const q1 = round2(dur * 0.25);
+  const q3 = round2(dur * 0.75);
+  const now = Date.now();
+
+  switch (preset) {
+    case 'zoom-in':
+      return [
+        { id: `kf-${now}-1`, timeSec: 0, scale: 1, xPercent: 0, yPercent: 0, rotationDeg: 0, opacity: 1, easing: 'smooth' },
+        { id: `kf-${now}-2`, timeSec: dur, scale: 1.45, xPercent: 0, yPercent: 0, rotationDeg: 0, opacity: 1, easing: 'smooth' },
+      ];
+    case 'zoom-out':
+      return [
+        { id: `kf-${now}-1`, timeSec: 0, scale: 1.5, xPercent: 0, yPercent: 0, rotationDeg: 0, opacity: 1, easing: 'smooth' },
+        { id: `kf-${now}-2`, timeSec: dur, scale: 1, xPercent: 0, yPercent: 0, rotationDeg: 0, opacity: 1, easing: 'smooth' },
+      ];
+    case 'pan-scale':
+      return [
+        { id: `kf-${now}-1`, timeSec: 0, scale: 1.2, xPercent: -10, yPercent: 0, rotationDeg: 0, opacity: 1, easing: 'smooth' },
+        { id: `kf-${now}-2`, timeSec: mid, scale: 1.38, xPercent: 0, yPercent: -4, rotationDeg: 0, opacity: 1, easing: 'smooth' },
+        { id: `kf-${now}-3`, timeSec: dur, scale: 1.2, xPercent: 10, yPercent: 0, rotationDeg: 0, opacity: 1, easing: 'smooth' },
+      ];
+    case 'beat-pulse':
+      return [
+        { id: `kf-${now}-1`, timeSec: 0, scale: 1, xPercent: 0, yPercent: 0, rotationDeg: 0, opacity: 1, easing: 'snappy' },
+        { id: `kf-${now}-2`, timeSec: q1, scale: 1.24, xPercent: 0, yPercent: 0, rotationDeg: 0, opacity: 1, easing: 'bounce' },
+        { id: `kf-${now}-3`, timeSec: mid, scale: 1.02, xPercent: 0, yPercent: 0, rotationDeg: 0, opacity: 1, easing: 'smooth' },
+        { id: `kf-${now}-4`, timeSec: q3, scale: 1.26, xPercent: 0, yPercent: 0, rotationDeg: 0, opacity: 1, easing: 'bounce' },
+        { id: `kf-${now}-5`, timeSec: dur, scale: 1, xPercent: 0, yPercent: 0, rotationDeg: 0, opacity: 1, easing: 'smooth' },
+      ];
+    case 'spin-pop':
+      return [
+        { id: `kf-${now}-1`, timeSec: 0, scale: 0.65, xPercent: 0, yPercent: 0, rotationDeg: -16, opacity: 0.2, easing: 'bounce' },
+        { id: `kf-${now}-2`, timeSec: round2(Math.min(0.8, dur * 0.35)), scale: 1.15, xPercent: 0, yPercent: 0, rotationDeg: 0, opacity: 1, easing: 'bounce' },
+        { id: `kf-${now}-3`, timeSec: dur, scale: 1, xPercent: 0, yPercent: 0, rotationDeg: 0, opacity: 1, easing: 'smooth' },
+      ];
+  }
 }

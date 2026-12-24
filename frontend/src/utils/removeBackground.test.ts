@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { removeBackgroundFromRgba } from './removeBackground';
+import { refineCutoutRgba, removeBackgroundFromRgba } from './removeBackground';
 
 describe('removeBackgroundFromRgba (Real Pixel Background Removal)', () => {
   it('removes white border background while protecting a colored center subject and interior white highlight', () => {
@@ -150,5 +150,51 @@ describe('removeBackgroundFromRgba (Real Pixel Background Removal)', () => {
     // Fringe pixel should have its red channel lifted away from muddy dark halo toward gold
     const fringeOff = (2 * w + 4) * 4;
     expect(data[fringeOff]).toBeGreaterThan(120);
+  });
+
+  it('kills bright cyan/blue ID-photo halo around dark hair using refineCutoutRgba', () => {
+    const w = 14;
+    const h = 14;
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const off = (y * w + x) * 4;
+        const isHairCore = x >= 4 && x <= 9 && y >= 4 && y <= 9;
+        const isCyanHalo = x >= 2 && x <= 11 && y >= 2 && y <= 11 && !isHairCore;
+        if (isHairCore) {
+          // Natural jet-black hair interior
+          data[off] = 24;
+          data[off + 1] = 24;
+          data[off + 2] = 28;
+          data[off + 3] = 255;
+        } else if (isCyanHalo) {
+          // Contaminated cyan/blue ID backdrop halo pixel around hair
+          data[off] = 32;
+          data[off + 1] = 195;
+          data[off + 2] = 240;
+          data[off + 3] = 190;
+        } else {
+          // Removed transparent background
+          data[off + 3] = 0;
+        }
+      }
+    }
+
+    refineCutoutRgba(data, w, h, {
+      decontaminate: 90,
+      spillSuppression: 95,
+      shiftEdgePx: -1,
+      featherPx: 1,
+      backdropRgb: [0, 174, 239],
+    });
+
+    // Inner halo ring pixel (3, 7) must have its cyan/blue excess killed and pulled toward dark hair!
+    const haloOff = (7 * w + 3) * 4;
+    expect(data[haloOff + 2] - data[haloOff]).toBeLessThan(25);
+    expect(data[haloOff + 2]).toBeLessThan(90);
+    // Core hair remains completely opaque & natural
+    const coreOff = (7 * w + 7) * 4;
+    expect(data[coreOff + 3]).toBe(255);
+    expect(data[coreOff]).toBeLessThan(40);
   });
 });

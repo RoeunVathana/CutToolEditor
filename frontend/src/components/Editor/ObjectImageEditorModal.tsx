@@ -1,17 +1,27 @@
 import React, { useEffect, useState } from 'react';
 import {
   Check,
+  Download,
   Eraser,
+  Image as ImageIcon,
   Layers,
   RefreshCw,
   ShieldCheck,
   Sparkles,
   Undo2,
+  Upload,
+  Wand2,
   X,
 } from 'lucide-react';
 import type { CanvasLayer, ObjectEditRecord } from '../../types/studio';
 import { apiPost } from '../../services/apiClient';
-import { removeImageBackground, removeImageBackgroundAI } from '../../utils/removeBackground';
+import {
+  composeCutoutWithEffects,
+  DEFAULT_PORTRAIT_REFINE,
+  refineCutoutDataUrl,
+  removeImageBackground,
+  removeImageBackgroundAI,
+} from '../../utils/removeBackground';
 import { CutoutBrushCanvas } from './CutoutBrushCanvas';
 
 interface ObjectImageEditorModalProps {
@@ -32,6 +42,55 @@ interface VariationOption {
 
 const CHECKERBOARD_BG =
   'repeating-conic-gradient(#1f2735 0% 25%, #131924 0% 50%) 50% / 18px 18px';
+
+const STUDIO_SCENE_BACKGROUNDS: Array<{ id: string; label: string; url: string }> = [
+  {
+    id: 'softbox',
+    label: 'Studio Softbox',
+    url:
+      'data:image/svg+xml;utf8,' +
+      encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800"><defs><radialGradient id="g" cx="50%" cy="38%" r="70%"><stop offset="0%" stop-color="#F8FAFC"/><stop offset="55%" stop-color="#CBD5E1"/><stop offset="100%" stop-color="#64748B"/></radialGradient></defs><rect width="800" height="800" fill="url(#g)"/></svg>`
+      ),
+  },
+  {
+    id: 'office',
+    label: 'Modern Office',
+    url:
+      'data:image/svg+xml;utf8,' +
+      encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1E293B"/><stop offset="50%" stop-color="#334155"/><stop offset="100%" stop-color="#0F172A"/></linearGradient></defs><rect width="800" height="800" fill="url(#bg)"/><circle cx="180" cy="200" r="110" fill="#38BDF8" fill-opacity="0.22"/><circle cx="620" cy="180" r="140" fill="#9AF2C1" fill-opacity="0.18"/><circle cx="460" cy="540" r="160" fill="#BCA6FF" fill-opacity="0.15"/><rect x="80" y="90" width="220" height="420" rx="18" fill="#FFFFFF" fill-opacity="0.06"/><rect x="500" y="130" width="220" height="390" rx="18" fill="#FFFFFF" fill-opacity="0.05"/></svg>`
+      ),
+  },
+  {
+    id: 'sunset',
+    label: 'Golden Bokeh',
+    url:
+      'data:image/svg+xml;utf8,' +
+      encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#7C2D12"/><stop offset="50%" stop-color="#EA580C"/><stop offset="100%" stop-color="#FDE047"/></linearGradient></defs><rect width="800" height="800" fill="url(#bg)"/><circle cx="170" cy="210" r="95" fill="#FEF08A" fill-opacity="0.34"/><circle cx="610" cy="260" r="120" fill="#FDE68A" fill-opacity="0.28"/><circle cx="380" cy="580" r="140" fill="#FB923C" fill-opacity="0.35"/></svg>`
+      ),
+  },
+  {
+    id: 'aurora',
+    label: 'Aurora Stage',
+    url:
+      'data:image/svg+xml;utf8,' +
+      encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#060A14"/><stop offset="50%" stop-color="#0F172A"/><stop offset="100%" stop-color="#1E1B4B"/></linearGradient></defs><rect width="800" height="800" fill="url(#bg)"/><ellipse cx="220" cy="240" rx="220" ry="140" fill="#9AF2C1" fill-opacity="0.26"/><ellipse cx="600" cy="520" rx="240" ry="160" fill="#BCA6FF" fill-opacity="0.24"/></svg>`
+      ),
+  },
+];
+
+const ID_SOLID_PRESETS: Array<{ label: string; hex: string }> = [
+  { label: 'White', hex: '#FFFFFF' },
+  { label: 'ID Blue', hex: '#0095D9' },
+  { label: 'ID Royal', hex: '#1D4ED8' },
+  { label: 'ID Red', hex: '#C8102E' },
+  { label: 'Cream', hex: '#F5EFE6' },
+  { label: 'Gray', hex: '#CBD5E1' },
+  { label: 'Dark', hex: '#0F172A' },
+];
 
 export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
   layer,
@@ -67,9 +126,26 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
   const [drawSeedSrc, setDrawSeedSrc] = useState<string | null>(
     initialCutoutEngine === 'manual-draw' ? layer.src || null : null
   );
-  const [bgMode, setBgMode] = useState<'transparent' | 'solid' | 'gradient'>('transparent');
-  const [bgColor, setBgColor] = useState('#f5efe6');
+  const [bgMode, setBgMode] = useState<'transparent' | 'solid' | 'gradient' | 'photo'>('transparent');
+  const [bgColor, setBgColor] = useState('#0095D9');
   const [bgGradient, setBgGradient] = useState('linear-gradient(135deg, #0f172a 0%, #312e81 100%)');
+  const [bgPhotoUrl, setBgPhotoUrl] = useState(STUDIO_SCENE_BACKGROUNDS[0].url);
+  const [bgBlurPx, setBgBlurPx] = useState(4);
+  const [proofBg, setProofBg] = useState<'checker' | 'white' | 'dark' | 'blue' | 'red'>('checker');
+
+  // Photoshop-Grade Select & Mask Refinement Sliders (works LIVE on AI Neural & Studio Matte!)
+  const [decontaminate, setDecontaminate] = useState(DEFAULT_PORTRAIT_REFINE.decontaminate);
+  const [spillSuppression, setSpillSuppression] = useState(DEFAULT_PORTRAIT_REFINE.spillSuppression);
+  const [shiftEdgePx, setShiftEdgePx] = useState(DEFAULT_PORTRAIT_REFINE.shiftEdgePx);
+  const [edgeFeatherPx, setEdgeFeatherPx] = useState(DEFAULT_PORTRAIT_REFINE.featherPx);
+  const [outlinePx, setOutlinePx] = useState(0);
+  const [outlineColor, setOutlineColor] = useState('#FFFFFF');
+  const [cutoutShadow, setCutoutShadow] = useState(false);
+
+  // Raw un-refined AI cutout & sampled original border color for instant slider refinement
+  const [rawAiCutoutUrl, setRawAiCutoutUrl] = useState<string | null>(null);
+  const [detectedBackdropRgb, setDetectedBackdropRgb] = useState<[number, number, number] | undefined>(undefined);
+
   const [tolerance, setTolerance] = useState(40);
   const [softness, setSoftness] = useState(24);
   const [edgeChoke, setEdgeChoke] = useState(1);
@@ -83,7 +159,47 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
   const [aiProgressText, setAiProgressText] = useState<string>('');
   const [aiProgressPct, setAiProgressPct] = useState<number>(0);
   const [removingBg, setRemovingBg] = useState(false);
+  const [applyingComposite, setApplyingComposite] = useState(false);
   const [bgError, setBgError] = useState('');
+
+  // Instant ~20ms live Photoshop Edge Refine whenever sliders move after an AI Neural HD Cutout!
+  useEffect(() => {
+    if (target !== 'background' || cutoutEngine !== 'ai-neural' || !rawAiCutoutUrl) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void refineCutoutDataUrl(rawAiCutoutUrl, {
+        decontaminate,
+        spillSuppression,
+        shiftEdgePx,
+        featherPx: edgeFeatherPx,
+        backdropRgb: detectedBackdropRgb,
+        trimTransparent,
+      })
+        .then((refined) => {
+          if (cancelled) return;
+          setCutoutUrl(refined);
+          setBgStats(
+            `AI Portrait HD • Halo Kill ${decontaminate}% • Spill ${spillSuppression}% • Edge ${shiftEdgePx > 0 ? `+${shiftEdgePx}` : shiftEdgePx}px`
+          );
+        })
+        .catch(() => {});
+    }, 90);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    target,
+    cutoutEngine,
+    rawAiCutoutUrl,
+    detectedBackdropRgb,
+    decontaminate,
+    spillSuppression,
+    shiftEdgePx,
+    edgeFeatherPx,
+    trimTransparent,
+  ]);
 
   // Auto-preview live studio matte cutout whenever sliders change in Studio mode
   useEffect(() => {
@@ -152,12 +268,22 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
             setAiProgressText(text);
             setAiProgressPct(pct);
           },
-          trimTransparent
+          trimTransparent,
+          {
+            decontaminate,
+            spillSuppression,
+            shiftEdgePx,
+            featherPx: edgeFeatherPx,
+          }
         );
+        setRawAiCutoutUrl(res.rawCutoutDataUrl || res.dataUrl);
+        setDetectedBackdropRgb(res.backdropRgb);
         setCutoutUrl(res.dataUrl);
         setShowMask(false);
         setSplitPct(0);
-        setBgStats('AI Neural HD Cutout (ISNet) • Clean hair & portrait edges');
+        setBgStats(
+          `AI Portrait HD (ISNet) • Decontaminated ${decontaminate}% • Spill Kill ${spillSuppression}%`
+        );
       } else {
         const res = await removeImageBackground(sourceImage, {
           tolerance,
@@ -227,45 +353,94 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
   const activeVar = variations.find((v) => v.id === selectedVarId);
   const previewFilter = activeVar?.filterCss || (target === 'background' ? 'none' : 'brightness(1.04)');
 
+  const proofBackdropCss =
+    proofBg === 'white'
+      ? '#FFFFFF'
+      : proofBg === 'dark'
+        ? '#090D16'
+        : proofBg === 'blue'
+          ? '#0095D9'
+          : proofBg === 'red'
+            ? '#C8102E'
+            : CHECKERBOARD_BG;
+
   const stageBackdrop =
     target === 'background'
       ? bgMode === 'transparent'
-        ? CHECKERBOARD_BG
+        ? proofBackdropCss
         : bgMode === 'solid'
           ? bgColor
-          : bgGradient
+          : bgMode === 'gradient'
+            ? bgGradient
+            : '#0D1320'
       : '#131822';
 
-  const handleApply = () => {
-    const resolvedBgOverride =
-      target === 'background'
-        ? bgMode === 'transparent'
-          ? 'transparent'
-          : bgMode === 'solid'
-            ? bgColor
-            : bgGradient
-        : undefined;
+  const buildFinalCutoutUrl = async (): Promise<string | undefined> => {
+    if (!cutoutUrl) return undefined;
+    const needsComposite =
+      outlinePx > 0 || cutoutShadow || bgMode === 'solid' || bgMode === 'gradient' || bgMode === 'photo';
+    if (!needsComposite) return cutoutUrl;
+    return composeCutoutWithEffects({
+      cutoutDataUrl: cutoutUrl,
+      bgMode,
+      bgColor,
+      bgGradient,
+      bgPhotoUrl,
+      bgBlurPx,
+      outlinePx,
+      outlineColor,
+      dropShadow: cutoutShadow,
+      trimTransparent,
+    });
+  };
 
-    const edit: ObjectEditRecord = {
-      id: `oe-${Date.now()}`,
-      target,
-      subTarget:
-        target === 'person'
-          ? subTarget
-          : target === 'background'
-            ? 'background-replace'
-            : undefined,
-      mode: target === 'background' ? (cutoutUrl ? 'remove-bg' : 'replace-bg') : mode,
-      instruction,
-      strength,
-      appliedFilterCss: previewFilter === 'none' ? undefined : previewFilter,
-      backgroundOverride: resolvedBgOverride,
-      aiNote: bgStats || aiSummary || activeVar?.note,
-      enabled: true,
-    };
+  const handleDownloadCutoutPng = async () => {
+    const finalUrl = (await buildFinalCutoutUrl()) || cutoutUrl;
+    if (!finalUrl) return;
+    const a = document.createElement('a');
+    a.href = finalUrl;
+    a.download = `${layer.name.replace(/\s+/g, '-').toLowerCase()}-cutout.png`;
+    a.click();
+  };
 
-    onApplyEdit(layer.id, edit, cutoutUrl || undefined);
-    onClose();
+  const handleApply = async () => {
+    setApplyingComposite(true);
+    try {
+      const bakedCutoutUrl = await buildFinalCutoutUrl();
+      const resolvedBgOverride =
+        target === 'background'
+          ? bgMode === 'transparent'
+            ? 'transparent'
+            : bgMode === 'solid'
+              ? bgColor
+              : bgMode === 'gradient'
+                ? bgGradient
+                : 'transparent'
+          : undefined;
+
+      const edit: ObjectEditRecord = {
+        id: `oe-${Date.now()}`,
+        target,
+        subTarget:
+          target === 'person'
+            ? subTarget
+            : target === 'background'
+              ? 'background-replace'
+              : undefined,
+        mode: target === 'background' ? (bakedCutoutUrl ? 'remove-bg' : 'replace-bg') : mode,
+        instruction,
+        strength,
+        appliedFilterCss: previewFilter === 'none' ? undefined : previewFilter,
+        backgroundOverride: resolvedBgOverride,
+        aiNote: bgStats || aiSummary || activeVar?.note,
+        enabled: true,
+      };
+
+      onApplyEdit(layer.id, edit, bakedCutoutUrl || undefined);
+      onClose();
+    } finally {
+      setApplyingComposite(false);
+    }
   };
 
   useEffect(() => {
@@ -275,7 +450,7 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
         onClose();
       } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
         e.preventDefault();
-        handleApply();
+        void handleApply();
       }
     };
     window.addEventListener('keydown', onModalKey);
@@ -341,24 +516,51 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
               />
             ) : (
               <>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <span className="badge">
-                    {cutoutUrl ? 'Cutout Ready • Drag slider for Before / After' : `Before / After (${splitPct}%)`}
+                    {cutoutUrl ? 'Cutout Ready • Inspect Hair & Edges' : `Before / After (${splitPct}%)`}
                   </span>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-                    <input
-                      type="checkbox"
-                      checked={showMask}
-                      onChange={(e) => setShowMask(e.target.checked)}
-                    />
-                    Show mask guide
-                  </label>
+                  {target === 'background' && bgMode === 'transparent' ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                      <span style={{ fontSize: 10.5, color: 'var(--text-muted)', marginRight: 2 }}>
+                        Proof BG:
+                      </span>
+                      {(
+                        [
+                          ['checker', 'Grid'],
+                          ['white', 'White'],
+                          ['dark', 'Dark'],
+                          ['blue', 'ID Blue'],
+                          ['red', 'ID Red'],
+                        ] as const
+                      ).map(([id, lbl]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          className={proofBg === id ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                          style={{ padding: '2px 7px', fontSize: 10 }}
+                          onClick={() => setProofBg(id)}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+                      <input
+                        type="checkbox"
+                        checked={showMask}
+                        onChange={(e) => setShowMask(e.target.checked)}
+                      />
+                      Show mask guide
+                    </label>
+                  )}
                 </div>
 
                 <div
                   style={{
                     position: 'relative',
-                    height: 340,
+                    height: 360,
                     borderRadius: 12,
                     overflow: 'hidden',
                     background: stageBackdrop,
@@ -368,6 +570,23 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
                     justifyContent: 'center',
                   }}
                 >
+                  {/* Custom / Scene Photo Backdrop with Live DSLR Bokeh Blur */}
+                  {target === 'background' && bgMode === 'photo' && bgPhotoUrl && (
+                    <img
+                      src={bgPhotoUrl}
+                      alt="Replacement background"
+                      style={{
+                        position: 'absolute',
+                        inset: -16,
+                        width: 'calc(100% + 32px)',
+                        height: 'calc(100% + 32px)',
+                        objectFit: 'cover',
+                        filter: bgBlurPx > 0 ? `blur(${bgBlurPx}px)` : undefined,
+                        pointerEvents: 'none',
+                      }}
+                    />
+                  )}
+
                   {/* Original (Left side of split) */}
                   {sourceImage && (
                     <img
@@ -393,7 +612,15 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
                         maxHeight: '90%',
                         objectFit: 'contain',
                         position: 'absolute',
-                        filter: previewFilter,
+                        filter: [
+                          previewFilter !== 'none' ? previewFilter : '',
+                          outlinePx > 0
+                            ? `drop-shadow(${outlinePx}px 0 0 ${outlineColor}) drop-shadow(-${outlinePx}px 0 0 ${outlineColor}) drop-shadow(0 ${outlinePx}px 0 ${outlineColor}) drop-shadow(0 -${outlinePx}px 0 ${outlineColor})`
+                            : '',
+                          cutoutShadow ? 'drop-shadow(0 14px 24px rgba(0,0,0,0.52))' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ') || undefined,
                         clipPath: `inset(0 0 0 ${splitPct}%)`,
                       }}
                     />
@@ -736,8 +963,118 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
                       </div>
                     </>
                   ) : (
-                    <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                      Runs an in-browser <strong>ISNet AI neural network</strong> for studio-grade hair, portrait, and complex scene cutouts (first run downloads &amp; caches the model automatically).
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      {/* 1-Click Smart Studio Cutout Presets */}
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn btn-ai btn-sm"
+                          style={{ fontSize: 11 }}
+                          onClick={() => {
+                            setDecontaminate(92);
+                            setSpillSuppression(96);
+                            setShiftEdgePx(-1);
+                            setEdgeFeatherPx(1);
+                            setOutlinePx(0);
+                            setCutoutShadow(false);
+                            if (!rawAiCutoutUrl) void handleRemoveBackground('ai-neural');
+                          }}
+                        >
+                          <Wand2 size={11} color="var(--accent)" /> ID / Portrait HD
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ fontSize: 11 }}
+                          onClick={() => {
+                            setDecontaminate(85);
+                            setSpillSuppression(80);
+                            setShiftEdgePx(-1);
+                            setEdgeFeatherPx(1);
+                            setOutlinePx(10);
+                            setOutlineColor('#FFFFFF');
+                            setCutoutShadow(true);
+                            if (!rawAiCutoutUrl) void handleRemoveBackground('ai-neural');
+                          }}
+                        >
+                          <Sparkles size={11} color="var(--accent-secondary)" /> Sticker Cutout
+                        </button>
+                      </div>
+
+                      {/* Real-Time Photoshop "Select & Mask" Edge Refine Sliders */}
+                      <div
+                        style={{
+                          padding: 10,
+                          borderRadius: 10,
+                          background: 'rgba(154, 242, 193, 0.05)',
+                          border: '1px solid rgba(154, 242, 193, 0.2)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 8,
+                        }}
+                      >
+                        <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)', display: 'flex', justifyContent: 'space-between' }}>
+                          <span>Edge &amp; Hair Halo Killer (Live)</span>
+                          <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>Instant</span>
+                        </div>
+
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                          <div>
+                            <label style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
+                              Decontaminate ({decontaminate}%)
+                            </label>
+                            <input
+                              type="range"
+                              min={0}
+                              max={100}
+                              value={decontaminate}
+                              onChange={(e) => setDecontaminate(Number(e.target.value))}
+                              style={{ width: '100%' }}
+                            />
+                          </div>
+                          <div>
+                            <label style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
+                              Cyan/Green Spill ({spillSuppression}%)
+                            </label>
+                            <input
+                              type="range"
+                              min={0}
+                              max={100}
+                              value={spillSuppression}
+                              onChange={(e) => setSpillSuppression(Number(e.target.value))}
+                              style={{ width: '100%' }}
+                            />
+                          </div>
+                          <div>
+                            <label style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
+                              Shift Edge ({shiftEdgePx > 0 ? `+${shiftEdgePx}` : shiftEdgePx}px)
+                            </label>
+                            <input
+                              type="range"
+                              min={-4}
+                              max={2}
+                              step={1}
+                              value={shiftEdgePx}
+                              onChange={(e) => setShiftEdgePx(Number(e.target.value))}
+                              style={{ width: '100%' }}
+                            />
+                          </div>
+                          <div>
+                            <label style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
+                              Hair Feather ({edgeFeatherPx}px)
+                            </label>
+                            <input
+                              type="range"
+                              min={0}
+                              max={4}
+                              step={1}
+                              value={edgeFeatherPx}
+                              onChange={(e) => setEdgeFeatherPx(Number(e.target.value))}
+                              style={{ width: '100%' }}
+                            />
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   )}
 
@@ -752,25 +1089,61 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
                 </div>
 
                 <div className="panel-section">
-                  <div className="panel-title">3. New Background Fill</div>
+                  <div className="panel-title">3. New Background &amp; Sticker FX</div>
                   <div className="pill-tabs" style={{ width: '100%' }}>
-                    {(['transparent', 'solid', 'gradient'] as const).map((m) => (
+                    {(
+                      [
+                        ['transparent', 'None'],
+                        ['solid', 'ID Solid'],
+                        ['gradient', 'Gradient'],
+                        ['photo', 'Scene / Photo'],
+                      ] as const
+                    ).map(([m, lbl]) => (
                       <button
                         key={m}
                         className={`pill-tab${bgMode === m ? ' active' : ''}`}
-                        style={{ flex: 1, fontSize: 11.5, textTransform: 'capitalize' }}
+                        style={{ flex: 1, fontSize: 10.5, padding: '5px 3px' }}
                         onClick={() => setBgMode(m)}
                       >
-                        {m}
+                        {lbl}
                       </button>
                     ))}
                   </div>
 
                   {bgMode === 'solid' && (
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                      <input type="color" value={bgColor} onChange={(e) => setBgColor(e.target.value)} />
-                      <input className="input" value={bgColor} onChange={(e) => setBgColor(e.target.value)} />
-                    </div>
+                    <>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                        {ID_SOLID_PRESETS.map((p) => (
+                          <button
+                            key={p.label}
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{
+                              padding: '4px 7px',
+                              fontSize: 10.5,
+                              borderColor: bgColor.toLowerCase() === p.hex.toLowerCase() ? 'var(--accent)' : undefined,
+                            }}
+                            onClick={() => setBgColor(p.hex)}
+                          >
+                            <span
+                              style={{
+                                width: 10,
+                                height: 10,
+                                borderRadius: 999,
+                                background: p.hex,
+                                border: '1px solid rgba(255,255,255,0.4)',
+                                display: 'inline-block',
+                              }}
+                            />
+                            {p.label}
+                          </button>
+                        ))}
+                      </div>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                        <input type="color" value={bgColor} onChange={(e) => setBgColor(e.target.value)} />
+                        <input className="input" value={bgColor} onChange={(e) => setBgColor(e.target.value)} />
+                      </div>
+                    </>
                   )}
 
                   {bgMode === 'gradient' && (
@@ -780,6 +1153,8 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
                         ['Mint Glow', 'linear-gradient(135deg, #9AF2C1 0%, #BCA6FF 100%)'],
                         ['Warm Cream', 'linear-gradient(135deg, #FEF3C7 0%, #FDE68A 100%)'],
                         ['Sunset', 'linear-gradient(135deg, #F59E0B 0%, #EC4899 100%)'],
+                        ['Royal Studio', 'linear-gradient(135deg, #1E3A8A 0%, #0EA5E9 100%)'],
+                        ['Velvet Rose', 'linear-gradient(135deg, #4C0519 0%, #BE185D 100%)'],
                       ].map(([label, grad]) => (
                         <button
                           key={label}
@@ -788,9 +1163,9 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
                             padding: '8px 6px',
                             borderRadius: 7,
                             background: grad,
-                            color: label === 'Midnight' || label === 'Sunset' ? '#FFFFFF' : '#090C11',
+                            color: label === 'Warm Cream' || label === 'Mint Glow' ? '#090C11' : '#FFFFFF',
                             fontWeight: 700,
-                            fontSize: 11.5,
+                            fontSize: 11,
                             border: bgGradient === grad ? '2px solid #FFFFFF' : '1px solid transparent',
                           }}
                         >
@@ -799,6 +1174,119 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
                       ))}
                     </div>
                   )}
+
+                  {bgMode === 'photo' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                        {STUDIO_SCENE_BACKGROUNDS.map((sc) => (
+                          <button
+                            key={sc.id}
+                            type="button"
+                            onClick={() => setBgPhotoUrl(sc.url)}
+                            style={{
+                              padding: '7px 6px',
+                              borderRadius: 8,
+                              background: `url(${sc.url}) center/cover`,
+                              color: sc.id === 'softbox' ? '#090C11' : '#FFFFFF',
+                              fontWeight: 700,
+                              fontSize: 11,
+                              textShadow: sc.id === 'softbox' ? 'none' : '0 1px 6px rgba(0,0,0,0.85)',
+                              border: bgPhotoUrl === sc.url ? '2px solid var(--accent)' : '1px solid var(--border)',
+                            }}
+                          >
+                            {sc.label}
+                          </button>
+                        ))}
+                      </div>
+                      <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', width: '100%', fontSize: 11 }}>
+                        <Upload size={12} /> <ImageIcon size={12} /> Upload Custom Background Photo
+                        <input
+                          type="file"
+                          accept="image/*"
+                          hidden
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!f) return;
+                            const reader = new FileReader();
+                            reader.onload = () => setBgPhotoUrl(String(reader.result || ''));
+                            reader.readAsDataURL(f);
+                          }}
+                        />
+                      </label>
+                      <div>
+                        <label style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                          DSLR Background Blur ({bgBlurPx}px)
+                        </label>
+                        <input
+                          type="range"
+                          min={0}
+                          max={16}
+                          value={bgBlurPx}
+                          onChange={(e) => setBgBlurPx(Number(e.target.value))}
+                          style={{ width: '100%' }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Pro Sticker Outline + Studio Shadow Controls */}
+                  <div
+                    style={{
+                      borderTop: '1px solid var(--border)',
+                      paddingTop: 8,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <label style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                        Sticker Outline ({outlinePx}px)
+                      </label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        {['#FFFFFF', '#9AF2C1', '#FACC15', '#090D16'].map((hex) => (
+                          <button
+                            key={hex}
+                            type="button"
+                            className="swatch-dot"
+                            style={{
+                              width: 16,
+                              height: 16,
+                              background: hex,
+                              border: outlineColor === hex ? '2px solid var(--accent)' : '1px solid rgba(255,255,255,0.3)',
+                            }}
+                            onClick={() => {
+                              setOutlineColor(hex);
+                              if (outlinePx === 0) setOutlinePx(8);
+                            }}
+                          />
+                        ))}
+                        <input
+                          type="color"
+                          value={outlineColor}
+                          onChange={(e) => setOutlineColor(e.target.value)}
+                          style={{ width: 22, height: 22, padding: 0, border: 'none' }}
+                        />
+                      </div>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={20}
+                      value={outlinePx}
+                      onChange={(e) => setOutlinePx(Number(e.target.value))}
+                      style={{ width: '100%' }}
+                    />
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12 }}>
+                      <input
+                        type="checkbox"
+                        checked={cutoutShadow}
+                        onChange={(e) => setCutoutShadow(e.target.checked)}
+                      />
+                      Add realistic Studio Drop Shadow
+                    </label>
+                  </div>
                 </div>
               </>
             ) : (
@@ -910,17 +1398,35 @@ export const ObjectImageEditorModal: React.FC<ObjectImageEditorModalProps> = ({
             padding: '12px 20px',
             borderTop: '1px solid var(--border)',
             display: 'flex',
-            justifyContent: 'flex-end',
+            justifyContent: 'space-between',
+            alignItems: 'center',
             gap: 8,
           }}
         >
-          <button className="btn btn-secondary" onClick={onClose}>
-            Cancel
-          </button>
-          <button className="btn btn-primary" onClick={handleApply}>
-            <Layers size={14} />
-            <Check size={14} /> Apply to canvas
-          </button>
+          <div>
+            {target === 'background' && cutoutUrl && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => void handleDownloadCutoutPng()}
+              >
+                <Download size={14} /> Download Cutout PNG
+              </button>
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button className="btn btn-secondary" onClick={onClose}>
+              Cancel
+            </button>
+            <button
+              className="btn btn-primary"
+              disabled={applyingComposite}
+              onClick={() => void handleApply()}
+            >
+              <Layers size={14} />
+              <Check size={14} /> {applyingComposite ? 'Baking PNG…' : 'Apply to canvas'}
+            </button>
+          </div>
         </div>
       </div>
     </div>
