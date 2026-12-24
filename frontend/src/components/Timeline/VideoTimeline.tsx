@@ -6717,17 +6717,17 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             flex: 1,
             overflow: 'auto',
             position: 'relative',
-            padding: '6px 14px 10px',
+            padding: '6px 14px 10px 0',
             cursor: timelineTool === 'razor' ? 'crosshair' : 'default',
           }}
         >
-          {/* Sticky Ruler Row: Edge-to-Edge Time Ruler (Zero Right Void!) */}
+          {/* Sticky Ruler Row: Edge-to-Edge Time Ruler (Zero Left Bleed & Zero Right Void!) */}
           <div
             style={{
               display: 'flex',
               alignItems: 'flex-end',
               marginBottom: 5,
-              width: 132 + totalDuration * pxPerSec,
+              width: 152 + totalDuration * pxPerSec,
               minWidth: '100%',
             }}
           >
@@ -6735,19 +6735,23 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
               style={{
                 position: 'sticky',
                 left: 0,
-                zIndex: 18,
-                width: 132,
+                zIndex: 26,
+                width: 152,
                 height: 24,
                 flexShrink: 0,
-                background: 'var(--bg-panel)',
+                background: '#0C1018',
                 borderBottom: '1px solid var(--border-strong)',
+                borderRight: '1px solid rgba(255,255,255,0.09)',
+                boxShadow: '6px 0 14px rgba(0, 0, 0, 0.55)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                paddingRight: 10,
+                padding: '0 10px 0 14px',
                 fontSize: 10,
                 fontFamily: 'var(--mono)',
                 color: 'var(--accent)',
+                whiteSpace: 'nowrap',
+                userSelect: 'none',
               }}
             >
               <span>{formatTimecode(playhead)}</span>
@@ -6880,9 +6884,9 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             style={{
               display: 'flex',
               flexDirection: 'column',
-              gap: 4,
+              gap: 0,
               position: 'relative',
-              width: 132 + totalDuration * pxPerSec,
+              width: 152 + totalDuration * pxPerSec,
               minWidth: '100%',
             }}
           >
@@ -6891,7 +6895,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
               aria-hidden="true"
               style={{
                 position: 'absolute',
-                left: 132 + playhead * pxPerSec,
+                left: 152 + playhead * pxPerSec,
                 top: -5,
                 bottom: 0,
                 width: 2,
@@ -6908,7 +6912,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                 aria-hidden="true"
                 style={{
                   position: 'absolute',
-                  left: 132 + snapGuideSec * pxPerSec,
+                  left: 152 + snapGuideSec * pxPerSec,
                   top: -5,
                   bottom: 0,
                   width: 1.5,
@@ -6925,15 +6929,17 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
               const isMuted = mutedTracks.includes(tr.id);
               const isSolo = soloTrack === tr.id;
               return (
-                <div key={tr.id} style={{ display: 'flex', alignItems: 'center', height: 30 }}>
+                <div key={tr.id} style={{ display: 'flex', alignItems: 'center', height: 34 }}>
                   <div
                     style={{
                       position: 'sticky',
                       left: 0,
-                      zIndex: 15,
-                      width: 132,
-                      height: 30,
-                      background: 'var(--bg-panel)',
+                      zIndex: 24,
+                      width: 152,
+                      height: 34,
+                      background: '#0C1018',
+                      borderRight: '1px solid rgba(255,255,255,0.09)',
+                      boxShadow: '6px 0 14px rgba(0, 0, 0, 0.55)',
                       fontSize: 11.5,
                       fontWeight: 600,
                       color: isMuted ? 'var(--text-muted)' : 'var(--text-secondary)',
@@ -6941,7 +6947,9 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      paddingRight: 10,
+                      padding: '0 10px 0 14px',
+                      whiteSpace: 'nowrap',
+                      userSelect: 'none',
                     }}
                   >
                     <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
