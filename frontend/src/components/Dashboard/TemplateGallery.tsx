@@ -46,20 +46,19 @@ export const TemplateGallery: React.FC<TemplateGalleryProps> = ({
 
   return (
     <div
+      className="aurora-backdrop"
       style={{
         display: 'flex',
         flexDirection: 'column',
         height: '100%',
-        background:
-          'radial-gradient(800px circle at 90% 0%, rgba(188,166,255,0.07), transparent 50%), var(--bg-app)',
       }}
     >
       <header
         style={{
           height: 64,
           borderBottom: '1px solid var(--border)',
-          background: 'rgba(10, 13, 21, 0.82)',
-          backdropFilter: 'blur(16px)',
+          background: 'rgba(8, 11, 18, 0.84)',
+          backdropFilter: 'blur(20px)',
           padding: '0 28px',
           display: 'flex',
           alignItems: 'center',
@@ -101,21 +100,21 @@ export const TemplateGallery: React.FC<TemplateGalleryProps> = ({
 
       <div
         style={{
-          padding: '14px 24px',
+          padding: '12px 28px',
           borderBottom: '1px solid var(--border)',
-          background: 'var(--bg-panel)',
+          background: 'rgba(11, 15, 24, 0.72)',
+          backdropFilter: 'blur(14px)',
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
-          gap: 12,
+          gap: 10,
         }}
       >
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {categories.map((cat) => (
             <button
               key={cat}
-              className={category === cat ? 'btn btn-primary' : 'btn btn-secondary'}
-              style={{ padding: '5px 10px', fontSize: 12 }}
+              className={`aurora-chip${category === cat ? ' active' : ''}`}
               onClick={() => setCategory(cat)}
             >
               {cat}
@@ -208,6 +207,11 @@ export const TemplateGallery: React.FC<TemplateGalleryProps> = ({
                       />
                     )}
                   </div>
+                  <div className="project-open-overlay">
+                    <span className="glass-pill" style={{ color: 'var(--accent)', fontSize: 11 }}>
+                      Click to customize template
+                    </span>
+                  </div>
                   <button
                     onClick={() => onToggleFavorite(tpl.id)}
                     style={{
@@ -230,31 +234,33 @@ export const TemplateGallery: React.FC<TemplateGalleryProps> = ({
                   </button>
                 </div>
 
-                <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8, flex: 1 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontWeight: 600 }}>{tpl.name}</span>
+                <div style={{ padding: 15, display: 'flex', flexDirection: 'column', gap: 8, flex: 1 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <span className="display-title" style={{ fontWeight: 700, fontSize: 14.5 }}>
+                      {tpl.name}
+                    </span>
                     <span className="badge">{tpl.style}</span>
                   </div>
-                  <div style={{ fontSize: 12, color: 'var(--text-secondary)', flex: 1 }}>
+                  <div className="subtext-card" style={{ flex: 1 }}>
                     {tpl.description}
                   </div>
-                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                    {tpl.category} • {tpl.formatLabel}
+                  <div className="subtext-meta">
+                    {tpl.category} · {tpl.formatLabel}
                   </div>
                   <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
                     <button
-                      className="btn btn-secondary"
+                      className="btn btn-secondary btn-sm"
                       style={{ flex: 1 }}
                       onClick={() => setPreviewTpl(tpl)}
                     >
-                      <Eye size={14} /> Preview
+                      <Eye size={13} /> Preview
                     </button>
                     <button
-                      className="btn btn-primary"
+                      className="btn btn-primary btn-sm"
                       style={{ flex: 1 }}
                       onClick={() => onUseTemplate(tpl)}
                     >
-                      Use template
+                      Use Template
                     </button>
                   </div>
                 </div>

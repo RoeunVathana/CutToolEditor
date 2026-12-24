@@ -401,18 +401,167 @@ select option {
 /* Hero Aurora Panel */
 .hero-aurora {
   position: relative;
-  border-radius: 22px;
-  padding: 28px 28px 24px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 24px;
+  padding: 28px 30px 26px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
   background:
-    radial-gradient(680px circle at 0% 0%, rgba(154, 242, 193, 0.16), transparent 55%),
-    radial-gradient(620px circle at 100% 10%, rgba(188, 166, 255, 0.18), transparent 55%),
-    radial-gradient(500px circle at 50% 110%, rgba(94, 234, 212, 0.08), transparent 55%),
-    linear-gradient(180deg, rgba(18, 24, 37, 0.94) 0%, rgba(11, 15, 24, 0.98) 100%);
+    radial-gradient(760px circle at 0% 0%, rgba(154, 242, 193, 0.2), transparent 55%),
+    radial-gradient(680px circle at 100% 0%, rgba(188, 166, 255, 0.22), transparent 55%),
+    radial-gradient(560px circle at 52% 115%, rgba(94, 234, 212, 0.12), transparent 55%),
+    linear-gradient(180deg, rgba(19, 26, 41, 0.92) 0%, rgba(10, 14, 23, 0.98) 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 24px 60px rgba(0, 0, 0, 0.45);
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 28px 72px rgba(0, 0, 0, 0.52),
+    0 0 0 1px rgba(154, 242, 193, 0.06);
   overflow: hidden;
+}
+
+.aurora-backdrop {
+  background:
+    radial-gradient(900px circle at 10% -10%, rgba(154, 242, 193, 0.09), transparent 52%),
+    radial-gradient(820px circle at 92% 4%, rgba(188, 166, 255, 0.11), transparent 50%),
+    radial-gradient(700px circle at 50% 105%, rgba(94, 234, 212, 0.05), transparent 55%),
+    var(--bg-app);
+}
+
+/* Pulsing Live Status Dot */
+.pulse-dot {
+  position: relative;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--success);
+  box-shadow: 0 0 10px var(--success);
+}
+.pulse-dot::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 999px;
+  border: 1.5px solid currentColor;
+  opacity: 0;
+  animation: pulseRing 2.1s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+/* Flagship KPI Glass Metric Card */
+.kpi-card {
+  position: relative;
+  border-radius: 18px;
+  padding: 18px 18px 16px;
+  background: linear-gradient(180deg, rgba(22, 30, 46, 0.84) 0%, rgba(12, 17, 27, 0.96) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.085);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 10px 28px rgba(0, 0, 0, 0.34);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.22s ease;
+}
+.kpi-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(154, 242, 193, 0.38);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 20px 44px rgba(0, 0, 0, 0.5),
+    0 0 28px rgba(154, 242, 193, 0.08);
+}
+
+.kpi-icon-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+/* Luxury Frosted Data Table */
+.glass-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.glass-table thead tr {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0.02) 100%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+}
+.glass-table th {
+  padding: 13px 16px;
+  font-family: var(--display);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.glass-table tbody tr {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+  transition: background 0.15s ease;
+}
+.glass-table tbody tr:last-child {
+  border-bottom: none;
+}
+.glass-table tbody tr:hover {
+  background: linear-gradient(90deg, rgba(154, 242, 193, 0.065) 0%, rgba(188, 166, 255, 0.04) 60%, transparent 100%);
+}
+.glass-table td {
+  padding: 13px 16px;
+}
+
+/* Interactive Drag-and-Drop Glass Upload Zone */
+.upload-dropzone {
+  position: relative;
+  border-radius: 16px;
+  padding: 20px;
+  border: 1.5px dashed rgba(154, 242, 193, 0.34);
+  background:
+    radial-gradient(360px circle at 50% 0%, rgba(154, 242, 193, 0.08), transparent 70%),
+    rgba(10, 14, 23, 0.65);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease, transform 0.16s ease, box-shadow 0.18s ease;
+}
+.upload-dropzone:hover,
+.upload-dropzone.dragging {
+  border-color: var(--accent);
+  background:
+    radial-gradient(380px circle at 50% 0%, rgba(154, 242, 193, 0.16), transparent 70%),
+    rgba(14, 21, 34, 0.85);
+  box-shadow: 0 0 28px rgba(154, 242, 193, 0.12);
+}
+
+/* Aurora Filter Chip */
+.aurora-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: all 0.16s ease;
+}
+.aurora-chip:hover {
+  color: #FFFFFF;
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+.aurora-chip.active {
+  background: linear-gradient(135deg, rgba(154, 242, 193, 0.22) 0%, rgba(94, 234, 212, 0.14) 100%);
+  border-color: rgba(154, 242, 193, 0.55);
+  color: var(--accent);
+  box-shadow: 0 4px 16px rgba(154, 242, 193, 0.14);
 }
 
 /* Quick Action Bento Tile */
@@ -774,6 +923,11 @@ select option {
 @keyframes spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
+}
+
+@keyframes pulseRing {
+  0% { transform: scale(0.85); opacity: 0.75; }
+  75%, 100% { transform: scale(2.1); opacity: 0; }
 }
 
 /* ================================================================

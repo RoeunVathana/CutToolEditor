@@ -317,7 +317,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           <button
             className="btn btn-ai"
             onClick={onOpenAdmin}
-            style={{ justifyContent: 'flex-start', padding: '9px 11px', borderRadius: 10 }}
+            style={{ justifyContent: 'flex-start', padding: '9px 11px', borderRadius: 11 }}
           >
             <Shield size={15} color="var(--accent)" />
             <span>Admin Dashboard</span>
@@ -328,8 +328,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 color: 'var(--accent)',
                 fontSize: 9.5,
                 fontFamily: 'var(--mono)',
+                gap: 5,
               }}
             >
+              <span className="pulse-dot" style={{ width: 5, height: 5, color: 'var(--accent)' }} />
               PG
             </span>
           </button>
