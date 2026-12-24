@@ -1,0 +1,230 @@
+import type { EditorState } from '../types/editor';
+import type { VideoClip } from '../types/studio';
+import { computeSourcePlaybackTime, computeTransitionVisual } from './videoCutEngine';
+
+export interface ExportCutVideoOptions {
+  clips: VideoClip[];
+  editorState: EditorState;
+  aspectRatio: '9:16' | '16:9' | '1:1';
+  filterCss: string;
+  projectTitle: string;
+  onProgress?: (pct: number) => void;
+}
+
+function loadImage(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+function loadVideo(src: string): Promise<HTMLVideoElement | null> {
+  return new Promise((resolve) => {
+    const vid = document.createElement('video');
+    vid.crossOrigin = 'anonymous';
+    vid.muted = true;
+    vid.playsInline = true;
+    vid.preload = 'auto';
+    const done = (ok: boolean) => {
+      vid.onloadeddata = null;
+      vid.onerror = null;
+      resolve(ok ? vid : null);
+    };
+    vid.onloadeddata = () => done(true);
+    vid.onerror = () => done(false);
+    vid.src = src;
+    setTimeout(() => done(vid.readyState >= 2), 3000);
+  });
+}
+
+function seekVideoTo(vid: HTMLVideoElement, targetSec: number): Promise<void> {
+  return new Promise((resolve) => {
+    const clamped = Math.max(0, Math.min(vid.duration || targetSec, targetSec));
+    if (Math.abs(vid.currentTime - clamped) < 0.04) {
+      resolve();
+      return;
+    }
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      vid.onseeked = null;
+      resolve();
+    };
+    vid.onseeked = finish;
+    try {
+      vid.currentTime = clamped;
+    } catch {
+      finish();
+    }
+    setTimeout(finish, 180);
+  });
+}
+
+export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Promise<string> {
+  const { clips, editorState, aspectRatio, filterCss, projectTitle, onProgress } = opts;
+
+  if (typeof MediaRecorder === 'undefined') {
+    throw new Error('WebM MediaRecorder is not supported in this browser.');
+  }
+
+  const width = aspectRatio === '16:9' ? 960 : aspectRatio === '1:1' ? 720 : 540;
+  const height = aspectRatio === '16:9' ? 540 : aspectRatio === '1:1' ? 720 : 960;
+
+  const contentEnd = clips.reduce((max, c) => Math.max(max, c.startSec + c.durationSec), 0);
+  const totalSec = Math.max(2, Math.min(45, contentEnd || 6));
+
+  // Preload unique media assets used on video track
+  const videoMap = new Map<string, HTMLVideoElement>();
+  const imageMap = new Map<string, HTMLImageElement>();
+  const videoTrackClips = clips.filter((c) => c.track === 'video');
+
+  for (const c of videoTrackClips) {
+    if (c.mediaUrl && !videoMap.has(c.mediaUrl)) {
+      const vid = await loadVideo(c.mediaUrl);
+      if (vid) videoMap.set(c.mediaUrl, vid);
+    }
+    if (c.thumbnailSrc && !imageMap.has(c.thumbnailSrc)) {
+      const img = await loadImage(c.thumbnailSrc);
+      if (img) imageMap.set(c.thumbnailSrc, img);
+    }
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D context unavailable.');
+
+  const fps = 24;
+  const frameIntervalMs = Math.round(1000 / fps);
+  const stream = canvas.captureStream(fps);
+  const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+    ? 'video/webm;codecs=vp9'
+    : 'video/webm';
+
+  const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 3_500_000 });
+  const chunks: BlobPart[] = [];
+  recorder.ondataavailable = (ev) => {
+    if (ev.data.size > 0) chunks.push(ev.data);
+  };
+
+  const stoppedPromise = new Promise<Blob>((resolve) => {
+    recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }));
+  });
+
+  recorder.start(200);
+
+  const totalFrames = Math.ceil(totalSec * fps);
+  for (let frame = 0; frame <= totalFrames; frame++) {
+    const t = frame / fps;
+    onProgress?.(Math.min(99, Math.round((frame / totalFrames) * 100)));
+
+    // Dark obsidian studio backdrop
+    const grad = ctx.createLinearGradient(0, 0, 0, height);
+    grad.addColorStop(0, '#131B2B');
+    grad.addColorStop(1, '#080C15');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+
+    const activeVideo = clips.find(
+      (c) => c.track === 'video' && t >= c.startSec && t < c.startSec + c.durationSec
+    );
+    const activeText = clips.find(
+      (c) => c.track === 'text' && t >= c.startSec && t < c.startSec + c.durationSec
+    );
+    const activeCaption = clips.find(
+      (c) => c.track === 'caption' && t >= c.startSec && t < c.startSec + c.durationSec
+    );
+
+    if (activeVideo) {
+      const tr = computeTransitionVisual(activeVideo.transition, t - activeVideo.startSec);
+      ctx.save();
+      ctx.globalAlpha = tr.opacity;
+      ctx.filter = filterCss && filterCss !== 'none' ? filterCss : 'none';
+      ctx.translate(width / 2 + (tr.translateXPercent / 100) * width, height / 2);
+      ctx.scale(tr.scale, tr.scale);
+      ctx.translate(-width / 2, -height / 2);
+
+      const vidEl = activeVideo.mediaUrl ? videoMap.get(activeVideo.mediaUrl) : null;
+      const imgEl = activeVideo.thumbnailSrc ? imageMap.get(activeVideo.thumbnailSrc) : null;
+
+      if (vidEl && vidEl.videoWidth > 0 && !activeVideo.isFrozen) {
+        const srcTime = computeSourcePlaybackTime(activeVideo, t);
+        await seekVideoTo(vidEl, srcTime);
+        const scale = Math.min(width / vidEl.videoWidth, height / vidEl.videoHeight);
+        const dw = vidEl.videoWidth * scale;
+        const dh = vidEl.videoHeight * scale;
+        ctx.drawImage(vidEl, (width - dw) / 2, (height - dh) / 2, dw, dh);
+      } else if (imgEl) {
+        const scale = Math.min((width * 0.86) / imgEl.width, (height * 0.68) / imgEl.height);
+        const dw = imgEl.width * scale;
+        const dh = imgEl.height * scale;
+        ctx.drawImage(imgEl, (width - dw) / 2, (height - dh) / 2, dw, dh);
+      } else {
+        ctx.fillStyle = '#E2E8F0';
+        ctx.font = '700 28px "Space Grotesk", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(activeVideo.label, width / 2, height / 2);
+      }
+      ctx.restore();
+    }
+
+    if (activeText) {
+      ctx.save();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '800 32px "Space Grotesk", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.shadowColor = 'rgba(0,0,0,0.85)';
+      ctx.shadowBlur = 12;
+      ctx.fillText(activeText.label, width / 2, 72, width - 48);
+      ctx.restore();
+    }
+
+    if (editorState.captionsEnabled) {
+      const capText = activeCaption?.label || editorState.captionText;
+      if (capText) {
+        ctx.save();
+        const fontPx = Math.max(18, Math.min(36, editorState.captionFontSize));
+        ctx.font = `600 ${fontPx}px "Plus Jakarta Sans", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const capY =
+          editorState.captionPosition === 'top'
+            ? 110
+            : editorState.captionPosition === 'center'
+              ? height / 2
+              : height - 88;
+        const textW = Math.min(width - 64, ctx.measureText(capText).width + 36);
+        const boxH = fontPx + 24;
+        if (editorState.captionBackground !== 'transparent') {
+          ctx.fillStyle = editorState.captionBackground || 'rgba(10, 14, 22, 0.78)';
+          ctx.beginPath();
+          ctx.roundRect((width - textW) / 2, capY - boxH / 2, textW, boxH, 14);
+          ctx.fill();
+        }
+        ctx.fillStyle = editorState.captionColor || '#FFFFFF';
+        ctx.fillText(capText, width / 2, capY, width - 84);
+        ctx.restore();
+      }
+    }
+
+    await new Promise((r) => setTimeout(r, Math.max(12, Math.round(frameIntervalMs * 0.75))));
+  }
+
+  recorder.stop();
+  const blob = await stoppedPromise;
+  onProgress?.(100);
+
+  const fileName = `${projectTitle.replace(/\s+/g, '-').toLowerCase()}-cut.webm`;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  return fileName;
+}

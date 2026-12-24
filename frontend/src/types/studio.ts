@@ -128,12 +128,19 @@ export interface DesignPage {
   layers: CanvasLayer[];
 }
 
+export type ClipTransition = 'none' | 'fade' | 'dissolve' | 'zoom' | 'slide';
+
 export interface VideoClip {
   id: string;
   name: string;
   track: 'video' | 'overlay' | 'text' | 'caption' | 'audio' | 'sfx';
   startSec: number;
   durationSec: number;
+  sourceStartSec?: number;
+  sourceDurationSec?: number;
+  transition?: ClipTransition;
+  isFrozen?: boolean;
+  isReversed?: boolean;
   color: string;
   label: string;
   speed?: number;

@@ -1,10 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeftToLine,
+  ArrowRightToLine,
   Captions,
   Copy,
   Download,
   Film,
   History,
+  Loader2,
+  Magnet,
+  MousePointer2,
   Music,
   Pause,
   Play,
@@ -13,16 +18,18 @@ import {
   RotateCcw,
   Scissors,
   SkipBack,
+  Snowflake,
   Sparkles,
   Trash2,
   Type,
   Undo2,
   Upload,
+  Video,
   Volume2,
   VolumeX,
   Wand2,
 } from 'lucide-react';
-import type { VideoClip } from '../../types/studio';
+import type { ClipTransition, VideoClip } from '../../types/studio';
 import {
   DEFAULT_SCHOOL_PROMO_EDITOR_STATE,
   type CaptionPosition,
@@ -34,6 +41,19 @@ import { createImmutableExportSnapshot } from '../../services/exportService';
 import { apiPost } from '../../services/apiClient';
 import { buildWavMixBuffer, parseSubtitles } from '../../utils/subtitleParser';
 import { isTextInputTarget } from '../../utils/keyboardHelpers';
+import {
+  computeSourcePlaybackTime,
+  computeTransitionVisual,
+  findCutTargetClip,
+  rippleDeleteClip,
+  snapTimeToTargets,
+  splitClipAtTime,
+  trimClipLeft,
+  trimClipRight,
+  trimLeftToPlayhead,
+  trimRightToPlayhead,
+} from '../../utils/videoCutEngine';
+import { exportCutTimelineToWebm } from '../../utils/exportCutVideo';
 
 interface VideoTimelineProps {
   focusMode?: 'video' | 'audio';
@@ -62,10 +82,74 @@ const SFX_PRESETS = [
   { name: 'Cinematic Riser', dur: 2.0, color: '#38bdf8' },
 ];
 
+const TRANSITIONS: Array<{ id: ClipTransition; label: string }> = [
+  { id: 'none', label: 'None' },
+  { id: 'fade', label: 'Fade' },
+  { id: 'dissolve', label: 'Dissolve' },
+  { id: 'zoom', label: 'Zoom' },
+  { id: 'slide', label: 'Slide' },
+];
+
 function formatTimecode(sec: number): string {
   const mins = String(Math.floor(sec / 60)).padStart(2, '0');
   const rem = (sec % 60).toFixed(1).padStart(4, '0');
   return `${mins}:${rem}`;
+}
+
+function probeVideoFile(
+  url: string
+): Promise<{ durationSec: number; thumbnailSrc?: string }> {
+  return new Promise((resolve) => {
+    const vid = document.createElement('video');
+    vid.preload = 'metadata';
+    vid.muted = true;
+    vid.playsInline = true;
+    let settled = false;
+    const finish = (durationSec: number, thumbnailSrc?: string) => {
+      if (settled) return;
+      settled = true;
+      resolve({
+        durationSec: Number.isFinite(durationSec) && durationSec > 0.3 ? Number(durationSec.toFixed(1)) : 6,
+        thumbnailSrc,
+      });
+    };
+    vid.onloadeddata = () => {
+      try {
+        const c = document.createElement('canvas');
+        c.width = 240;
+        c.height = Math.max(135, Math.round((vid.videoHeight / Math.max(1, vid.videoWidth)) * 240));
+        const ctx = c.getContext('2d');
+        if (ctx && vid.videoWidth > 0) {
+          ctx.drawImage(vid, 0, 0, c.width, c.height);
+          finish(vid.duration, c.toDataURL('image/jpeg', 0.72));
+          return;
+        }
+      } catch {
+        // Ignore thumbnail capture failure
+      }
+      finish(vid.duration);
+    };
+    vid.onerror = () => finish(6);
+    vid.src = url;
+    setTimeout(() => finish(vid.duration || 6), 2500);
+  });
+}
+
+function probeAudioFile(url: string): Promise<number> {
+  return new Promise((resolve) => {
+    const aud = document.createElement('audio');
+    aud.preload = 'metadata';
+    let settled = false;
+    const finish = (d: number) => {
+      if (settled) return;
+      settled = true;
+      resolve(Number.isFinite(d) && d > 0.3 ? Number(d.toFixed(1)) : 8);
+    };
+    aud.onloadedmetadata = () => finish(aud.duration);
+    aud.onerror = () => finish(8);
+    aud.src = url;
+    setTimeout(() => finish(aud.duration || 8), 2000);
+  });
 }
 
 export const VideoTimeline: React.FC<VideoTimelineProps> = ({
@@ -97,6 +181,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   const [sliderOverride, setSliderOverride] = useState<Partial<EditorState> | null>(null);
   const liveDraft: EditorState = sliderOverride ? { ...present, ...sliderOverride } : present;
 
+  // Ref-stabilized sync to parent so inline callback prop never triggers render loops
   const onChangeEditorStateRef = useRef(onChangeEditorState);
   useEffect(() => {
     onChangeEditorStateRef.current = onChangeEditorState;
@@ -109,6 +194,53 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     onChangeEditorStateRef.current?.(present);
   }, [present]);
 
+  // Dedicated CapCut Timeline Clip Undo / Redo Stack
+  const [clipPast, setClipPast] = useState<VideoClip[][]>([]);
+  const [clipFuture, setClipFuture] = useState<VideoClip[][]>([]);
+  const clipsRef = useRef(clips);
+  useEffect(() => {
+    clipsRef.current = clips;
+  }, [clips]);
+
+  const commitClips = (nextClips: VideoClip[]) => {
+    setClipPast((prev) => [...prev.slice(-39), structuredClone(clipsRef.current)]);
+    setClipFuture([]);
+    onChangeClips(nextClips);
+  };
+
+  const handleUndoClips = () => {
+    if (clipPast.length === 0) return;
+    const previous = clipPast[clipPast.length - 1];
+    setClipPast((prev) => prev.slice(0, -1));
+    setClipFuture((prev) => [structuredClone(clipsRef.current), ...prev]);
+    onChangeClips(previous);
+    flashCutNotice('Undid timeline edit.');
+  };
+
+  const handleRedoClips = () => {
+    if (clipFuture.length === 0) return;
+    const next = clipFuture[0];
+    setClipFuture((prev) => prev.slice(1));
+    setClipPast((prev) => [...prev, structuredClone(clipsRef.current)]);
+    onChangeClips(next);
+    flashCutNotice('Redid timeline edit.');
+  };
+
+  // CapCut Cutting State
+  const [timelineTool, setTimelineTool] = useState<'select' | 'razor'>('select');
+  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [snapGuideSec, setSnapGuideSec] = useState<number | null>(null);
+  const [dragHudText, setDragHudText] = useState<string | null>(null);
+  const [razorHover, setRazorHover] = useState<{ clipId: string; sec: number } | null>(null);
+  const [cutNotice, setCutNotice] = useState<string | null>(null);
+  const cutNoticeTimerRef = useRef<number | null>(null);
+
+  const flashCutNotice = (msg: string) => {
+    setCutNotice(msg);
+    if (cutNoticeTimerRef.current) window.clearTimeout(cutNoticeTimerRef.current);
+    cutNoticeTimerRef.current = window.setTimeout(() => setCutNotice(null), 2600);
+  };
+
   const [playhead, setPlayhead] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
@@ -118,6 +250,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   const [selectedClipId, setSelectedClipId] = useState<string | null>(clips[0]?.id || null);
   const [pxPerSec, setPxPerSec] = useState(54);
   const [generatingCaptions, setGeneratingCaptions] = useState(false);
+  const [exportingVideoPct, setExportingVideoPct] = useState<number | null>(null);
   const [subtitleNotice, setSubtitleNotice] = useState<string | null>(null);
   const [prevFocusMode, setPrevFocusMode] = useState<'video' | 'audio'>(focusMode);
   const [inspectorTab, setInspectorTab] = useState<'audio-captions' | 'clip' | 'exports'>(
@@ -130,67 +263,291 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   const [soloTrack, setSoloTrack] = useState<VideoClip['track'] | null>(null);
   const [mutedTracks, setMutedTracks] = useState<VideoClip['track'][]>([]);
   const rulerRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const totalDuration = Math.max(20, ...clips.map((c) => c.startSec + c.durationSec));
+  const contentEndSec = clips.reduce((max, c) => Math.max(max, c.startSec + c.durationSec), 0);
+  const totalDuration = Math.max(20, Math.ceil(contentEndSec + 2));
 
   useEffect(() => {
     if (!isPlaying) return;
+    const stopAt = Math.max(4, contentEndSec || totalDuration);
     const interval = setInterval(() => {
       setPlayhead((prev) => {
-        const next = prev + 0.1 * speed;
-        if (next >= totalDuration) {
+        const next = prev + 0.08 * speed;
+        if (next >= stopAt) {
           setIsPlaying(false);
           return 0;
         }
         return Number(next.toFixed(2));
       });
-    }, 100);
+    }, 80);
     return () => clearInterval(interval);
-  }, [isPlaying, speed, totalDuration]);
+  }, [isPlaying, speed, contentEndSec, totalDuration]);
 
   const selectedClip = clips.find((c) => c.id === selectedClipId) || null;
   const activeVideoClip = clips.find(
-    (c) => c.track === 'video' && playhead >= c.startSec && playhead <= c.startSec + c.durationSec
+    (c) => c.track === 'video' && playhead >= c.startSec && playhead < c.startSec + c.durationSec
   );
   const activeCaption = clips.find(
-    (c) => c.track === 'caption' && playhead >= c.startSec && playhead <= c.startSec + c.durationSec
+    (c) => c.track === 'caption' && playhead >= c.startSec && playhead < c.startSec + c.durationSec
   );
   const activeText = clips.find(
-    (c) => c.track === 'text' && playhead >= c.startSec && playhead <= c.startSec + c.durationSec
+    (c) => c.track === 'text' && playhead >= c.startSec && playhead < c.startSec + c.durationSec
   );
-  const audioRef = useRef<HTMLAudioElement | null>(null);
   const activeAudioClip = clips.find(
     (c) =>
       c.track === 'audio' &&
       c.mediaUrl &&
       playhead >= c.startSec &&
-      playhead <= c.startSec + c.durationSec
+      playhead < c.startSec + c.durationSec
   );
 
+  // Frame-accurate real <video> sync with timeline playhead, sourceStartSec & clip speed!
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid || !activeVideoClip?.mediaUrl) return;
+    const targetSrcTime = computeSourcePlaybackTime(activeVideoClip, playhead);
+    const desiredRate = Math.max(0.25, Math.min(4, (activeVideoClip.speed ?? 1) * speed));
+
+    vid.muted =
+      liveDraft.voiceoverMuted ||
+      mutedTracks.includes('video') ||
+      Boolean(activeVideoClip.muted) ||
+      Boolean(soloTrack && soloTrack !== 'video');
+    vid.volume = Math.max(0, Math.min(1, (liveDraft.voiceoverVolume / 100) * ((activeVideoClip.volume ?? 100) / 100)));
+    vid.playbackRate = desiredRate;
+
+    if (activeVideoClip.isFrozen) {
+      vid.pause();
+      if (Math.abs(vid.currentTime - targetSrcTime) > 0.08) {
+        try {
+          vid.currentTime = targetSrcTime;
+        } catch {
+          // Ignore seek before metadata
+        }
+      }
+      return;
+    }
+
+    const drift = Math.abs(vid.currentTime - targetSrcTime);
+    if (!isPlaying || drift > 0.35 || activeVideoClip.isReversed) {
+      try {
+        vid.currentTime = targetSrcTime;
+      } catch {
+        // Ignore seek before metadata
+      }
+    }
+
+    if (isPlaying && !activeVideoClip.isReversed) {
+      vid.play().catch(() => {});
+    } else {
+      vid.pause();
+    }
+  }, [
+    playhead,
+    isPlaying,
+    speed,
+    activeVideoClip,
+    liveDraft.voiceoverVolume,
+    liveDraft.voiceoverMuted,
+    mutedTracks,
+    soloTrack,
+  ]);
+
+  // Synchronized real <audio> playback with sourceStartSec & volume
   useEffect(() => {
     const el = audioRef.current;
     if (!el || !activeAudioClip?.mediaUrl) return;
+    const targetSrcTime = computeSourcePlaybackTime(activeAudioClip, playhead);
     el.volume =
-      liveDraft.backgroundMusicMuted || mutedTracks.includes('audio')
+      liveDraft.backgroundMusicMuted ||
+      mutedTracks.includes('audio') ||
+      Boolean(soloTrack && soloTrack !== 'audio')
         ? 0
         : Math.max(0, Math.min(1, liveDraft.backgroundMusicVolume / 100));
+    if (!isPlaying || Math.abs(el.currentTime - targetSrcTime) > 0.35) {
+      try {
+        el.currentTime = targetSrcTime;
+      } catch {
+        // ignore
+      }
+    }
     if (isPlaying) {
       el.play().catch(() => {});
     } else {
       el.pause();
     }
   }, [
+    playhead,
     isPlaying,
-    activeAudioClip?.mediaUrl,
+    activeAudioClip,
     liveDraft.backgroundMusicVolume,
     liveDraft.backgroundMusicMuted,
     mutedTracks,
+    soloTrack,
   ]);
 
   const commitPatch = (patch: Partial<EditorState>) => {
     const next = { ...liveDraft, ...patch };
     setSliderOverride(null);
     commitEdit(next);
+  };
+
+  // --- CapCut Core Cut Operations ---
+  const handleSplitAtPlayhead = () => {
+    const target = findCutTargetClip(clips, selectedClipId, playhead);
+    if (!target) {
+      flashCutNotice('Move playhead inside a clip to Split (S).');
+      return;
+    }
+    const res = splitClipAtTime(clips, target.id, playhead);
+    if (res.error) {
+      flashCutNotice(res.error);
+      return;
+    }
+    commitClips(res.clips);
+    if (res.secondClipId) setSelectedClipId(res.secondClipId);
+    setInspectorTab('clip');
+    flashCutNotice(`Split "${target.label}" at ${formatTimecode(playhead)}.`);
+  };
+
+  const handleRazorSliceClip = (clip: VideoClip, clickSec: number) => {
+    const res = splitClipAtTime(clips, clip.id, clickSec);
+    if (res.error) {
+      flashCutNotice(res.error);
+      return;
+    }
+    commitClips(res.clips);
+    setPlayhead(Number(clickSec.toFixed(1)));
+    if (res.secondClipId) setSelectedClipId(res.secondClipId);
+    setInspectorTab('clip');
+    flashCutNotice(`Razor cut "${clip.label}" at ${formatTimecode(clickSec)}.`);
+  };
+
+  const handleTrimLeftQ = () => {
+    const target = findCutTargetClip(clips, selectedClipId, playhead);
+    if (!target) {
+      flashCutNotice('Place playhead inside a clip to Trim Left (Q).');
+      return;
+    }
+    const res = trimLeftToPlayhead(clips, target.id, playhead, true);
+    if (res.error) {
+      flashCutNotice(res.error);
+      return;
+    }
+    commitClips(res.clips);
+    setPlayhead(Number(Math.max(0, playhead - res.trimmedSec).toFixed(1)));
+    setSelectedClipId(target.id);
+    flashCutNotice(`Trimmed left ${res.trimmedSec}s & closed gap (Q).`);
+  };
+
+  const handleTrimRightW = () => {
+    const target = findCutTargetClip(clips, selectedClipId, playhead);
+    if (!target) {
+      flashCutNotice('Place playhead inside a clip to Trim Right (W).');
+      return;
+    }
+    const res = trimRightToPlayhead(clips, target.id, playhead, true);
+    if (res.error) {
+      flashCutNotice(res.error);
+      return;
+    }
+    commitClips(res.clips);
+    setSelectedClipId(target.id);
+    flashCutNotice(`Trimmed right ${res.trimmedSec}s & closed gap (W).`);
+  };
+
+  const handleRippleDelete = () => {
+    if (!selectedClip) {
+      flashCutNotice('Select a clip to Ripple Delete.');
+      return;
+    }
+    const name = selectedClip.label;
+    commitClips(rippleDeleteClip(clips, selectedClip.id));
+    setSelectedClipId(null);
+    flashCutNotice(`Ripple deleted "${name}" — gap closed.`);
+  };
+
+  const handleFreezeFrame = () => {
+    const target =
+      (selectedClip?.track === 'video' ? selectedClip : null) ||
+      activeVideoClip ||
+      clips.find((c) => c.track === 'video');
+    if (!target) {
+      flashCutNotice('Add or select a video clip first to create a Freeze Frame.');
+      return;
+    }
+
+    // Try capturing exact current <video> frame onto canvas
+    let capturedThumb = target.thumbnailSrc;
+    const vid = videoRef.current;
+    if (vid && target.mediaUrl && vid.videoWidth > 0) {
+      try {
+        const c = document.createElement('canvas');
+        c.width = vid.videoWidth;
+        c.height = vid.videoHeight;
+        const ctx = c.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(vid, 0, 0, c.width, c.height);
+          capturedThumb = c.toDataURL('image/jpeg', 0.85);
+        }
+      } catch {
+        // Fallback to thumbnailSrc
+      }
+    }
+
+    const freezeDur = 2.0;
+    const insertAt =
+      playhead > target.startSec + 0.15 && playhead < target.startSec + target.durationSec - 0.15
+        ? Number(playhead.toFixed(2))
+        : Number((target.startSec + target.durationSec).toFixed(2));
+
+    let baseClips = clips;
+    if (insertAt > target.startSec + 0.15 && insertAt < target.startSec + target.durationSec - 0.15) {
+      const splitRes = splitClipAtTime(clips, target.id, insertAt);
+      if (!splitRes.error) baseClips = splitRes.clips;
+    }
+
+    // Shift subsequent video clips right by freezeDur
+    const shifted = baseClips.map((c) =>
+      c.track === 'video' && c.startSec >= insertAt - 0.02
+        ? { ...c, startSec: Number((c.startSec + freezeDur).toFixed(2)) }
+        : c
+    );
+
+    const freezeClip: VideoClip = {
+      id: `clip-freeze-${Date.now()}`,
+      name: `${target.name} (Freeze)`,
+      track: 'video',
+      startSec: insertAt,
+      durationSec: freezeDur,
+      sourceStartSec: computeSourcePlaybackTime(target, insertAt),
+      isFrozen: true,
+      transition: 'none',
+      color: '#38bdf8',
+      label: `Freeze Frame (${freezeDur}s)`,
+      thumbnailSrc: capturedThumb,
+      mediaUrl: target.mediaUrl,
+    };
+
+    commitClips([...shifted, freezeClip]);
+    setSelectedClipId(freezeClip.id);
+    setInspectorTab('clip');
+    flashCutNotice(`Inserted ${freezeDur}s Freeze Frame at ${formatTimecode(insertAt)}.`);
+  };
+
+  const handleDuplicateSelectedClip = () => {
+    if (!selectedClip) return;
+    const copy: VideoClip = {
+      ...selectedClip,
+      id: `clip-dup-${Date.now()}`,
+      name: `${selectedClip.name} Copy`,
+      startSec: Number((selectedClip.startSec + selectedClip.durationSec + 0.1).toFixed(1)),
+    };
+    commitClips([...clips, copy]);
+    setSelectedClipId(copy.id);
+    flashCutNotice(`Duplicated "${selectedClip.label}".`);
   };
 
   const handleImportSubtitles = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -213,7 +570,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
         color: '#f59e0b',
         label: cue.text,
       }));
-      onChangeClips([...nonCaption, ...imported]);
+      commitClips([...nonCaption, ...imported]);
       commitPatch({ captionsEnabled: true, captionText: cues[0].text });
       setSubtitleNotice(`Imported ${cues.length} caption cues from ${file.name}.`);
     };
@@ -221,38 +578,61 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     e.target.value = '';
   };
 
-  const handleUploadTimelineMedia = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadTimelineMedia = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     const url = URL.createObjectURL(file);
     const isVideo = file.type.startsWith('video/');
     const isAudio = file.type.startsWith('audio/');
     const isImage = file.type.startsWith('image/');
     if (!isVideo && !isAudio && !isImage) {
-      setSubtitleNotice('Choose an MP4, WebM, MP3, WAV, PNG, or JPG file.');
+      flashCutNotice('Choose an MP4, WebM, MP3, WAV, PNG, or JPG file.');
       return;
     }
+
     const track: VideoClip['track'] = isAudio ? 'audio' : 'video';
     const existingEnd = clips
       .filter((c) => c.track === track)
       .reduce((max, c) => Math.max(max, c.startSec + c.durationSec), 0);
+
+    let durationSec = 5;
+    let sourceDurationSec: number | undefined;
+    let thumbnailSrc: string | undefined = isImage ? url : undefined;
+
+    if (isVideo) {
+      flashCutNotice(`Loading "${file.name}" metadata…`);
+      const probed = await probeVideoFile(url);
+      durationSec = probed.durationSec;
+      sourceDurationSec = probed.durationSec;
+      thumbnailSrc = probed.thumbnailSrc;
+    } else if (isAudio) {
+      const dur = await probeAudioFile(url);
+      durationSec = dur;
+      sourceDurationSec = dur;
+    }
+
     const newClip: VideoClip = {
       id: `clip-up-${Date.now()}`,
       name: file.name,
       track,
       startSec: Number(existingEnd.toFixed(1)),
-      durationSec: 5,
+      durationSec,
+      sourceStartSec: 0,
+      sourceDurationSec,
+      transition: 'none',
       color: isAudio ? '#10b981' : '#6366f1',
       label: file.name.replace(/\.[^.]+$/, ''),
       mediaUrl: isVideo || isAudio ? url : undefined,
-      thumbnailSrc: isImage ? url : undefined,
+      thumbnailSrc,
+      speed: 1,
       volume: 100,
     };
-    onChangeClips([...clips, newClip]);
+    commitClips([...clipsRef.current, newClip]);
     setSelectedClipId(newClip.id);
+    setPlayhead(newClip.startSec);
     setInspectorTab('clip');
-    setSubtitleNotice(`Added "${file.name}" to ${track} track.`);
-    e.target.value = '';
+    flashCutNotice(`Added "${file.name}" (${durationSec}s) — ready to Split, Trim, or Cut!`);
   };
 
   const handleDownloadWavMix = () => {
@@ -264,24 +644,84 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     a.download = `${projectTitle.replace(/\s+/g, '-').toLowerCase()}-mix.wav`;
     a.click();
     URL.revokeObjectURL(url);
+    flashCutNotice('Exported WAV audio mix.');
+  };
+
+  const handleExportCutWebm = async () => {
+    if (exportingVideoPct !== null) return;
+    setIsPlaying(false);
+    setExportingVideoPct(1);
+    try {
+      const fileName = await exportCutTimelineToWebm({
+        clips,
+        editorState: liveDraft,
+        aspectRatio,
+        filterCss: activeStageFilterCss,
+        projectTitle,
+        onProgress: (pct) => setExportingVideoPct(pct),
+      });
+      flashCutNotice(`Downloaded cut video "${fileName}"!`);
+    } catch (err) {
+      flashCutNotice(err instanceof Error ? err.message : 'Video export failed.');
+    } finally {
+      setTimeout(() => setExportingVideoPct(null), 500);
+    }
   };
 
   const handleExportVersion = () => {
     const snapshot = createImmutableExportSnapshot(exportHistory, present, projectTitle);
     onAddExportSnapshot?.(snapshot);
     setInspectorTab('exports');
+    flashCutNotice(`Saved immutable Export v${snapshot.version}.`);
   };
 
-  // Premiere Pro / CapCut Video & Audio Timeline Keyboard Shortcuts
+  // CapCut / Premiere Pro Keyboard Shortcuts (V, B, S/Ctrl+B, Q, W, F, N, Shift+Del, Ctrl+Z/Y, Space, J/K/L)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (isTextInputTarget(e.target)) return;
       const mod = e.ctrlKey || e.metaKey;
       const lower = e.key.toLowerCase();
 
-      if (e.code === 'Space' || (!mod && lower === 'k')) {
+      if (mod && lower === 'z' && !e.shiftKey) {
+        if (clipPast.length > 0) {
+          e.preventDefault();
+          handleUndoClips();
+        } else if (canUndo) {
+          e.preventDefault();
+          undo();
+        }
+      } else if ((mod && e.shiftKey && lower === 'z') || (mod && lower === 'y')) {
+        if (clipFuture.length > 0) {
+          e.preventDefault();
+          handleRedoClips();
+        } else if (canRedo) {
+          e.preventDefault();
+          redo();
+        }
+      } else if (e.code === 'Space' || (!mod && lower === 'k')) {
         e.preventDefault();
         setIsPlaying((p) => !p);
+      } else if (!mod && lower === 'v') {
+        e.preventDefault();
+        setTimelineTool('select');
+      } else if (!mod && lower === 'b') {
+        e.preventDefault();
+        setTimelineTool((t) => (t === 'razor' ? 'select' : 'razor'));
+      } else if ((mod && lower === 'b') || (!mod && lower === 's')) {
+        e.preventDefault();
+        handleSplitAtPlayhead();
+      } else if (!mod && (lower === 'q' || e.key === '[')) {
+        e.preventDefault();
+        handleTrimLeftQ();
+      } else if (!mod && (lower === 'w' || e.key === ']')) {
+        e.preventDefault();
+        handleTrimRightW();
+      } else if (!mod && lower === 'f') {
+        e.preventDefault();
+        handleFreezeFrame();
+      } else if (!mod && lower === 'n') {
+        e.preventDefault();
+        setSnapEnabled((s) => !s);
       } else if (!mod && lower === 'j') {
         e.preventDefault();
         setPlayhead((p) => Math.max(0, Number((p - 1).toFixed(1))));
@@ -301,24 +741,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
         setPlayhead(0);
       } else if (e.key === 'End') {
         e.preventDefault();
-        setPlayhead(totalDuration);
-      } else if ((mod && lower === 'b') || (!mod && lower === 's')) {
-        if (!selectedClip) return;
-        e.preventDefault();
-        const splitOffset = playhead - selectedClip.startSec;
-        if (splitOffset <= 0.2 || splitOffset >= selectedClip.durationSec - 0.2) return;
-        const firstHalf: VideoClip = {
-          ...selectedClip,
-          durationSec: Number(splitOffset.toFixed(2)),
-        };
-        const secondHalf: VideoClip = {
-          ...selectedClip,
-          id: `clip-${Date.now()}`,
-          name: `${selectedClip.name} (Part 2)`,
-          startSec: Number(playhead.toFixed(2)),
-          durationSec: Number((selectedClip.durationSec - splitOffset).toFixed(2)),
-        };
-        onChangeClips(clips.flatMap((c) => (c.id === selectedClip.id ? [firstHalf, secondHalf] : [c])));
+        setPlayhead(contentEndSec || totalDuration);
       } else if (!mod && lower === 'm') {
         e.preventDefault();
         commitEdit({ ...liveDraft, voiceoverMuted: !liveDraft.voiceoverMuted });
@@ -327,14 +750,19 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
         commitEdit({ ...liveDraft, captionsEnabled: !liveDraft.captionsEnabled });
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedClip) {
         e.preventDefault();
-        onChangeClips(clips.filter((c) => c.id !== selectedClip.id));
-        setSelectedClipId(null);
+        if (e.shiftKey) {
+          handleRippleDelete();
+        } else {
+          commitClips(clips.filter((c) => c.id !== selectedClip.id));
+          setSelectedClipId(null);
+          flashCutNotice(`Deleted "${selectedClip.label}".`);
+        }
       } else if (!mod && (e.key === '+' || e.key === '=')) {
         e.preventDefault();
-        setPxPerSec((z) => Math.min(100, z + 10));
+        setPxPerSec((z) => Math.min(110, z + 10));
       } else if (!mod && e.key === '-') {
         e.preventDefault();
-        setPxPerSec((z) => Math.max(32, z - 10));
+        setPxPerSec((z) => Math.max(30, z - 10));
       } else if (mod && e.shiftKey && lower === 'r') {
         e.preventDefault();
         resetToLastExport();
@@ -344,38 +772,12 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
-  const handleSplitAtPlayhead = () => {
-    if (!selectedClip) return;
-    const splitOffset = playhead - selectedClip.startSec;
-    if (splitOffset <= 0.2 || splitOffset >= selectedClip.durationSec - 0.2) return;
-
-    const firstHalf: VideoClip = {
-      ...selectedClip,
-      durationSec: Number(splitOffset.toFixed(2)),
-    };
-    const secondHalf: VideoClip = {
-      ...selectedClip,
-      id: `clip-${Date.now()}`,
-      name: `${selectedClip.name} (Part 2)`,
-      startSec: Number(playhead.toFixed(2)),
-      durationSec: Number((selectedClip.durationSec - splitOffset).toFixed(2)),
-    };
-    onChangeClips(clips.flatMap((c) => (c.id === selectedClip.id ? [firstHalf, secondHalf] : [c])));
-  };
-
-  const handleDuplicateSelectedClip = () => {
-    if (!selectedClip) return;
-    const copy: VideoClip = {
-      ...selectedClip,
-      id: `clip-dup-${Date.now()}`,
-      name: `${selectedClip.name} Copy`,
-      startSec: Number((selectedClip.startSec + selectedClip.durationSec + 0.2).toFixed(1)),
-    };
-    onChangeClips([...clips, copy]);
-    setSelectedClipId(copy.id);
-  };
-
-  const handleAddClip = (track: VideoClip['track'], customLabel?: string, customDur?: number, customColor?: string) => {
+  const handleAddClip = (
+    track: VideoClip['track'],
+    customLabel?: string,
+    customDur?: number,
+    customColor?: string
+  ) => {
     const existingEnd = clips
       .filter((c) => c.track === track)
       .reduce((max, c) => Math.max(max, c.startSec + c.durationSec), 0);
@@ -393,6 +795,8 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
       track,
       startSec: Number(existingEnd.toFixed(1)),
       durationSec: customDur ?? (track === 'sfx' ? 1.2 : 3.0),
+      sourceStartSec: 0,
+      transition: 'none',
       color: customColor || colors[track],
       label:
         customLabel ||
@@ -402,10 +806,11 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             ? 'Whoosh / Pop SFX'
             : track === 'text'
               ? 'BOLD HEADLINE'
-              : `New ${track} clip`),
+              : `Scene ${clips.filter((c) => c.track === 'video').length + 1}`),
+      speed: 1,
       volume: track === 'audio' ? liveDraft.backgroundMusicVolume : liveDraft.voiceoverVolume,
     };
-    onChangeClips([...clips, newClip]);
+    commitClips([...clips, newClip]);
     setSelectedClipId(newClip.id);
     setInspectorTab('clip');
   };
@@ -426,11 +831,11 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
         color: '#f59e0b',
         label: cap.text,
       }));
-      onChangeClips([...nonCaption, ...generated]);
+      commitClips([...nonCaption, ...generated]);
       if (generated[0]) commitPatch({ captionsEnabled: true, captionText: generated[0].label });
     } catch {
       const nonCaption = clips.filter((c) => c.track !== 'caption');
-      onChangeClips([
+      commitClips([
         ...nonCaption,
         {
           id: `cap-${Date.now()}-1`,
@@ -456,6 +861,15 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     }
   };
 
+  const collectSnapTargets = (excludeClipId: string): number[] => {
+    const targets: number[] = [0, playhead];
+    for (const c of clipsRef.current) {
+      if (c.id === excludeClipId) continue;
+      targets.push(c.startSec, Number((c.startSec + c.durationSec).toFixed(2)));
+    }
+    return targets;
+  };
+
   const startScrubRuler = (e: React.MouseEvent<HTMLDivElement>) => {
     const el = rulerRef.current;
     if (!el) return;
@@ -477,19 +891,118 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   const startDragClip = (e: React.MouseEvent, clip: VideoClip) => {
     if (e.button !== 0) return;
     e.stopPropagation();
+
+    // If Razor (Cut Blade) tool is active, slice immediately where clicked!
+    if (timelineTool === 'razor') {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const relPx = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+      const clickSec = clip.startSec + relPx / pxPerSec;
+      handleRazorSliceClip(clip, clickSec);
+      return;
+    }
+
     setSelectedClipId(clip.id);
     setInspectorTab('clip');
     const startX = e.clientX;
     const origStart = clip.startSec;
+    const snapshotBefore = structuredClone(clipsRef.current);
+    const snapTargets = collectSnapTargets(clip.id);
+    let moved = false;
+
     const onMove = (ev: MouseEvent) => {
       const deltaSec = (ev.clientX - startX) / pxPerSec;
-      if (Math.abs(deltaSec) < 0.08) return;
-      const nextStart = Math.max(0, Number((origStart + deltaSec).toFixed(1)));
-      onChangeClips(clips.map((c) => (c.id === clip.id ? { ...c, startSec: nextStart } : c)));
+      if (Math.abs(deltaSec) < 0.06) return;
+      moved = true;
+      const rawStart = Math.max(0, origStart + deltaSec);
+      let nextStart = Number(rawStart.toFixed(1));
+
+      if (snapEnabled) {
+        const startSnap = snapTimeToTargets(rawStart, snapTargets, 0.25);
+        const endSnap = snapTimeToTargets(rawStart + clip.durationSec, snapTargets, 0.25);
+        if (startSnap.snappedTo !== null) {
+          nextStart = startSnap.snappedSec;
+          setSnapGuideSec(startSnap.snappedTo);
+        } else if (endSnap.snappedTo !== null) {
+          nextStart = Math.max(0, Number((endSnap.snappedSec - clip.durationSec).toFixed(2)));
+          setSnapGuideSec(endSnap.snappedTo);
+        } else {
+          setSnapGuideSec(null);
+        }
+      } else {
+        setSnapGuideSec(null);
+      }
+
+      setDragHudText(`Move · ${formatTimecode(nextStart)}`);
+      onChangeClips(
+        clipsRef.current.map((c) => (c.id === clip.id ? { ...c, startSec: nextStart } : c))
+      );
     };
+
     const onUp = () => {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
+      setSnapGuideSec(null);
+      setDragHudText(null);
+      if (moved) {
+        setClipPast((prev) => [...prev.slice(-39), snapshotBefore]);
+        setClipFuture([]);
+      }
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  // CapCut Direct Left/Right Edge Trim Handle Drag!
+  const startTrimClipEdge = (e: React.MouseEvent, clip: VideoClip, edge: 'left' | 'right') => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    setSelectedClipId(clip.id);
+    setInspectorTab('clip');
+    const startX = e.clientX;
+    const origStart = clip.startSec;
+    const origDur = clip.durationSec;
+    const snapshotBefore = structuredClone(clipsRef.current);
+    const snapTargets = collectSnapTargets(clip.id);
+    let trimmed = false;
+
+    const onMove = (ev: MouseEvent) => {
+      const deltaSec = (ev.clientX - startX) / pxPerSec;
+      if (Math.abs(deltaSec) < 0.04) return;
+      trimmed = true;
+
+      if (edge === 'left') {
+        const rawStart = origStart + deltaSec;
+        const snap = snapEnabled ? snapTimeToTargets(rawStart, snapTargets, 0.22) : { snappedSec: rawStart, snappedTo: null };
+        setSnapGuideSec(snap.snappedTo);
+        const updated = trimClipLeft(snapshotBefore, clip.id, snap.snappedSec);
+        const nextClip = updated.find((c) => c.id === clip.id);
+        if (nextClip) {
+          setDragHudText(`Trim In · ${formatTimecode(nextClip.startSec)} (${nextClip.durationSec}s)`);
+        }
+        onChangeClips(updated);
+      } else {
+        const rawEnd = origStart + origDur + deltaSec;
+        const snap = snapEnabled ? snapTimeToTargets(rawEnd, snapTargets, 0.22) : { snappedSec: rawEnd, snappedTo: null };
+        setSnapGuideSec(snap.snappedTo);
+        const desiredDur = snap.snappedSec - origStart;
+        const updated = trimClipRight(snapshotBefore, clip.id, desiredDur);
+        const nextClip = updated.find((c) => c.id === clip.id);
+        if (nextClip) {
+          setDragHudText(`Trim Out · ${nextClip.durationSec}s`);
+        }
+        onChangeClips(updated);
+      }
+    };
+
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      setSnapGuideSec(null);
+      setDragHudText(null);
+      if (trimmed) {
+        setClipPast((prev) => [...prev.slice(-39), snapshotBefore]);
+        setClipFuture([]);
+      }
     };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
@@ -513,6 +1026,10 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   const activeStageFilterCss =
     STAGE_FILTERS.find((f) => f.id === stageFilterId)?.css || 'none';
 
+  const activeTransitionVisual = activeVideoClip
+    ? computeTransitionVisual(activeVideoClip.transition, playhead - activeVideoClip.startSec)
+    : { opacity: 1, scale: 1, translateXPercent: 0 };
+
   const stageDims =
     aspectRatio === '16:9'
       ? { width: 460, height: 260 }
@@ -524,7 +1041,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden', background: 'var(--bg-app)' }}>
       {/* Upper 3-Column Studio Workspace: Media/FX Dock | Cinematic Monitor | Inspector */}
       <div style={{ display: 'flex', flex: 1, overflow: 'hidden', minHeight: 0 }}>
-        {/* Left Media & FX Dock (Eliminates dead space & adds real CapCut workflow!) */}
+        {/* Left Media & FX Dock */}
         <aside
           className="video-left-dock"
           style={{
@@ -589,7 +1106,22 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
 
                 <div className="panel-section">
                   <div className="panel-title">
-                    <span>Draft History</span>
+                    <span>CapCut Shortcuts</span>
+                    <span className="badge" style={{ fontSize: 9.5 }}>Fast Cut</span>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '4px 8px', fontSize: 11, color: 'var(--text-secondary)' }}>
+                    <span>Blade / Razor Cut</span><kbd className="badge" style={{ fontFamily: 'var(--mono)' }}>B</kbd>
+                    <span>Split at Playhead</span><kbd className="badge" style={{ fontFamily: 'var(--mono)' }}>S</kbd>
+                    <span>Trim Left / Right</span><kbd className="badge" style={{ fontFamily: 'var(--mono)' }}>Q / W</kbd>
+                    <span>Freeze Frame</span><kbd className="badge" style={{ fontFamily: 'var(--mono)' }}>F</kbd>
+                    <span>Ripple Delete</span><kbd className="badge" style={{ fontFamily: 'var(--mono)' }}>⇧Del</kbd>
+                    <span>Drag Clip Edges</span><span style={{ color: 'var(--accent)', fontSize: 10.5 }}>Trim</span>
+                  </div>
+                </div>
+
+                <div className="panel-section">
+                  <div className="panel-title">
+                    <span>Audio/Sub History</span>
                     <span className="badge" style={{ fontFamily: 'var(--mono)', fontSize: 10 }}>
                       {history.past.length}
                     </span>
@@ -599,7 +1131,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                       className="btn btn-secondary btn-sm"
                       disabled={!canUndo}
                       onClick={undo}
-                      title="Undo Audio/Caption Edit (Ctrl+Z)"
+                      title="Undo Audio/Caption Edit"
                     >
                       <Undo2 size={12} /> Undo
                     </button>
@@ -607,7 +1139,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                       className="btn btn-secondary btn-sm"
                       disabled={!canRedo}
                       onClick={redo}
-                      title="Redo Audio/Caption Edit (Ctrl+Y)"
+                      title="Redo Audio/Caption Edit"
                     >
                       <Redo2 size={12} /> Redo
                     </button>
@@ -686,25 +1218,26 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
           className="studio-stage"
           style={{
             flex: 1,
+            minWidth: 0,
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: '12px 18px',
-            gap: 12,
+            padding: '12px 16px',
+            gap: 10,
             overflow: 'hidden',
             position: 'relative',
           }}
         >
-          {/* Top Compact Monitor Strip: Aspect Ratio + Live Levels + Export Actions */}
+          {/* Top Compact Monitor Strip */}
           <div
             style={{
               width: '100%',
-              maxWidth: 680,
+              maxWidth: 720,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: 10,
+              gap: 8,
               flexWrap: 'wrap',
             }}
           >
@@ -721,21 +1254,58 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
               ))}
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
               <span className="glass-pill" style={{ fontFamily: 'var(--mono)', fontSize: 10.5 }}>
                 VO {liveDraft.voiceoverMuted ? 'MUTE' : `${liveDraft.voiceoverVolume}%`}
               </span>
               <span className="glass-pill" style={{ fontFamily: 'var(--mono)', fontSize: 10.5 }}>
                 BGM {liveDraft.backgroundMusicMuted ? 'MUTE' : `${liveDraft.backgroundMusicVolume}%`}
               </span>
-              <button className="btn btn-secondary btn-sm" onClick={handleDownloadWavMix}>
+              <button className="btn btn-secondary btn-sm" onClick={handleDownloadWavMix} title="Export WAV audio mix">
                 <Music size={12} /> WAV
+              </button>
+              <button
+                className="btn btn-ai btn-sm"
+                disabled={exportingVideoPct !== null}
+                onClick={() => void handleExportCutWebm()}
+                title="Render your exact cut timeline, filters, transitions & captions to WebM video"
+              >
+                {exportingVideoPct !== null ? (
+                  <>
+                    <Loader2 size={12} style={{ animation: 'spin 1s linear infinite' }} />
+                    {exportingVideoPct}%
+                  </>
+                ) : (
+                  <>
+                    <Video size={12} color="var(--accent)" /> Export Video
+                  </>
+                )}
               </button>
               <button className="btn btn-primary btn-sm" onClick={handleExportVersion}>
                 <Download size={12} /> Export v{exportHistory.length + 1}
               </button>
             </div>
           </div>
+
+          {/* Live Cut Toast / Drag HUD */}
+          {(cutNotice || dragHudText) && (
+            <div
+              className="glass-pill"
+              style={{
+                position: 'absolute',
+                top: 52,
+                left: '50%',
+                transform: 'translateX(-50%)',
+                zIndex: 25,
+                borderColor: 'rgba(154, 242, 193, 0.5)',
+                color: 'var(--accent)',
+                padding: '5px 14px',
+                fontSize: 11.5,
+              }}
+            >
+              {dragHudText || cutNotice}
+            </div>
+          )}
 
           {/* Cinematic Monitor Screen */}
           <div
@@ -763,37 +1333,64 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
               <audio ref={audioRef} src={activeAudioClip.mediaUrl} hidden />
             )}
 
-            {activeVideoClip?.mediaUrl ? (
-              <video
-                src={activeVideoClip.mediaUrl}
-                muted={liveDraft.voiceoverMuted || mutedTracks.includes('video')}
-                controls
-                style={{
-                  width: '100%',
-                  height: '100%',
-                  objectFit: 'contain',
-                  filter: activeStageFilterCss,
-                }}
-              />
-            ) : activeVideoClip?.thumbnailSrc ? (
-              <img
-                src={activeVideoClip.thumbnailSrc}
-                alt={activeVideoClip.name}
-                style={{
-                  width: '84%',
-                  height: '68%',
-                  objectFit: 'contain',
-                  filter: activeStageFilterCss,
-                  borderRadius: 12,
-                }}
-              />
-            ) : (
-              <div style={{ textAlign: 'center', padding: 16 }}>
-                <Film size={28} color="var(--text-muted)" style={{ marginBottom: 6 }} />
-                <div className="subtext-meta">
-                  {activeVideoClip?.label || `Scene at ${formatTimecode(playhead)}`}
+            <div
+              style={{
+                width: '100%',
+                height: '100%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                opacity: activeTransitionVisual.opacity,
+                transform: `translateX(${activeTransitionVisual.translateXPercent}%) scale(${activeTransitionVisual.scale})`,
+              }}
+            >
+              {activeVideoClip?.mediaUrl && !activeVideoClip.isFrozen ? (
+                <video
+                  ref={videoRef}
+                  src={activeVideoClip.mediaUrl}
+                  playsInline
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'contain',
+                    filter: activeStageFilterCss,
+                  }}
+                />
+              ) : activeVideoClip?.thumbnailSrc ? (
+                <img
+                  src={activeVideoClip.thumbnailSrc}
+                  alt={activeVideoClip.name}
+                  style={{
+                    width: activeVideoClip.isFrozen ? '100%' : '84%',
+                    height: activeVideoClip.isFrozen ? '100%' : '68%',
+                    objectFit: 'contain',
+                    filter: activeStageFilterCss,
+                    borderRadius: activeVideoClip.isFrozen ? 0 : 12,
+                  }}
+                />
+              ) : (
+                <div style={{ textAlign: 'center', padding: 16 }}>
+                  <Film size={28} color="var(--text-muted)" style={{ marginBottom: 6 }} />
+                  <div className="subtext-meta">
+                    {activeVideoClip?.label || `Blank Gap · ${formatTimecode(playhead)}`}
+                  </div>
                 </div>
-              </div>
+              )}
+            </div>
+
+            {activeVideoClip?.isFrozen && (
+              <span
+                className="glass-pill"
+                style={{
+                  position: 'absolute',
+                  top: 10,
+                  left: 10,
+                  fontSize: 10,
+                  color: '#38bdf8',
+                }}
+              >
+                <Snowflake size={11} /> Freeze Frame
+              </span>
             )}
 
             {activeText && (
@@ -898,7 +1495,9 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
               }}
             >
               {formatTimecode(playhead)}{' '}
-              <span style={{ color: 'var(--text-muted)' }}>/ {formatTimecode(totalDuration)}</span>
+              <span style={{ color: 'var(--text-muted)' }}>
+                / {formatTimecode(Math.max(contentEndSec, 20))}
+              </span>
             </span>
             <div className="pill-tabs" style={{ padding: 2 }}>
               {[0.5, 1, 1.5, 2].map((s) => (
@@ -1320,7 +1919,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                           min={0}
                           value={selectedClip.startSec}
                           onChange={(e) =>
-                            onChangeClips(
+                            commitClips(
                               clips.map((c) =>
                                 c.id === selectedClip.id
                                   ? { ...c, startSec: Math.max(0, Number(e.target.value)) }
@@ -1336,20 +1935,37 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                           className="input"
                           type="number"
                           step={0.1}
-                          min={0.4}
+                          min={0.25}
                           value={selectedClip.durationSec}
                           onChange={(e) =>
-                            onChangeClips(
-                              clips.map((c) =>
-                                c.id === selectedClip.id
-                                  ? { ...c, durationSec: Math.max(0.4, Number(e.target.value)) }
-                                  : c
-                              )
-                            )
+                            commitClips(trimClipRight(clips, selectedClip.id, Number(e.target.value)))
                           }
                         />
                       </div>
                     </div>
+
+                    {(selectedClip.mediaUrl || (selectedClip.sourceStartSec ?? 0) > 0) && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          fontSize: 11,
+                          color: 'var(--text-secondary)',
+                          background: 'rgba(255,255,255,0.03)',
+                          borderRadius: 8,
+                          padding: '6px 9px',
+                        }}
+                      >
+                        <span>Source In-Point</span>
+                        <span style={{ fontFamily: 'var(--mono)', color: 'var(--accent)' }}>
+                          {formatTimecode(selectedClip.sourceStartSec ?? 0)}
+                          {selectedClip.sourceDurationSec
+                            ? ` / ${formatTimecode(selectedClip.sourceDurationSec)}`
+                            : ''}
+                        </span>
+                      </div>
+                    )}
 
                     <div>
                       <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
@@ -1366,7 +1982,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                             }
                             style={{ fontSize: 11, padding: '4px 2px', fontFamily: 'var(--mono)' }}
                             onClick={() =>
-                              onChangeClips(
+                              commitClips(
                                 clips.map((c) => (c.id === selectedClip.id ? { ...c, speed: sp } : c))
                               )
                             }
@@ -1377,6 +1993,34 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                       </div>
                     </div>
 
+                    {selectedClip.track === 'video' && (
+                      <div>
+                        <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>In Transition</label>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5, marginTop: 4 }}>
+                          {TRANSITIONS.map((tr) => (
+                            <button
+                              key={tr.id}
+                              className={
+                                (selectedClip.transition || 'none') === tr.id
+                                  ? 'btn btn-primary btn-sm'
+                                  : 'btn btn-secondary btn-sm'
+                              }
+                              style={{ fontSize: 10.5, padding: '4px 3px' }}
+                              onClick={() =>
+                                commitClips(
+                                  clips.map((c) =>
+                                    c.id === selectedClip.id ? { ...c, transition: tr.id } : c
+                                  )
+                                )
+                              }
+                            >
+                              {tr.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     <div>
                       <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Track Tag Color</label>
                       <div style={{ display: 'flex', gap: 6, marginTop: 5 }}>
@@ -1385,7 +2029,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                             key={hex}
                             className="swatch-dot"
                             onClick={() =>
-                              onChangeClips(
+                              commitClips(
                                 clips.map((c) => (c.id === selectedClip.id ? { ...c, color: hex } : c))
                               )
                             }
@@ -1402,14 +2046,40 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                   </div>
 
                   <div className="panel-section">
-                    <div className="panel-title">Clip Actions</div>
+                    <div className="panel-title">CapCut Cut Actions</div>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                      <button className="btn btn-secondary btn-sm" onClick={handleSplitAtPlayhead}>
-                        <Scissors size={12} /> Split
+                      <button className="btn btn-primary btn-sm" style={{ fontSize: 11 }} onClick={handleSplitAtPlayhead}>
+                        <Scissors size={12} /> Split (S)
                       </button>
-                      <button className="btn btn-secondary btn-sm" onClick={handleDuplicateSelectedClip}>
+                      <button className="btn btn-secondary btn-sm" style={{ fontSize: 11 }} onClick={handleDuplicateSelectedClip}>
                         <Copy size={12} /> Duplicate
                       </button>
+                      <button className="btn btn-secondary btn-sm" style={{ fontSize: 11 }} onClick={handleTrimLeftQ}>
+                        <ArrowLeftToLine size={12} /> Trim Left (Q)
+                      </button>
+                      <button className="btn btn-secondary btn-sm" style={{ fontSize: 11 }} onClick={handleTrimRightW}>
+                        <ArrowRightToLine size={12} /> Trim Right (W)
+                      </button>
+                      {selectedClip.track === 'video' && (
+                        <>
+                          <button className="btn btn-secondary btn-sm" style={{ fontSize: 11 }} onClick={handleFreezeFrame}>
+                            <Snowflake size={12} color="#38bdf8" /> Freeze (F)
+                          </button>
+                          <button
+                            className={selectedClip.isReversed ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                            style={{ fontSize: 11 }}
+                            onClick={() =>
+                              commitClips(
+                                clips.map((c) =>
+                                  c.id === selectedClip.id ? { ...c, isReversed: !c.isReversed } : c
+                                )
+                              )
+                            }
+                          >
+                            <RotateCcw size={12} /> {selectedClip.isReversed ? 'Reversed' : 'Reverse'}
+                          </button>
+                        </>
+                      )}
                     </div>
 
                     {selectedClip.track === 'caption' && (
@@ -1434,7 +2104,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                               durationSec: halfDur,
                               label: words.slice(mid).join(' ') || selectedClip.label,
                             };
-                            onChangeClips(
+                            commitClips(
                               clips.flatMap((c) => (c.id === selectedClip.id ? [first, second] : [c]))
                             );
                           }}
@@ -1458,7 +2128,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                               ),
                               label: `${selectedClip.label} ${nextCap.label}`.trim(),
                             };
-                            onChangeClips(
+                            commitClips(
                               clips
                                 .filter((c) => c.id !== nextCap.id)
                                 .map((c) => (c.id === selectedClip.id ? merged : c))
@@ -1470,21 +2140,33 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                       </div>
                     )}
 
-                    <button
-                      className="btn btn-danger btn-sm"
-                      onClick={() => {
-                        onChangeClips(clips.filter((c) => c.id !== selectedClip.id));
-                        setSelectedClipId(null);
-                      }}
-                    >
-                      <Trash2 size={13} /> Remove Clip
-                    </button>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                      <button
+                        className="btn btn-danger btn-sm"
+                        style={{ fontSize: 11 }}
+                        title="Delete clip and slide later clips left to close gap (Shift+Del)"
+                        onClick={handleRippleDelete}
+                      >
+                        <Trash2 size={12} /> Ripple Del
+                      </button>
+                      <button
+                        className="btn btn-secondary btn-sm"
+                        style={{ fontSize: 11, color: '#FCA5A5' }}
+                        onClick={() => {
+                          commitClips(clips.filter((c) => c.id !== selectedClip.id));
+                          setSelectedClipId(null);
+                          flashCutNotice(`Removed "${selectedClip.label}".`);
+                        }}
+                      >
+                        <Trash2 size={12} /> Delete
+                      </button>
+                    </div>
                   </div>
                 </>
               ) : (
                 <div className="panel-section">
                   <div className="subtext-card">
-                    Click any clip block on the timeline below (or drag it left/right) to trim, split, duplicate, or adjust speed.
+                    Click any clip on the timeline to trim its left/right edges, split with Razor (`B`), or use `Q` / `W` to chop to the playhead.
                   </div>
                 </div>
               ))}
@@ -1497,7 +2179,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                 {exportHistory.length === 0 ? (
                   <div className="panel-section" style={{ textAlign: 'center', padding: 18 }}>
                     <div className="subtext-card">
-                      No exports yet. Click <strong>Export v1</strong> above to create your first immutable snapshot.
+                      No exports yet. Click <strong>Export v1</strong> above to create your first immutable snapshot, or click <strong>Export Video</strong> to download a cut `.webm` video.
                     </div>
                   </div>
                 ) : (
@@ -1552,7 +2234,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
         </aside>
       </div>
 
-      {/* Bottom Precision Multi-Track Timeline (ALL 5 Tracks Visible + Clickable Ruler + Draggable Clips!) */}
+      {/* Bottom CapCut Multi-Track Timeline (Trim Handles + Razor Tool + Snap + All 5 Tracks!) */}
       <div
         style={{
           height: 274,
@@ -1563,65 +2245,138 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
           flexShrink: 0,
         }}
       >
-        {/* Timeline Action Bar */}
+        {/* CapCut Timeline Cutting Action Bar */}
         <div
           style={{
-            padding: '8px 14px',
+            padding: '7px 12px',
             borderBottom: '1px solid var(--border)',
             display: 'flex',
             alignItems: 'center',
-            gap: 7,
-            flexWrap: 'wrap',
+            gap: 6,
+            flexWrap: 'nowrap',
+            overflowX: 'auto',
           }}
         >
-          <button className="btn btn-secondary btn-sm" onClick={handleSplitAtPlayhead} disabled={!selectedClip}>
-            <Scissors size={13} /> Split
+          {/* Select vs Razor Blade Tool */}
+          <div className="pill-tabs" style={{ padding: 2, flexShrink: 0 }}>
+            <button
+              className={`pill-tab${timelineTool === 'select' ? ' active' : ''}`}
+              style={{ padding: '4px 8px', fontSize: 11 }}
+              title="Select & Trim Clips (V)"
+              onClick={() => setTimelineTool('select')}
+            >
+              <MousePointer2 size={12} /> Select
+            </button>
+            <button
+              className={`pill-tab${timelineTool === 'razor' ? ' active' : ''}`}
+              style={{
+                padding: '4px 8px',
+                fontSize: 11,
+                color: timelineTool === 'razor' ? '#FCA5A5' : undefined,
+              }}
+              title="CapCut Razor Blade — click anywhere on a clip to slice it (B)"
+              onClick={() => setTimelineTool('razor')}
+            >
+              <Scissors size={12} /> Razor (B)
+            </button>
+          </div>
+
+          <button className="btn btn-secondary btn-sm" onClick={handleSplitAtPlayhead} title="Split clip at playhead (S / Ctrl+B)">
+            <Scissors size={12} /> Split
           </button>
-          <button className="btn btn-secondary btn-sm" onClick={handleDuplicateSelectedClip} disabled={!selectedClip}>
-            <Copy size={13} /> Duplicate
+          <button className="btn btn-secondary btn-sm" onClick={handleTrimLeftQ} title="CapCut Trim Left to playhead & close gap (Q)">
+            <ArrowLeftToLine size={12} /> Trim L
           </button>
-          <div style={{ width: 1, height: 18, background: 'var(--border)', margin: '0 2px' }} />
+          <button className="btn btn-secondary btn-sm" onClick={handleTrimRightW} title="CapCut Trim Right to playhead & close gap (W)">
+            <ArrowRightToLine size={12} /> Trim R
+          </button>
+          <button className="btn btn-secondary btn-sm" onClick={handleFreezeFrame} title="Insert 2s Freeze Frame at playhead (F)">
+            <Snowflake size={12} color="#38bdf8" /> Freeze
+          </button>
+          <button
+            className="btn btn-secondary btn-sm"
+            disabled={!selectedClip}
+            onClick={handleRippleDelete}
+            title="Ripple Delete selected clip & close gap (Shift+Del)"
+          >
+            <Trash2 size={12} color="#FCA5A5" /> Ripple Del
+          </button>
+
+          <div style={{ width: 1, height: 18, background: 'var(--border)', flexShrink: 0 }} />
+
+          <button
+            className="icon-btn"
+            style={{ width: 28, height: 28 }}
+            disabled={clipPast.length === 0}
+            onClick={handleUndoClips}
+            title="Undo timeline cut (Ctrl+Z)"
+          >
+            <Undo2 size={13} />
+          </button>
+          <button
+            className="icon-btn"
+            style={{ width: 28, height: 28 }}
+            disabled={clipFuture.length === 0}
+            onClick={handleRedoClips}
+            title="Redo timeline cut (Ctrl+Shift+Z)"
+          >
+            <Redo2 size={13} />
+          </button>
+
+          <button
+            className={snapEnabled ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
+            style={{ padding: '4px 8px', fontSize: 11 }}
+            onClick={() => setSnapEnabled((s) => !s)}
+            title="Toggle Magnetic Edge Snap (N)"
+          >
+            <Magnet size={12} /> Snap
+          </button>
+
+          <div style={{ width: 1, height: 18, background: 'var(--border)', flexShrink: 0 }} />
+
           <button className="btn btn-secondary btn-sm" onClick={() => handleAddClip('video')}>
-            <Plus size={12} /> Video
+            <Plus size={11} /> Video
           </button>
           <button className="btn btn-secondary btn-sm" onClick={() => handleAddClip('text')}>
-            <Plus size={12} /> Overlay
+            <Plus size={11} /> Text
           </button>
           <button className="btn btn-secondary btn-sm" onClick={() => handleAddClip('audio')}>
-            <Music size={12} /> Audio
-          </button>
-          <button className="btn btn-secondary btn-sm" onClick={() => handleAddClip('sfx')}>
-            <Plus size={12} /> SFX
+            <Music size={11} /> Audio
           </button>
           <button
             className="btn btn-primary btn-sm"
             onClick={handleGenerateCaptions}
             disabled={generatingCaptions}
           >
-            <Captions size={13} />
-            <Sparkles size={11} />
-            {generatingCaptions ? 'Generating…' : 'AI Captions'}
+            <Captions size={12} />
+            <Sparkles size={10} />
+            {generatingCaptions ? '…' : 'AI Sub'}
           </button>
 
-          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span className="subtext-meta" style={{ fontSize: 10.5 }}>
-              Drag clips or click ruler to scrub
-            </span>
+          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
             <input
               type="range"
               aria-label="Timeline Zoom"
-              min={32}
-              max={100}
+              min={30}
+              max={110}
               value={pxPerSec}
               onChange={(e) => setPxPerSec(Number(e.target.value))}
-              style={{ width: 88 }}
+              style={{ width: 80 }}
             />
           </div>
         </div>
 
         {/* Scrollable 5-Track Canvas */}
-        <div style={{ flex: 1, overflow: 'auto', position: 'relative', padding: '6px 14px 10px' }}>
-          {/* Clickable / Draggable Precision Time Ruler (Replaces ugly raw HTML range slider!) */}
+        <div
+          style={{
+            flex: 1,
+            overflow: 'auto',
+            position: 'relative',
+            padding: '6px 14px 10px',
+            cursor: timelineTool === 'razor' ? 'crosshair' : 'default',
+          }}
+        >
+          {/* Clickable / Draggable Precision Time Ruler */}
           <div
             ref={rulerRef}
             onMouseDown={startScrubRuler}
@@ -1632,7 +2387,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
               height: 24,
               position: 'relative',
               borderBottom: '1px solid var(--border-strong)',
-              marginBottom: 6,
+              marginBottom: 5,
               cursor: 'ew-resize',
               userSelect: 'none',
             }}
@@ -1665,7 +2420,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
               </div>
             ))}
 
-            {/* Playhead Handle Triangle */}
+            {/* Playhead Handle */}
             <div
               style={{
                 position: 'absolute',
@@ -1682,21 +2437,39 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, position: 'relative' }}>
-            {/* Continuous Mint Playhead Line Across All 5 Tracks */}
+            {/* Continuous Mint Playhead Line */}
             <div
               aria-hidden="true"
               style={{
                 position: 'absolute',
                 left: 132 + playhead * pxPerSec,
-                top: -6,
+                top: -5,
                 bottom: 0,
                 width: 2,
                 background: 'var(--accent)',
                 boxShadow: '0 0 12px rgba(154,242,193,0.7)',
                 pointerEvents: 'none',
-                zIndex: 10,
+                zIndex: 12,
               }}
             />
+
+            {/* Magnetic Snap Alignment Line */}
+            {snapGuideSec !== null && (
+              <div
+                aria-hidden="true"
+                style={{
+                  position: 'absolute',
+                  left: 132 + snapGuideSec * pxPerSec,
+                  top: -5,
+                  bottom: 0,
+                  width: 1.5,
+                  background: '#FACC15',
+                  boxShadow: '0 0 10px rgba(250, 204, 21, 0.8)',
+                  pointerEvents: 'none',
+                  zIndex: 13,
+                }}
+              />
+            )}
 
             {tracks.map((tr) => {
               const trackClips = clips.filter((c) => c.track === tr.id);
@@ -1718,14 +2491,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                     }}
                   >
                     <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span
-                        style={{
-                          width: 7,
-                          height: 7,
-                          borderRadius: '50%',
-                          background: tr.dot,
-                        }}
-                      />
+                      <span style={{ width: 7, height: 7, borderRadius: '50%', background: tr.dot }} />
                       {tr.label}
                     </span>
                     <span style={{ display: 'flex', gap: 3 }}>
@@ -1777,39 +2543,105 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                   >
                     {trackClips.map((clip) => {
                       const selected = clip.id === selectedClipId;
+                      const clipWidthPx = Math.max(38, clip.durationSec * pxPerSec);
+                      const isRazorOver = timelineTool === 'razor' && razorHover?.clipId === clip.id;
+
                       return (
                         <div
                           key={clip.id}
                           onMouseDown={(e) => startDragClip(e, clip)}
-                          title={`${clip.label} (${clip.durationSec}s) — drag horizontally to reposition`}
+                          onMouseMove={(e) => {
+                            if (timelineTool !== 'razor') return;
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            const relPx = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+                            setRazorHover({
+                              clipId: clip.id,
+                              sec: Number((clip.startSec + relPx / pxPerSec).toFixed(1)),
+                            });
+                          }}
+                          onMouseLeave={() => {
+                            if (razorHover?.clipId === clip.id) setRazorHover(null);
+                          }}
+                          title={
+                            timelineTool === 'razor'
+                              ? `Click to cut "${clip.label}" here`
+                              : `${clip.label} (${clip.durationSec}s) — drag body to move, drag white edges to trim`
+                          }
                           style={{
                             position: 'absolute',
                             left: clip.startSec * pxPerSec,
-                            width: Math.max(40, clip.durationSec * pxPerSec),
+                            width: clipWidthPx,
                             top: 2,
                             bottom: 2,
                             borderRadius: 6,
-                            background: `linear-gradient(135deg, ${clip.color}ee 0%, ${clip.color}bb 100%)`,
+                            background: `linear-gradient(135deg, ${clip.color}ee 0%, ${clip.color}b5 100%)`,
                             border: selected
                               ? '2px solid #FFFFFF'
                               : '1px solid rgba(255,255,255,0.22)',
                             boxShadow: selected
-                              ? '0 0 0 2px rgba(154,242,193,0.4), 0 4px 12px rgba(0,0,0,0.4)'
+                              ? '0 0 0 2px rgba(154,242,193,0.42), 0 4px 12px rgba(0,0,0,0.4)'
                               : '0 2px 6px rgba(0,0,0,0.3)',
                             color: '#FFFFFF',
                             fontSize: 11,
                             fontWeight: 600,
-                            padding: '0 8px',
-                            cursor: 'grab',
+                            padding: '0 10px',
+                            cursor: timelineTool === 'razor' ? 'crosshair' : 'grab',
                             userSelect: 'none',
                             whiteSpace: 'nowrap',
                             overflow: 'hidden',
-                            textOverflow: 'ellipsis',
                             display: 'flex',
                             alignItems: 'center',
                             gap: 6,
                           }}
                         >
+                          {/* CapCut Left Edge Trim Handle */}
+                          {timelineTool === 'select' && (
+                            <div
+                              onMouseDown={(e) => startTrimClipEdge(e, clip, 'left')}
+                              title="Drag left edge to trim clip start"
+                              style={{
+                                position: 'absolute',
+                                left: 0,
+                                top: 0,
+                                bottom: 0,
+                                width: 8,
+                                cursor: 'ew-resize',
+                                background: selected ? 'rgba(255,255,255,0.92)' : 'rgba(255,255,255,0.22)',
+                                borderTopLeftRadius: 4,
+                                borderBottomLeftRadius: 4,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              <span
+                                style={{
+                                  width: 2,
+                                  height: 10,
+                                  borderRadius: 2,
+                                  background: selected ? '#090C11' : 'rgba(255,255,255,0.7)',
+                                }}
+                              />
+                            </div>
+                          )}
+
+                          {/* Mini Thumbnail Strip for Video Clips */}
+                          {clip.track === 'video' && clip.thumbnailSrc && (
+                            <img
+                              src={clip.thumbnailSrc}
+                              alt=""
+                              draggable={false}
+                              style={{
+                                width: 18,
+                                height: 18,
+                                borderRadius: 3,
+                                objectFit: 'cover',
+                                flexShrink: 0,
+                                border: '1px solid rgba(255,255,255,0.35)',
+                              }}
+                            />
+                          )}
+
                           {(clip.track === 'audio' || clip.track === 'sfx') && (
                             <span
                               aria-hidden="true"
@@ -1835,9 +2667,74 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                               ))}
                             </span>
                           )}
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', flex: 1 }}>
                             {clip.label}
                           </span>
+
+                          {clip.transition && clip.transition !== 'none' && (
+                            <span
+                              style={{
+                                fontSize: 9,
+                                fontWeight: 800,
+                                padding: '1px 4px',
+                                borderRadius: 4,
+                                background: 'rgba(6, 9, 15, 0.55)',
+                                textTransform: 'uppercase',
+                                flexShrink: 0,
+                              }}
+                            >
+                              {clip.transition}
+                            </span>
+                          )}
+
+                          {/* Live Razor Blade Cut Line Preview */}
+                          {isRazorOver && razorHover && (
+                            <div
+                              aria-hidden="true"
+                              style={{
+                                position: 'absolute',
+                                left: (razorHover.sec - clip.startSec) * pxPerSec,
+                                top: 0,
+                                bottom: 0,
+                                width: 2,
+                                background: '#F87171',
+                                boxShadow: '0 0 8px rgba(248, 113, 113, 0.95)',
+                                pointerEvents: 'none',
+                              }}
+                            />
+                          )}
+
+                          {/* CapCut Right Edge Trim Handle */}
+                          {timelineTool === 'select' && (
+                            <div
+                              onMouseDown={(e) => startTrimClipEdge(e, clip, 'right')}
+                              title="Drag right edge to trim clip end"
+                              style={{
+                                position: 'absolute',
+                                right: 0,
+                                top: 0,
+                                bottom: 0,
+                                width: 8,
+                                cursor: 'ew-resize',
+                                background: selected ? 'rgba(255,255,255,0.92)' : 'rgba(255,255,255,0.22)',
+                                borderTopRightRadius: 4,
+                                borderBottomRightRadius: 4,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              <span
+                                style={{
+                                  width: 2,
+                                  height: 10,
+                                  borderRadius: 2,
+                                  background: selected ? '#090C11' : 'rgba(255,255,255,0.7)',
+                                }}
+                              />
+                            </div>
+                          )}
                         </div>
                       );
                     })}
