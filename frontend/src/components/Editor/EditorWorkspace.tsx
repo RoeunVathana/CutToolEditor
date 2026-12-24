@@ -131,7 +131,9 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   const [selectedLayerIds, setSelectedLayerIds] = useState<string[]>([]);
   const [leftPanelTab, setLeftPanelTab] = useState<'layers' | 'media'>('layers');
   const [activeTool, setActiveTool] = useState<ToolId>('select');
-  const [zoom, setZoom] = useState(0.68);
+  const [zoom, setZoom] = useState(() =>
+    computeFitToViewport(project.width, project.height, 900, 620)
+  );
   const [viewportSize, setViewportSize] = useState({ w: 920, h: 680 });
   const [showGrid, setShowGrid] = useState(false);
   const [showRulers, setShowRulers] = useState(false);
@@ -1212,7 +1214,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             onChange={(e) => onUpdateProject({ ...project, name: e.target.value })}
             aria-label="Document name"
             style={{
-              width: 196,
+              width: 228,
               fontWeight: 700,
               fontSize: 14.5,
               background: 'transparent',
@@ -1883,6 +1885,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                   >
                     {t.icon}
                     <span>{t.short}</span>
+                    <span className="rail-kbd">{t.shortcut}</span>
                   </button>
                 );
               })}
@@ -1931,21 +1934,23 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                   overflow: 'hidden',
                 }}
               >
-                <div style={{ display: 'flex', padding: 6, gap: 4, borderBottom: '1px solid var(--border)' }}>
-                  <button
-                    className={leftPanelTab === 'layers' ? 'btn btn-primary' : 'btn btn-ghost'}
-                    style={{ flex: 1, fontSize: 11.5, padding: '5px 6px' }}
-                    onClick={() => setLeftPanelTab('layers')}
-                  >
-                    Layers
-                  </button>
-                  <button
-                    className={leftPanelTab === 'media' ? 'btn btn-primary' : 'btn btn-ghost'}
-                    style={{ flex: 1, fontSize: 11.5, padding: '5px 6px' }}
-                    onClick={() => setLeftPanelTab('media')}
-                  >
-                    Icons &amp; Media
-                  </button>
+                <div style={{ padding: '8px 8px 6px', borderBottom: '1px solid var(--border)' }}>
+                  <div className="pill-tabs" style={{ width: '100%' }}>
+                    <button
+                      className={`pill-tab${leftPanelTab === 'layers' ? ' active' : ''}`}
+                      style={{ flex: 1, fontSize: 11.5, padding: '6px 6px' }}
+                      onClick={() => setLeftPanelTab('layers')}
+                    >
+                      Layers
+                    </button>
+                    <button
+                      className={`pill-tab${leftPanelTab === 'media' ? ' active' : ''}`}
+                      style={{ flex: 1, fontSize: 11.5, padding: '6px 6px' }}
+                      onClick={() => setLeftPanelTab('media')}
+                    >
+                      Icons &amp; Media
+                    </button>
+                  </div>
                 </div>
                 {leftPanelTab === 'layers' ? (
                   <LayersPanel
@@ -2249,6 +2254,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             <StudioCanvas
               width={project.width}
               height={project.height}
+              pageName={activePage.name}
               background={activePage.background}
               layers={activePage.layers}
               comments={project.comments}
@@ -2412,6 +2418,9 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                   onOpenResizeFrame={() => setShowResizeModal(true)}
                   onFitToCanvas={handleFitLayerToCanvas}
                   onZoomToSelection={handleZoomToSelection}
+                  onQuickAddElement={(kind) =>
+                    createElementAt(kind, project.width / 2 - 120, project.height / 2 - 60)
+                  }
                   onQuickResizeFrame={(w, h) =>
                     handleResizeFrame({
                       width: w,
@@ -2517,6 +2526,9 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                   onOpenResizeFrame={() => setShowResizeModal(true)}
                   onFitToCanvas={handleFitLayerToCanvas}
                   onZoomToSelection={handleZoomToSelection}
+                  onQuickAddElement={(kind) =>
+                    createElementAt(kind, project.width / 2 - 120, project.height / 2 - 60)
+                  }
                   onQuickResizeFrame={(w, h) =>
                     handleResizeFrame({
                       width: w,

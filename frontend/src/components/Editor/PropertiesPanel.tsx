@@ -41,6 +41,7 @@ interface PropertiesPanelProps {
   onQuickResizeFrame?: (width: number, height: number) => void;
   onFitToCanvas?: (id: string) => void;
   onZoomToSelection?: (id: string) => void;
+  onQuickAddElement?: (kind: 'text' | 'image' | 'shape') => void;
 }
 
 const QUICK_COLORS = ['#FFFFFF', '#0F172A', '#9AF2C1', '#BCA6FF', '#F4C56B', '#F38C8C', '#60A5FA'];
@@ -283,6 +284,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   onQuickResizeFrame,
   onFitToCanvas,
   onZoomToSelection,
+  onQuickAddElement,
 }) => {
   const [fontPickerOpen, setFontPickerOpen] = useState(false);
 
@@ -358,7 +360,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <input
               type="color"
-              value={pageBackground === 'transparent' ? '#ffffff' : pageBackground}
+              value={/^#[0-9a-f]{6}$/i.test(pageBackground) ? pageBackground : '#ffffff'}
               onChange={(e) => onUpdatePageBackground(e.target.value)}
               style={{
                 width: 36,
@@ -404,22 +406,54 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             ))}
           </div>
 
+          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+            Studio Gradient Backdrops
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+            {[
+              { label: 'Pearl', css: 'linear-gradient(135deg, #FFFFFF 0%, #EEF2FF 100%)', dark: false },
+              { label: 'Lilac', css: 'linear-gradient(135deg, #FAF5FF 0%, #E9D5FF 100%)', dark: false },
+              { label: 'Mint', css: 'linear-gradient(135deg, #ECFDF5 0%, #A7F3D0 100%)', dark: false },
+              { label: 'Aurora', css: 'linear-gradient(135deg, #0F172A 0%, #1E1B4B 55%, #064E3B 100%)', dark: true },
+              { label: 'Sunset', css: 'linear-gradient(135deg, #FEF3C7 0%, #FBCFE8 100%)', dark: false },
+              { label: 'Obsidian', css: 'linear-gradient(135deg, #090C11 0%, #1E293B 100%)', dark: true },
+            ].map((grad) => (
+              <button
+                key={grad.label}
+                onClick={() => onUpdatePageBackground(grad.css)}
+                style={{
+                  padding: '7px 4px',
+                  borderRadius: 8,
+                  background: grad.css,
+                  color: grad.dark ? '#F8FAFC' : '#0F172A',
+                  fontSize: 10.5,
+                  fontWeight: 700,
+                  border:
+                    pageBackground === grad.css
+                      ? '2px solid var(--accent)'
+                      : '1px solid rgba(255,255,255,0.16)',
+                  boxShadow: '0 2px 8px rgba(0,0,0,0.22)',
+                }}
+              >
+                {grad.label}
+              </button>
+            ))}
+          </div>
+
           <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>Brand Swatches</div>
-          <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {[...new Set([...brandColors, '#FFFFFF', '#F8FAFC', '#0F172A'])].map((c) => (
               <button
                 key={c}
+                className="swatch-dot"
                 onClick={() => onUpdatePageBackground(c)}
                 title={c}
                 style={{
-                  width: 26,
-                  height: 26,
-                  borderRadius: 999,
                   background: c,
                   border:
                     pageBackground.toLowerCase() === c.toLowerCase()
                       ? '2px solid var(--accent)'
-                      : '1px solid var(--border-strong)',
+                      : '1.5px solid rgba(255,255,255,0.2)',
                 }}
               />
             ))}
@@ -430,15 +464,41 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           className="panel-section"
           style={{
             background:
-              'linear-gradient(135deg, rgba(154,242,193,0.06), rgba(188,166,255,0.06))',
+              'linear-gradient(135deg, rgba(154,242,193,0.08), rgba(188,166,255,0.09))',
+            borderColor: 'rgba(154, 242, 193, 0.22)',
           }}
         >
-          <div className="panel-title">Quick Guide</div>
-          <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-            • Click any element on the canvas to edit its style.<br />
-            • Double-click text to edit directly.<br />
-            • Right-click any layer for quick actions.<br />
-            • Hold <strong>Shift + Click</strong> to select multiple items.
+          <div className="panel-title">
+            <span style={{ color: 'var(--accent)' }}>Quick Add to Canvas</span>
+          </div>
+          {onQuickAddElement && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
+              <button
+                className="btn btn-secondary btn-sm"
+                style={{ fontSize: 11 }}
+                onClick={() => onQuickAddElement('text')}
+              >
+                + Text
+              </button>
+              <button
+                className="btn btn-secondary btn-sm"
+                style={{ fontSize: 11 }}
+                onClick={() => onQuickAddElement('image')}
+              >
+                + Image
+              </button>
+              <button
+                className="btn btn-secondary btn-sm"
+                style={{ fontSize: 11 }}
+                onClick={() => onQuickAddElement('shape')}
+              >
+                + Shape
+              </button>
+            </div>
+          )}
+          <div className="subtext-card" style={{ fontSize: 11.5 }}>
+            Select any layer to edit styles, drag a box to multi-select, or press{' '}
+            <span className="badge" style={{ fontFamily: 'var(--mono)', fontSize: 10 }}>?</span> for shortcuts.
           </div>
         </div>
       </aside>

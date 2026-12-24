@@ -91,10 +91,17 @@ export const ExportShareModal: React.FC<ExportShareModalProps> = ({
     if (ctx && activePage) {
       ctx.scale(scale, scale);
       if (activePage.background !== 'transparent' || format === 'jpg') {
-        ctx.fillStyle =
-          activePage.background && activePage.background !== 'transparent'
-            ? activePage.background
-            : '#ffffff';
+        const bgVal = activePage.background || '#ffffff';
+        if (bgVal.startsWith('linear-gradient')) {
+          const hexes = bgVal.match(/#[0-9a-fA-F]{3,6}/g) || ['#ffffff', '#eef2ff'];
+          const grad = ctx.createLinearGradient(0, 0, project.width, project.height);
+          hexes.forEach((hex, idx) => {
+            grad.addColorStop(hexes.length === 1 ? 0 : idx / (hexes.length - 1), hex);
+          });
+          ctx.fillStyle = grad;
+        } else {
+          ctx.fillStyle = bgVal !== 'transparent' ? bgVal : '#ffffff';
+        }
         ctx.fillRect(0, 0, project.width, project.height);
       }
 

@@ -58,17 +58,49 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
   const activePage = pages.find((p) => p.id === activePageId) || pages[0];
   const reversedLayers = [...(activePage?.layers || [])].reverse();
 
-  const iconBadge = (type: CanvasLayer['type']) => {
+  const iconBadge = (layer: CanvasLayer) => {
+    if (layer.type === 'image' && layer.src) {
+      return (
+        <span
+          style={{
+            width: 28,
+            height: 28,
+            borderRadius: 7,
+            background:
+              'repeating-conic-gradient(#1f2735 0% 25%, #131924 0% 50%) 50% / 8px 8px',
+            border: '1px solid rgba(255,255,255,0.14)',
+            overflow: 'hidden',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexShrink: 0,
+          }}
+        >
+          <img
+            src={layer.src}
+            alt=""
+            style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+          />
+        </span>
+      );
+    }
+
     const bg =
-      type === 'text'
+      layer.type === 'text'
         ? 'rgba(96, 165, 250, 0.16)'
-        : type === 'image'
+        : layer.type === 'image'
           ? 'rgba(154, 242, 193, 0.16)'
           : 'rgba(188, 166, 255, 0.16)';
+    const border =
+      layer.type === 'text'
+        ? 'rgba(96, 165, 250, 0.3)'
+        : layer.type === 'image'
+          ? 'rgba(154, 242, 193, 0.3)'
+          : 'rgba(188, 166, 255, 0.3)';
     const icon =
-      type === 'text' ? (
+      layer.type === 'text' ? (
         <Type size={13} color="#60A5FA" />
-      ) : type === 'image' ? (
+      ) : layer.type === 'image' ? (
         <ImageIcon size={13} color="#9AF2C1" />
       ) : (
         <Square size={13} color="#BCA6FF" />
@@ -77,10 +109,11 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
     return (
       <span
         style={{
-          width: 24,
-          height: 24,
-          borderRadius: 6,
+          width: 28,
+          height: 28,
+          borderRadius: 7,
           background: bg,
+          border: `1px solid ${border}`,
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -248,15 +281,15 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
               >
                 <GripVertical
                   size={12}
-                  style={{ color: 'var(--text-muted)', cursor: 'grab', flexShrink: 0 }}
+                  style={{ color: 'var(--text-muted)', cursor: 'grab', flexShrink: 0, opacity: 0.65 }}
                 />
-                {iconBadge(layer.type)}
+                {iconBadge(layer)}
 
-                <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ flex: 1, minWidth: 0, paddingRight: 4 }}>
                   <div
                     style={{
                       fontSize: 12.5,
-                      fontWeight: active ? 700 : 500,
+                      fontWeight: active ? 700 : 600,
                       color: active ? '#FFFFFF' : 'var(--text-primary)',
                       whiteSpace: 'nowrap',
                       overflow: 'hidden',
@@ -266,18 +299,54 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                     {layer.name}
                   </div>
                   {(layer.isTemplateField || (layer.objectEdits && layer.objectEdits.length > 0)) && (
-                    <div style={{ fontSize: 10.5, color: 'var(--accent)', marginTop: 1 }}>
-                      {layer.isTemplateField ? `Field: ${layer.fieldKey || 'editable'}` : ''}
+                    <div
+                      style={{
+                        fontSize: 10.5,
+                        color: 'var(--accent)',
+                        marginTop: 1,
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {layer.isTemplateField ? `Field · ${layer.fieldKey || 'editable'}` : ''}
                       {layer.objectEdits && layer.objectEdits.length > 0
-                        ? ` • ${layer.objectEdits.length} AI edit`
+                        ? ` · ${layer.objectEdits.length} AI edit`
                         : ''}
                     </div>
                   )}
                 </div>
 
+                {/* Compact subtle status badges when idle (visible/locked) */}
+                <div
+                  style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {!layer.visible && (
+                    <button
+                      className="btn btn-ghost"
+                      style={{ padding: 3 }}
+                      title="Show layer"
+                      onClick={() => onToggleVisible(layer.id)}
+                    >
+                      <EyeOff size={12} color="var(--text-muted)" />
+                    </button>
+                  )}
+                  {layer.locked && (
+                    <button
+                      className="btn btn-ghost"
+                      style={{ padding: 3 }}
+                      title="Unlock layer"
+                      onClick={() => onToggleLock(layer.id)}
+                    >
+                      <Lock size={12} color="var(--warning)" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Floating Glass Hover Action Dock — never crushes the layer title! */}
                 <div
                   className="layer-hover-actions"
-                  style={{ display: 'flex', alignItems: 'center', gap: 1 }}
                   onClick={(e) => e.stopPropagation()}
                 >
                   <button
@@ -306,26 +375,11 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                   </button>
                   <button
                     className="btn btn-ghost"
-                    style={{ padding: 4, color: 'var(--danger)' }}
-                    title="Delete"
-                    onClick={() => onDeleteLayer(layer.id)}
-                  >
-                    <Trash2 size={12} />
-                  </button>
-                </div>
-
-                {/* Always-visible quick eye & lock indicators */}
-                <div
-                  style={{ display: 'flex', alignItems: 'center', gap: 1 }}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <button
-                    className="btn btn-ghost"
                     style={{ padding: 4 }}
                     title={layer.visible ? 'Hide layer' : 'Show layer'}
                     onClick={() => onToggleVisible(layer.id)}
                   >
-                    {layer.visible ? <Eye size={13} /> : <EyeOff size={13} color="var(--text-muted)" />}
+                    {layer.visible ? <Eye size={12} /> : <EyeOff size={12} color="var(--text-muted)" />}
                   </button>
                   <button
                     className="btn btn-ghost"
@@ -333,7 +387,15 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                     title={layer.locked ? 'Unlock layer' : 'Lock layer'}
                     onClick={() => onToggleLock(layer.id)}
                   >
-                    {layer.locked ? <Lock size={13} color="var(--warning)" /> : <Unlock size={13} />}
+                    {layer.locked ? <Lock size={12} color="var(--warning)" /> : <Unlock size={12} />}
+                  </button>
+                  <button
+                    className="btn btn-ghost"
+                    style={{ padding: 4, color: 'var(--danger)' }}
+                    title="Delete"
+                    onClick={() => onDeleteLayer(layer.id)}
+                  >
+                    <Trash2 size={12} />
                   </button>
                 </div>
               </div>

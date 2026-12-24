@@ -520,9 +520,9 @@ select option {
 
 /* Labeled Tool Rail Button */
 .rail-btn {
-  width: 56px;
+  width: 58px;
   padding: 8px 4px;
-  border-radius: 11px;
+  border-radius: 12px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -531,44 +531,103 @@ select option {
   color: var(--text-secondary);
   font-size: 10.5px;
   font-weight: 600;
-  transition: all 0.16s ease;
+  position: relative;
+  transition: all 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .rail-btn:hover {
-  background: rgba(255, 255, 255, 0.065);
-  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.07);
+  color: #FFFFFF;
+  transform: translateY(-1px);
 }
 .rail-btn.active {
-  background: linear-gradient(180deg, rgba(154, 242, 193, 0.18) 0%, rgba(154, 242, 193, 0.08) 100%);
+  background: linear-gradient(180deg, rgba(154, 242, 193, 0.2) 0%, rgba(94, 234, 212, 0.08) 100%);
   color: var(--accent);
-  box-shadow: inset 0 0 0 1px rgba(154, 242, 193, 0.38), 0 4px 12px rgba(154, 242, 193, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 0 0 1px rgba(154, 242, 193, 0.42),
+    0 6px 18px rgba(154, 242, 193, 0.16);
+}
+.rail-kbd {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  font-family: var(--mono);
+  font-size: 8.5px;
+  color: var(--text-muted);
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+.rail-btn:hover .rail-kbd,
+.rail-btn.active .rail-kbd {
+  opacity: 0.85;
 }
 
-/* Layer Row */
+/* Color Swatch Circles */
+.swatch-dot {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.16s ease;
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.25), 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.swatch-dot:hover {
+  transform: scale(1.16);
+  box-shadow: 0 0 0 2px rgba(154, 242, 193, 0.5), 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
+/* Atmospheric Studio Canvas Stage */
+.studio-stage {
+  background-color: #06080D;
+  background-image:
+    radial-gradient(640px circle at 15% 15%, rgba(154, 242, 193, 0.06), transparent 60%),
+    radial-gradient(640px circle at 85% 85%, rgba(188, 166, 255, 0.075), transparent 60%),
+    radial-gradient(rgba(255, 255, 255, 0.075) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 24px 24px;
+}
+
+/* Layer Row with Floating Glass Hover Actions (zero text squishing!) */
 .layer-row {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 9px;
-  border-radius: 10px;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 11px;
   cursor: pointer;
   background: transparent;
   border: 1px solid transparent;
-  transition: background 0.14s, border-color 0.14s;
+  transition: background 0.14s, border-color 0.14s, box-shadow 0.14s;
 }
 .layer-row:hover {
   background: rgba(255, 255, 255, 0.055);
+  border-color: rgba(255, 255, 255, 0.06);
 }
 .layer-row.selected {
-  background: linear-gradient(90deg, rgba(154, 242, 193, 0.15) 0%, rgba(188, 166, 255, 0.08) 100%);
-  border-color: rgba(154, 242, 193, 0.38);
+  background: linear-gradient(90deg, rgba(154, 242, 193, 0.16) 0%, rgba(188, 166, 255, 0.1) 100%);
+  border-color: rgba(154, 242, 193, 0.42);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
 }
 .layer-row .layer-hover-actions {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 5px;
+  border-radius: 8px;
+  background: rgba(13, 18, 28, 0.94);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
   opacity: 0;
-  transition: opacity 0.12s;
+  pointer-events: none;
+  transition: opacity 0.14s ease;
 }
-.layer-row:hover .layer-hover-actions,
-.layer-row.selected .layer-hover-actions {
+.layer-row:hover .layer-hover-actions {
   opacity: 1;
+  pointer-events: auto;
 }
 
 /* Dropdown Popover */

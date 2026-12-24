@@ -33,6 +33,7 @@ export type LayerContextAction =
 interface StudioCanvasProps {
   width: number;
   height: number;
+  pageName?: string;
   background: string;
   layers: CanvasLayer[];
   comments: CommentPin[];
@@ -73,6 +74,7 @@ const SHADOW_CSS: Record<NonNullable<CanvasLayer['shadow']>, string> = {
 export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   width,
   height,
+  pageName,
   background,
   layers,
   comments,
@@ -542,17 +544,13 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   return (
     <div
       ref={viewportRef}
+      className="studio-stage"
       onMouseDown={startPan}
       style={{
         flex: 1,
         overflow: 'auto',
-        backgroundColor: '#090C11',
-        backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px)',
-        backgroundSize: '22px 22px',
         display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: showRulers ? 64 : 48,
+        padding: showRulers ? 72 : 56,
         position: 'relative',
         cursor: viewportCursor,
       }}
@@ -568,14 +566,49 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     >
       <div
         style={{
+          margin: 'auto',
           width: width * zoom,
           height: height * zoom,
           position: 'relative',
           flexShrink: 0,
-          boxShadow: '0 30px 80px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255,255,255,0.08)',
-          borderRadius: 6,
+          boxShadow:
+            '0 34px 90px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255,255,255,0.12), 0 0 40px rgba(154,242,193,0.06)',
+          borderRadius: 8,
         }}
       >
+        {/* Figma-Style Floating Artboard Header Pill */}
+        {!previewMode && !showRulers && (
+          <div
+            style={{
+              position: 'absolute',
+              top: -28,
+              left: 0,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 8,
+              fontSize: 11,
+              fontWeight: 600,
+              color: 'var(--text-secondary)',
+              pointerEvents: 'none',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <span style={{ color: '#E2E8F0' }}>{pageName || 'Artboard'}</span>
+            <span
+              style={{
+                fontFamily: 'var(--mono)',
+                fontSize: 10,
+                color: 'var(--text-muted)',
+                padding: '1px 6px',
+                borderRadius: 5,
+                background: 'rgba(255,255,255,0.05)',
+                border: '1px solid var(--border)',
+              }}
+            >
+              {width} × {height}
+            </span>
+          </div>
+        )}
         {/* Optional Pixel Rulers (Shift+R) */}
         {showRulers && !previewMode && (
           <>
