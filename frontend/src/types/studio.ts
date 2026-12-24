@@ -191,6 +191,23 @@ export interface ClipKeyframe {
   easing?: TransitionEasing;
 }
 
+export interface ClipColorAdjust {
+  brightness: number; // -50 .. 50
+  contrast: number; // -50 .. 50
+  saturation: number; // -60 .. 60
+  warmth: number; // -40 .. 40
+  vignette: number; // 0 .. 80
+}
+
+export interface TimelineMarker {
+  id: string;
+  timeSec: number;
+  label: string;
+  color: string;
+}
+
+export type VideoCanvasBgMode = 'default' | 'blur' | 'solid' | 'gradient';
+
 export interface VideoClip {
   id: string;
   name: string;
@@ -218,6 +235,10 @@ export interface VideoClip {
   mediaUrl?: string;
   videoFit?: 'contain' | 'cover';
   videoScale?: number;
+  flipX?: boolean;
+  flipY?: boolean;
+  rotateDeg?: number;
+  colorAdjust?: ClipColorAdjust;
   /** CapCut-style timeline keyframes for Scale, Position, Rotation & Opacity */
   keyframes?: ClipKeyframe[];
   /** Image/Sticker/QR Picture-in-Picture overlay source on the text/overlay track */

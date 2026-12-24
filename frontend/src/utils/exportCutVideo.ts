@@ -1,5 +1,5 @@
 import type { EditorState } from '../types/editor';
-import type { VideoAspectRatio, VideoClip } from '../types/studio';
+import type { VideoAspectRatio, VideoCanvasBgMode, VideoClip } from '../types/studio';
 import {
   computeClipAnimationFrame,
   computeOverlayAnimationFrame,
@@ -7,12 +7,15 @@ import {
   interpolateClipKeyframes,
 } from './videoCutEngine';
 import { computeKenBurnsTransform } from './designerToolkit';
+import { buildClipColorAdjustCss, combineCssFilters } from './studioProTools';
 
 export interface ExportCutVideoOptions {
   clips: VideoClip[];
   editorState: EditorState;
   aspectRatio: VideoAspectRatio;
   filterCss: string;
+  canvasBgMode?: VideoCanvasBgMode;
+  canvasBgValue?: string;
   effectOverlayStyle?:
     | 'none'
     | 'vignette'
@@ -87,6 +90,8 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
     editorState,
     aspectRatio,
     filterCss,
+    canvasBgMode = 'default',
+    canvasBgValue = '#0B101B',
     effectOverlayStyle = 'none',
     projectTitle,
     targetDurationSec,
@@ -252,6 +257,32 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
     );
 
     if (activeVideo) {
+      const vidEl = activeVideo.mediaUrl ? videoMap.get(activeVideo.mediaUrl) : null;
+      const imgEl = activeVideo.thumbnailSrc ? imageMap.get(activeVideo.thumbnailSrc) : null;
+      if (vidEl && vidEl.videoWidth > 0 && !activeVideo.isFrozen) {
+        const srcTime = computeSourcePlaybackTime(activeVideo, t);
+        await seekVideoTo(vidEl, srcTime);
+      }
+
+      // CapCut Canvas Background Fill (Solid / Gradient / Blur Video BG)
+      if (canvasBgMode === 'solid' && canvasBgValue) {
+        ctx.fillStyle = canvasBgValue;
+        ctx.fillRect(0, 0, width, height);
+      } else if (canvasBgMode === 'blur') {
+        const blurSource = vidEl && vidEl.videoWidth > 0 ? vidEl : imgEl;
+        if (blurSource) {
+          ctx.save();
+          ctx.filter = 'blur(22px) brightness(0.62)';
+          const sw = blurSource instanceof HTMLVideoElement ? blurSource.videoWidth : blurSource.width;
+          const sh = blurSource instanceof HTMLVideoElement ? blurSource.videoHeight : blurSource.height;
+          const coverScale = Math.max(width / Math.max(1, sw), height / Math.max(1, sh)) * 1.15;
+          const bw = sw * coverScale;
+          const bh = sh * coverScale;
+          ctx.drawImage(blurSource, (width - bw) / 2, (height - bh) / 2, bw, bh);
+          ctx.restore();
+        }
+      }
+
       const anim = computeClipAnimationFrame(
         activeVideo,
         t - activeVideo.startSec,
@@ -264,9 +295,11 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
       );
       const userZoom = activeVideo.videoScale || 1;
       const totalScale = anim.scale * kb.scale * userZoom * kf.scale;
+      const flipScaleX = activeVideo.flipX ? -1 : 1;
+      const flipScaleY = activeVideo.flipY ? -1 : 1;
       const totalShiftX = ((anim.translateXPercent + kb.translateXPercent + kf.xPercent) / 100) * width;
       const totalShiftY = ((anim.translateYPercent + kb.translateYPercent + kf.yPercent) / 100) * height;
-      const totalRot = anim.rotateDeg + kf.rotationDeg;
+      const totalRot = anim.rotateDeg + kf.rotationDeg + (activeVideo.rotateDeg || 0);
       ctx.save();
       if (anim.wipeRevealPercent < 99.5) {
         ctx.beginPath();
@@ -274,32 +307,32 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
         ctx.clip();
       }
       ctx.globalAlpha = anim.opacity * kf.opacity;
-      const combinedFilters = [
-        filterCss && filterCss !== 'none' ? filterCss : '',
-        anim.blurPx > 0.05 ? `blur(${anim.blurPx}px)` : '',
-      ]
-        .filter(Boolean)
-        .join(' ');
-      ctx.filter = combinedFilters || 'none';
+      const clipGradeCss = buildClipColorAdjustCss(activeVideo.colorAdjust);
+      ctx.filter = combineCssFilters(
+        filterCss,
+        clipGradeCss,
+        anim.blurPx > 0.05 ? `blur(${anim.blurPx}px)` : undefined
+      );
       ctx.translate(width / 2 + totalShiftX, height / 2 + totalShiftY);
       if (Math.abs(totalRot) > 0.01) {
         ctx.rotate((totalRot * Math.PI) / 180);
       }
-      ctx.scale(totalScale, totalScale);
+      ctx.scale(totalScale * flipScaleX, totalScale * flipScaleY);
       ctx.translate(-width / 2, -height / 2);
 
-      const vidEl = activeVideo.mediaUrl ? videoMap.get(activeVideo.mediaUrl) : null;
-      const imgEl = activeVideo.thumbnailSrc ? imageMap.get(activeVideo.thumbnailSrc) : null;
-
       if (vidEl && vidEl.videoWidth > 0 && !activeVideo.isFrozen) {
-        const srcTime = computeSourcePlaybackTime(activeVideo, t);
-        await seekVideoTo(vidEl, srcTime);
-        const scale = Math.min(width / vidEl.videoWidth, height / vidEl.videoHeight);
+        const scale =
+          activeVideo.videoFit === 'cover'
+            ? Math.max(width / vidEl.videoWidth, height / vidEl.videoHeight)
+            : Math.min(width / vidEl.videoWidth, height / vidEl.videoHeight);
         const dw = vidEl.videoWidth * scale;
         const dh = vidEl.videoHeight * scale;
         ctx.drawImage(vidEl, (width - dw) / 2, (height - dh) / 2, dw, dh);
       } else if (imgEl) {
-        const scale = Math.min((width * 0.86) / imgEl.width, (height * 0.68) / imgEl.height);
+        const scale =
+          activeVideo.videoFit === 'cover'
+            ? Math.max(width / imgEl.width, height / imgEl.height)
+            : Math.min((width * 0.86) / imgEl.width, (height * 0.68) / imgEl.height);
         const dw = imgEl.width * scale;
         const dh = imgEl.height * scale;
         ctx.drawImage(imgEl, (width - dw) / 2, (height - dh) / 2, dw, dh);
@@ -310,6 +343,24 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
         ctx.fillText(activeVideo.label, width / 2, height / 2);
       }
       ctx.restore();
+
+      const vig = activeVideo.colorAdjust?.vignette || 0;
+      if (vig > 0) {
+        ctx.save();
+        const vg = ctx.createRadialGradient(
+          width / 2,
+          height / 2,
+          Math.min(width, height) * 0.25,
+          width / 2,
+          height / 2,
+          Math.max(width, height) * 0.68
+        );
+        vg.addColorStop(0, 'rgba(0,0,0,0)');
+        vg.addColorStop(1, `rgba(0,0,0,${Math.min(0.85, vig / 100)})`);
+        ctx.fillStyle = vg;
+        ctx.fillRect(0, 0, width, height);
+        ctx.restore();
+      }
 
       if (anim.flashOpacity > 0.01) {
         ctx.save();

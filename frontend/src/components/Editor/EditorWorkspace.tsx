@@ -71,6 +71,12 @@ import {
   ZOOM_PRESETS,
 } from '../../utils/zoomHelpers';
 import {
+  applyStyleThemeToPage,
+  buildSmartDesignBlock,
+  type DesignStyleTheme,
+  type SmartBlockKind,
+} from '../../utils/studioProTools';
+import {
   clampPanelWidth,
   DEFAULT_WORKSPACE_LAYOUT,
   distributeLayers,
@@ -502,6 +508,112 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
       updatedAt: new Date().toISOString(),
     });
     showToastMsg(`Added "${activePage.name}" to Video Timeline!`);
+  };
+
+  const handleAnimateAllPagesToVideo = async () => {
+    if (project.pages.length === 0) return;
+    showToastMsg(`Rendering ${project.pages.length} design page(s) into animated Video scenes…`);
+    const motions: Array<'zoom-in' | 'pan-right' | 'zoom-out' | 'pan-left'> = [
+      'zoom-in',
+      'pan-right',
+      'zoom-out',
+      'pan-left',
+    ];
+    let cursorSec = project.videoClips
+      .filter((c) => c.track === 'video')
+      .reduce((m, c) => Math.max(m, c.startSec + c.durationSec), 0);
+
+    const newClips = [];
+    for (let i = 0; i < project.pages.length; i += 1) {
+      const pg = project.pages[i];
+      const dataUrl = await renderDesignPageToDataUrl(pg, project.width, project.height, 1);
+      if (!dataUrl) continue;
+      newClips.push({
+        id: `clip-anim-${Date.now()}-${i}`,
+        name: `${pg.name} (Animated)`,
+        track: 'video' as const,
+        startSec: Number(cursorSec.toFixed(1)),
+        durationSec: 4.0,
+        sourceStartSec: 0,
+        transition: (i === 0 ? 'fade' : 'dissolve') as 'fade' | 'dissolve',
+        transitionDurationSec: 0.65,
+        motion: motions[i % motions.length],
+        color: '#8b5cf6',
+        label: pg.name,
+        thumbnailSrc: dataUrl,
+        speed: 1,
+        volume: 100,
+      });
+      cursorSec += 4.0;
+    }
+
+    if (newClips.length === 0) {
+      showToastMsg('Could not render design pages into video scenes.');
+      return;
+    }
+    onUpdateProject({
+      ...project,
+      mode: 'video',
+      videoClips: [...project.videoClips, ...newClips],
+      updatedAt: new Date().toISOString(),
+    });
+    showToastMsg(`Created ${newClips.length} animated video scene(s) with smooth motion & transitions!`);
+  };
+
+  const handleCaptureVideoFrameToDesign = (dataUrl: string, label: string) => {
+    const pad = Math.round(Math.min(project.width, project.height) * 0.08);
+    const frameLayer: CanvasLayer = {
+      id: `l-vframe-${Date.now()}`,
+      name: label,
+      type: 'image',
+      x: pad,
+      y: pad,
+      width: Math.max(180, project.width - pad * 2),
+      height: Math.max(140, project.height - pad * 2),
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      src: dataUrl,
+      originalSrc: dataUrl,
+      fit: 'contain',
+      cornerRadius: 16,
+      shadow: 'elevated',
+      filters: { ...DEFAULT_FILTERS },
+    };
+    const nextPages = project.pages.map((p) =>
+      p.id === activePage.id ? { ...p, layers: [...p.layers, frameLayer] } : p
+    );
+    setHistoryPast((prev) => [...prev.slice(-24), JSON.parse(JSON.stringify(project.pages))]);
+    setHistoryFuture([]);
+    onUpdateProject({
+      ...project,
+      mode: 'design',
+      pages: nextPages,
+      updatedAt: new Date().toISOString(),
+    });
+    setSelectedLayerId(frameLayer.id);
+    showToastMsg(`Captured "${label}" onto Design Canvas — ready to style as Thumbnail or Poster!`);
+  };
+
+  const handleInsertSmartBlock = (kind: SmartBlockKind) => {
+    const blocks = buildSmartDesignBlock(kind, project.width, project.height);
+    if (blocks.length === 0) return;
+    const nextPages = project.pages.map((p) =>
+      p.id === activePage.id ? { ...p, layers: [...p.layers, ...blocks] } : p
+    );
+    commitPages(nextPages, true);
+    setSelectedLayerId(blocks[blocks.length - 1].id);
+    setActiveTool('select');
+    showToastMsg(`Added "${blocks[0].name}" — drag or edit any part (Ctrl+Z to undo).`);
+  };
+
+  const handleApplyProDesignTheme = (theme: DesignStyleTheme) => {
+    const nextPages = project.pages.map((p) =>
+      p.id === activePage.id ? applyStyleThemeToPage(p, theme) : p
+    );
+    commitPages(nextPages, true);
+    showToastMsg(`Applied "${theme.name}" theme — Press Ctrl+Z to undo.`);
   };
 
   const handleApplyCropToLayer = (layerId: string, croppedDataUrl: string, newAspectRatio: number) => {
@@ -2274,6 +2386,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           initialEditorState={project.editorState}
           exportHistory={project.exportHistory || []}
           onInsertCanvasScene={() => void handleSendCanvasPageToVideo(false)}
+          onCaptureFrameToDesign={handleCaptureVideoFrameToDesign}
           onChangeTargetDuration={(sec) =>
             onUpdateProject({
               ...project,
@@ -3433,7 +3546,11 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                   onOpenCropImage={(id) => setCropLayerId(id)}
                   onOpenResizeFrame={() => setShowResizeModal(true)}
                   onOpenMagicResize={() => setShowMagicResize(true)}
+                  onAnimatePagesToVideo={() => void handleAnimateAllPagesToVideo()}
                   onApplyHarmonicTheme={handleApplyHarmonicTheme}
+                  onApplyProTheme={handleApplyProDesignTheme}
+                  onInsertSmartBlock={handleInsertSmartBlock}
+                  pageCount={project.pages.length}
                   onFitToCanvas={handleFitLayerToCanvas}
                   onZoomToSelection={handleZoomToSelection}
                   onQuickAddElement={(kind) =>
@@ -3544,7 +3661,11 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                   onOpenCropImage={(id) => setCropLayerId(id)}
                   onOpenResizeFrame={() => setShowResizeModal(true)}
                   onOpenMagicResize={() => setShowMagicResize(true)}
+                  onAnimatePagesToVideo={() => void handleAnimateAllPagesToVideo()}
                   onApplyHarmonicTheme={handleApplyHarmonicTheme}
+                  onApplyProTheme={handleApplyProDesignTheme}
+                  onInsertSmartBlock={handleInsertSmartBlock}
+                  pageCount={project.pages.length}
                   onFitToCanvas={handleFitLayerToCanvas}
                   onZoomToSelection={handleZoomToSelection}
                   onQuickAddElement={(kind) =>

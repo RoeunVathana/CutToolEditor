@@ -3,12 +3,16 @@ import {
   ArrowLeftRight,
   ArrowLeftToLine,
   ArrowRightToLine,
+  Camera,
   Captions,
   Clock,
   Copy,
   Diamond,
   Download,
   Film,
+  Flag,
+  FlipHorizontal2,
+  FlipVertical2,
   History,
   Loader2,
   Magnet,
@@ -21,8 +25,10 @@ import {
   Plus,
   Redo2,
   RotateCcw,
+  RotateCw,
   Scissors,
   SkipBack,
+  Sliders,
   Snowflake,
   Sparkles,
   Trash2,
@@ -35,10 +41,12 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type {
+  ClipColorAdjust,
   ClipMotion,
   ClipTransition,
   OverlayAnimation,
   OverlayPlacement,
+  TimelineMarker,
   TransitionEasing,
   VideoAspectRatio,
   VideoClip,
@@ -71,6 +79,14 @@ import {
   type MediaBinItem,
   type MediaPlacementMode,
 } from '../../utils/capcutMediaBin';
+import {
+  buildClipColorAdjustCss,
+  CAPCUT_SPEED_PRESETS,
+  combineCssFilters,
+  DEFAULT_CLIP_COLOR_ADJUST,
+  toggleTimelineMarker,
+  VIDEO_CANVAS_BG_PRESETS,
+} from '../../utils/studioProTools';
 import { buildWavMixBuffer, parseSubtitles } from '../../utils/subtitleParser';
 import { isTextInputTarget } from '../../utils/keyboardHelpers';
 import {
@@ -119,6 +135,7 @@ interface VideoTimelineProps {
   initialEditorState?: EditorState;
   exportHistory?: ExportSnapshot[];
   onInsertCanvasScene?: () => void;
+  onCaptureFrameToDesign?: (dataUrl: string, label: string) => void;
   onChangeTargetDuration?: (sec: number | undefined) => void;
   onChangeClips: (clips: VideoClip[]) => void;
   onChangeEditorState?: (state: EditorState) => void;
@@ -277,6 +294,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   initialEditorState,
   exportHistory = [],
   onInsertCanvasScene,
+  onCaptureFrameToDesign,
   onChangeTargetDuration,
   onChangeClips,
   onChangeEditorState,
@@ -355,7 +373,11 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     durationSec: number;
     label: string;
   } | null>(null);
+  const [canvasBgPresetId, setCanvasBgPresetId] = useState<string>('default');
+  const [timelineMarkers, setTimelineMarkers] = useState<TimelineMarker[]>([]);
   const quickImportInputRef = useRef<HTMLInputElement | null>(null);
+  const activeCanvasBgPreset =
+    VIDEO_CANVAS_BG_PRESETS.find((b) => b.id === canvasBgPresetId) || VIDEO_CANVAS_BG_PRESETS[0];
 
   const commitClips = (nextClips: VideoClip[]) => {
     setClipPast((prev) => [...prev.slice(-39), structuredClone(clipsRef.current)]);
@@ -1423,6 +1445,55 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     flashCutNotice('Exported WAV audio mix.');
   };
 
+  const handleToggleBeatMarker = () => {
+    const res = toggleTimelineMarker(timelineMarkers, playhead);
+    setTimelineMarkers(res.markers);
+    flashCutNotice(
+      res.action === 'added'
+        ? `Added marker "${res.marker.label}" at ${formatTimecode(res.marker.timeSec)} (M)`
+        : `Removed marker at ${formatTimecode(res.marker.timeSec)}`
+    );
+  };
+
+  const handleCaptureCurrentFrame = () => {
+    if (!onCaptureFrameToDesign) return;
+    const vid = videoRef.current;
+    if (vid && vid.videoWidth > 0 && activeVideoClip?.mediaUrl) {
+      try {
+        const c = document.createElement('canvas');
+        c.width = vid.videoWidth;
+        c.height = vid.videoHeight;
+        const ctx = c.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(vid, 0, 0, c.width, c.height);
+          onCaptureFrameToDesign(c.toDataURL('image/png'), `${activeVideoClip.label} Frame`);
+          return;
+        }
+      } catch {
+        // fall through to thumbnail
+      }
+    }
+    if (activeVideoClip?.thumbnailSrc) {
+      onCaptureFrameToDesign(activeVideoClip.thumbnailSrc, `${activeVideoClip.label} Cover`);
+      return;
+    }
+    flashCutNotice('Move playhead onto a video or photo clip first to capture a frame.');
+  };
+
+  const handleUpdateClipColorAdjust = (
+    clipId: string,
+    patch: Partial<ClipColorAdjust>,
+    commitToUndo = false
+  ) => {
+    const next = clips.map((c) =>
+      c.id === clipId
+        ? { ...c, colorAdjust: { ...DEFAULT_CLIP_COLOR_ADJUST, ...(c.colorAdjust || {}), ...patch } }
+        : c
+    );
+    if (commitToUndo) commitClips(next);
+    else onChangeClips(next);
+  };
+
   const handleExportCutWebm = async () => {
     if (exportingVideoPct !== null) return;
     setIsPlaying(false);
@@ -1433,6 +1504,8 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
         editorState: liveDraft,
         aspectRatio,
         filterCss: activeStageFilterCss,
+        canvasBgMode: activeCanvasBgPreset.mode,
+        canvasBgValue: activeCanvasBgPreset.value,
         effectOverlayStyle: activeEffectPreset?.overlayStyle || 'none',
         projectTitle,
         targetDurationSec,
@@ -1578,6 +1651,9 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
       } else if (!mod && lower === 'n') {
         e.preventDefault();
         setSnapEnabled((s) => !s);
+      } else if (!mod && lower === 'm') {
+        e.preventDefault();
+        handleToggleBeatMarker();
       } else if (!mod && lower === 'j') {
         e.preventDefault();
         setPlayhead((p) => Math.max(0, Number((p - 1).toFixed(1))));
@@ -1908,7 +1984,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   };
 
   const collectSnapTargets = (excludeClipId: string): number[] => {
-    const targets: number[] = [0, playhead];
+    const targets: number[] = [0, playhead, ...timelineMarkers.map((m) => m.timeSec)];
     for (const c of clipsRef.current) {
       if (c.id === excludeClipId) continue;
       targets.push(c.startSec, Number((c.startSec + c.durationSec).toFixed(2)));
@@ -2492,6 +2568,17 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                 BGM <strong style={{ color: 'var(--accent-secondary)' }}>{liveDraft.backgroundMusicMuted ? 'MUTE' : `${liveDraft.backgroundMusicVolume}%`}</strong>
               </span>
               <div className="video-dock-divider" />
+              {onCaptureFrameToDesign && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ padding: '4px 8px', fontSize: 11 }}
+                  onClick={handleCaptureCurrentFrame}
+                  title="Capture current video frame into Design Mode as a Thumbnail / Poster"
+                >
+                  <Camera size={12} color="var(--accent-secondary)" /> Frame → Design
+                </button>
+              )}
               <button className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={handleDownloadWavMix} title="Export WAV audio mix">
                 <Music size={12} color="var(--accent)" /> WAV
               </button>
@@ -2588,7 +2675,10 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
               style={{
                 width: stageDims.width,
                 height: stageDims.height,
-                background: 'linear-gradient(180deg, #131B2B 0%, #0A0F1A 100%)',
+                background:
+                  activeCanvasBgPreset.mode === 'blur'
+                    ? '#090D16'
+                    : activeCanvasBgPreset.value,
                 borderRadius: 16,
                 border: '1px solid rgba(255,255,255,0.14)',
                 position: 'relative',
@@ -2605,6 +2695,26 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                   : 'width 0.36s cubic-bezier(0.22, 1, 0.36, 1), height 0.36s cubic-bezier(0.22, 1, 0.36, 1), transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.34s ease',
               }}
             >
+              {/* CapCut Pro Blur Video Canvas Background */}
+              {activeCanvasBgPreset.mode === 'blur' && (activeVideoClip?.thumbnailSrc || activeVideoClip?.mediaUrl) && (
+                <img
+                  aria-hidden="true"
+                  src={activeVideoClip.thumbnailSrc || ''}
+                  alt=""
+                  style={{
+                    position: 'absolute',
+                    inset: -20,
+                    width: 'calc(100% + 40px)',
+                    height: 'calc(100% + 40px)',
+                    objectFit: 'cover',
+                    filter: 'blur(22px) brightness(0.62) saturate(1.25)',
+                    transform: 'scale(1.12)',
+                    pointerEvents: 'none',
+                    zIndex: 0,
+                  }}
+                />
+              )}
+
               {activeAudioClip?.mediaUrl && (
                 <audio
                   ref={audioRef}
@@ -2672,11 +2782,11 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                       width: '100%',
                       height: '100%',
                       objectFit: activeVideoClip.videoFit || 'contain',
-                      transform:
-                        activeVideoClip.videoScale && activeVideoClip.videoScale !== 1
-                          ? `scale(${activeVideoClip.videoScale})`
-                          : undefined,
-                      filter: displayStageFilterCss,
+                      transform: `scaleX(${activeVideoClip.flipX ? -1 : 1}) scaleY(${activeVideoClip.flipY ? -1 : 1}) rotate(${activeVideoClip.rotateDeg || 0}deg) scale(${activeVideoClip.videoScale || 1})`,
+                      filter: combineCssFilters(
+                        displayStageFilterCss,
+                        buildClipColorAdjustCss(activeVideoClip.colorAdjust)
+                      ),
                     }}
                   />
                 ) : activeVideoClip && expiredClipIds.includes(activeVideoClip.id) ? (
@@ -2714,11 +2824,11 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                       width: '100%',
                       height: '100%',
                       objectFit: activeVideoClip.videoFit || 'contain',
-                      transform:
-                        activeVideoClip.videoScale && activeVideoClip.videoScale !== 1
-                          ? `scale(${activeVideoClip.videoScale})`
-                          : undefined,
-                      filter: displayStageFilterCss,
+                      transform: `scaleX(${activeVideoClip.flipX ? -1 : 1}) scaleY(${activeVideoClip.flipY ? -1 : 1}) rotate(${activeVideoClip.rotateDeg || 0}deg) scale(${activeVideoClip.videoScale || 1})`,
+                      filter: combineCssFilters(
+                        displayStageFilterCss,
+                        buildClipColorAdjustCss(activeVideoClip.colorAdjust)
+                      ),
                       padding: activeVideoClip.isFrozen || activeVideoClip.videoFit === 'cover' ? 0 : 14,
                     }}
                   />
@@ -2773,6 +2883,20 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                   </div>
                 )}
               </div>
+
+              {/* Per-Clip Color Grading Vignette */}
+              {(activeVideoClip?.colorAdjust?.vignette || 0) > 0 && (
+                <div
+                  aria-hidden="true"
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    pointerEvents: 'none',
+                    zIndex: 3,
+                    background: `radial-gradient(circle at center, transparent 42%, rgba(0,0,0,${Math.min(0.85, (activeVideoClip?.colorAdjust?.vignette || 0) / 100)}) 100%)`,
+                  }}
+                />
+              )}
 
               {displayEffectPreset?.overlayStyle && displayEffectPreset.overlayStyle !== 'none' && (
                 <div
@@ -4131,26 +4255,28 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                     )}
 
                     <div>
-                      <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                        Clip Speed ({selectedClip.speed || 1}x)
-                      </label>
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 5, marginTop: 4 }}>
-                        {[0.5, 1, 1.5, 2].map((sp) => (
+                      <div className="slider-meta-row">
+                        <span>Speed Ramp Preset</span>
+                        <span className="slider-meta-val">{selectedClip.speed || 1}x</span>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4, marginTop: 4 }}>
+                        {CAPCUT_SPEED_PRESETS.map((sp) => (
                           <button
-                            key={sp}
+                            key={sp.speed}
+                            type="button"
                             className={
-                              (selectedClip.speed || 1) === sp
+                              (selectedClip.speed || 1) === sp.speed
                                 ? 'btn btn-primary btn-sm'
                                 : 'btn btn-secondary btn-sm'
                             }
-                            style={{ fontSize: 11, padding: '4px 2px', fontFamily: 'var(--mono)' }}
+                            style={{ fontSize: 10, padding: '4px 2px', fontFamily: 'var(--mono)' }}
                             onClick={() =>
                               commitClips(
-                                clips.map((c) => (c.id === selectedClip.id ? { ...c, speed: sp } : c))
+                                clips.map((c) => (c.id === selectedClip.id ? { ...c, speed: sp.speed } : c))
                               )
                             }
                           >
-                            {sp}x
+                            {sp.label} <span style={{ opacity: 0.72, fontFamily: 'var(--sans)' }}>{sp.tag}</span>
                           </button>
                         ))}
                       </div>
@@ -4158,6 +4284,198 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
 
                     {selectedClip.track === 'video' && (
                       <>
+                        {/* Transform: Flip H / Flip V / Rotate 90° */}
+                        <div>
+                          <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Transform &amp; Mirror</label>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5, marginTop: 4 }}>
+                            <button
+                              type="button"
+                              className={selectedClip.flipX ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                              style={{ fontSize: 10.5, padding: '5px 4px' }}
+                              onClick={() =>
+                                commitClips(
+                                  clips.map((c) =>
+                                    c.id === selectedClip.id ? { ...c, flipX: !c.flipX } : c
+                                  )
+                                )
+                              }
+                            >
+                              <FlipHorizontal2 size={12} /> Flip H
+                            </button>
+                            <button
+                              type="button"
+                              className={selectedClip.flipY ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                              style={{ fontSize: 10.5, padding: '5px 4px' }}
+                              onClick={() =>
+                                commitClips(
+                                  clips.map((c) =>
+                                    c.id === selectedClip.id ? { ...c, flipY: !c.flipY } : c
+                                  )
+                                )
+                              }
+                            >
+                              <FlipVertical2 size={12} /> Flip V
+                            </button>
+                            <button
+                              type="button"
+                              className={(selectedClip.rotateDeg || 0) % 360 !== 0 ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                              style={{ fontSize: 10.5, padding: '5px 4px' }}
+                              onClick={() =>
+                                commitClips(
+                                  clips.map((c) =>
+                                    c.id === selectedClip.id
+                                      ? { ...c, rotateDeg: ((c.rotateDeg || 0) + 90) % 360 }
+                                      : c
+                                  )
+                                )
+                              }
+                            >
+                              <RotateCw size={12} /> {selectedClip.rotateDeg || 0}°
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* CapCut Canvas Background Fill (Blur Video / Solid / Gradient) */}
+                        <div>
+                          <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Canvas Background (9:16 / 16:9 Fill)</label>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5, marginTop: 4 }}>
+                            {VIDEO_CANVAS_BG_PRESETS.map((bg) => (
+                              <button
+                                key={bg.id}
+                                type="button"
+                                className={`filter-swatch-card${canvasBgPresetId === bg.id ? ' active' : ''}`}
+                                style={{ padding: 4 }}
+                                onClick={() => {
+                                  setCanvasBgPresetId(bg.id);
+                                  flashCutNotice(`Canvas background: ${bg.label}`);
+                                }}
+                              >
+                                <span
+                                  className="filter-swatch-preview"
+                                  style={{ height: 18, background: bg.swatch }}
+                                />
+                                <span style={{ fontSize: 9.5 }}>{bg.label}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Live CapCut Color Grading Adjustments */}
+                        {(() => {
+                          const adj = { ...DEFAULT_CLIP_COLOR_ADJUST, ...(selectedClip.colorAdjust || {}) };
+                          return (
+                            <div
+                              style={{
+                                padding: 10,
+                                borderRadius: 12,
+                                background: 'rgba(255,255,255,0.025)',
+                                border: '1px solid rgba(255,255,255,0.08)',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 7,
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--accent)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                                  <Sliders size={11} /> Color Grading (Live)
+                                </span>
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-sm"
+                                  style={{ padding: '2px 6px', fontSize: 10 }}
+                                  onClick={() =>
+                                    handleUpdateClipColorAdjust(selectedClip.id, DEFAULT_CLIP_COLOR_ADJUST, true)
+                                  }
+                                >
+                                  Reset
+                                </button>
+                              </div>
+                              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px 10px' }}>
+                                <div>
+                                  <div className="slider-meta-row">
+                                    <span>Brightness</span>
+                                    <span className="slider-meta-val">{adj.brightness}</span>
+                                  </div>
+                                  <input
+                                    type="range"
+                                    min={-50}
+                                    max={50}
+                                    value={adj.brightness}
+                                    onChange={(e) =>
+                                      handleUpdateClipColorAdjust(selectedClip.id, { brightness: Number(e.target.value) })
+                                    }
+                                    style={{ width: '100%' }}
+                                  />
+                                </div>
+                                <div>
+                                  <div className="slider-meta-row">
+                                    <span>Contrast</span>
+                                    <span className="slider-meta-val">{adj.contrast}</span>
+                                  </div>
+                                  <input
+                                    type="range"
+                                    min={-50}
+                                    max={50}
+                                    value={adj.contrast}
+                                    onChange={(e) =>
+                                      handleUpdateClipColorAdjust(selectedClip.id, { contrast: Number(e.target.value) })
+                                    }
+                                    style={{ width: '100%' }}
+                                  />
+                                </div>
+                                <div>
+                                  <div className="slider-meta-row">
+                                    <span>Saturation</span>
+                                    <span className="slider-meta-val">{adj.saturation}</span>
+                                  </div>
+                                  <input
+                                    type="range"
+                                    min={-60}
+                                    max={60}
+                                    value={adj.saturation}
+                                    onChange={(e) =>
+                                      handleUpdateClipColorAdjust(selectedClip.id, { saturation: Number(e.target.value) })
+                                    }
+                                    style={{ width: '100%' }}
+                                  />
+                                </div>
+                                <div>
+                                  <div className="slider-meta-row">
+                                    <span>Warmth</span>
+                                    <span className="slider-meta-val">{adj.warmth}</span>
+                                  </div>
+                                  <input
+                                    type="range"
+                                    min={-40}
+                                    max={40}
+                                    value={adj.warmth}
+                                    onChange={(e) =>
+                                      handleUpdateClipColorAdjust(selectedClip.id, { warmth: Number(e.target.value) })
+                                    }
+                                    style={{ width: '100%' }}
+                                  />
+                                </div>
+                              </div>
+                              <div>
+                                <div className="slider-meta-row">
+                                  <span>Cinema Vignette</span>
+                                  <span className="slider-meta-val">{adj.vignette}%</span>
+                                </div>
+                                <input
+                                  type="range"
+                                  min={0}
+                                  max={80}
+                                  value={adj.vignette}
+                                  onChange={(e) =>
+                                    handleUpdateClipColorAdjust(selectedClip.id, { vignette: Number(e.target.value) })
+                                  }
+                                  style={{ width: '100%' }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })()}
+
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
                           <div>
                             <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Video Frame</label>
@@ -4832,6 +5150,15 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                 <Diamond size={11} color="#FDE047" fill="#FDE047" /> Keyframe
               </button>
               <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                style={{ padding: '4px 8px', fontSize: 11 }}
+                onClick={handleToggleBeatMarker}
+                title="Add or Remove Timeline Beat Marker at Playhead (M)"
+              >
+                <Flag size={11} color="#FACC15" /> Marker
+              </button>
+              <button
                 className="btn btn-ghost btn-sm"
                 style={{ padding: '4px 8px', fontSize: 11, color: '#FCA5A5' }}
                 disabled={!selectedClip}
@@ -5062,6 +5389,35 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                   </div>
                 ));
               })()}
+
+              {/* Timeline Beat Markers (Click to jump playhead, magnetic clip snapping!) */}
+              {timelineMarkers.map((mk) => (
+                <button
+                  key={mk.id}
+                  type="button"
+                  title={`${mk.label} (${formatTimecode(mk.timeSec)}) — Click to jump`}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setPlayhead(mk.timeSec);
+                  }}
+                  style={{
+                    position: 'absolute',
+                    left: mk.timeSec * pxPerSec - 6,
+                    top: 1,
+                    width: 12,
+                    height: 14,
+                    padding: 0,
+                    background: 'transparent',
+                    color: mk.color,
+                    display: 'grid',
+                    placeItems: 'center',
+                    zIndex: 11,
+                  }}
+                >
+                  <Flag size={11} fill={mk.color} />
+                </button>
+              ))}
 
               {/* Custom End-of-Video Marker Flag */}
               {targetDurationSec && (

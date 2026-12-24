@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   ChevronDown,
   Crop,
+  Film,
   FlipHorizontal2,
   FlipVertical2,
   Maximize,
@@ -27,6 +28,12 @@ import {
   SHAPE_GRADIENTS,
   type HarmonicTheme,
 } from '../../utils/designerToolkit';
+import {
+  DESIGN_STYLE_THEMES,
+  SHAPE_GRADIENT_PRESETS,
+  type DesignStyleTheme,
+  type SmartBlockKind,
+} from '../../utils/studioProTools';
 
 interface PropertiesPanelProps {
   layer: CanvasLayer | null;
@@ -48,7 +55,11 @@ interface PropertiesPanelProps {
   onOpenCropImage?: (layerId: string) => void;
   onOpenResizeFrame?: () => void;
   onOpenMagicResize?: () => void;
+  onAnimatePagesToVideo?: () => void;
   onApplyHarmonicTheme?: (theme: HarmonicTheme) => void;
+  onApplyProTheme?: (theme: DesignStyleTheme) => void;
+  onInsertSmartBlock?: (kind: SmartBlockKind) => void;
+  pageCount?: number;
   onQuickResizeFrame?: (width: number, height: number) => void;
   onFitToCanvas?: (id: string) => void;
   onZoomToSelection?: (id: string) => void;
@@ -604,7 +615,11 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   onOpenCropImage,
   onOpenResizeFrame,
   onOpenMagicResize,
+  onAnimatePagesToVideo,
   onApplyHarmonicTheme,
+  onApplyProTheme,
+  onInsertSmartBlock,
+  pageCount = 1,
   onQuickResizeFrame,
   onFitToCanvas,
   onZoomToSelection,
@@ -684,7 +699,89 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               <Sparkles size={13} color="var(--accent)" /> Magic Resize Campaign…
             </button>
           )}
+          {onAnimatePagesToVideo && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ width: '100%', borderColor: 'rgba(188, 166, 255, 0.35)' }}
+              onClick={onAnimatePagesToVideo}
+              title="Turn your Design page(s) into an animated multi-scene Video with smooth transitions"
+            >
+              <Film size={13} color="var(--accent-secondary)" /> Animate {pageCount > 1 ? `All ${pageCount} Pages` : 'Page'} → Video
+            </button>
+          )}
         </div>
+
+        {onInsertSmartBlock && (
+          <div className="panel-section">
+            <div className="panel-title">
+              <span>Smart UI Elements</span>
+              <span className="badge" style={{ fontSize: 9.5 }}>1-Click</span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+              {(
+                [
+                  ['glass-card', 'Glass Card'],
+                  ['cta-button', 'CTA Button'],
+                  ['price-badge', 'Price Badge'],
+                  ['star-rating', '★★★★★ Rating'],
+                  ['promo-ribbon', 'Flash Ribbon'],
+                ] as Array<[SmartBlockKind, string]>
+              ).map(([kind, label]) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ fontSize: 10.5, padding: '6px 6px' }}
+                  onClick={() => onInsertSmartBlock(kind)}
+                >
+                  + {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {onApplyProTheme && (
+          <div className="panel-section">
+            <div className="panel-title">
+              <span>Pro Studio Themes</span>
+              <span className="badge" style={{ fontSize: 9.5 }}>Font + Color</span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+              {DESIGN_STYLE_THEMES.map((theme) => (
+                <button
+                  key={theme.id}
+                  type="button"
+                  onClick={() => onApplyProTheme(theme)}
+                  className="btn btn-secondary btn-sm"
+                  style={{
+                    flexDirection: 'column',
+                    alignItems: 'flex-start',
+                    gap: 5,
+                    padding: '7px 8px',
+                  }}
+                >
+                  <span style={{ fontSize: 10.5, fontWeight: 700 }}>{theme.name}</span>
+                  <span style={{ display: 'flex', gap: 4 }}>
+                    {[theme.background, theme.surface, theme.accent, theme.textPrimary].map((hex, i) => (
+                      <span
+                        key={i}
+                        style={{
+                          width: 12,
+                          height: 12,
+                          borderRadius: 999,
+                          background: hex,
+                          border: '1px solid rgba(255,255,255,0.22)',
+                        }}
+                      />
+                    ))}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {onApplyHarmonicTheme && (
           <div className="panel-section">
@@ -1856,6 +1953,28 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   />
                 ))}
               </div>
+              <button
+                type="button"
+                className="btn btn-ai btn-sm"
+                style={{ width: '100%', fontSize: 11, marginTop: 4 }}
+                onClick={() =>
+                  onUpdateLayer(
+                    layer.id,
+                    {
+                      fill: 'rgba(255, 255, 255, 0.14)',
+                      fillGradient: SHAPE_GRADIENT_PRESETS.find((p) => p.id === 'glass')?.css,
+                      stroke: 'rgba(255, 255, 255, 0.34)',
+                      strokeWidth: 1.5,
+                      cornerRadius: Math.max(16, layer.cornerRadius || 0),
+                      shadow: 'elevated',
+                      opacity: 0.92,
+                    },
+                    true
+                  )
+                }
+              >
+                <Sparkles size={12} color="var(--accent)" /> Apply Glassmorphism Card Style
+              </button>
             </>
           )}
 
