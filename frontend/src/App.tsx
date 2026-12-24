@@ -22,6 +22,7 @@ import { CreateNewModal } from './components/Modals/CreateNewModal';
 import { OnboardingWizard } from './components/Modals/OnboardingWizard';
 import { StudioDialogModal, type StudioDialogConfig } from './components/Modals/StudioDialogModal';
 import { StudioAlertToast } from './components/Modals/StudioAlertToast';
+import { StudioLoadingScreen } from './components/Modals/StudioLoadingScreen';
 import { EditorWorkspace } from './components/Editor/EditorWorkspace';
 import {
   deleteProjectInDb,
@@ -73,6 +74,57 @@ export function App() {
     initialRoute.editorMode ?? null
   );
   const [dbLoaded, setDbLoaded] = useState(false);
+  const [bootPhase, setBootPhase] = useState<'loading' | 'exiting' | 'done'>('loading');
+  const [pageLoader, setPageLoader] = useState<{
+    title: string;
+    subtitle: string;
+    badge: string;
+    steps: string[];
+    exiting: boolean;
+  } | null>(null);
+  const pageLoaderTimersRef = useRef<number[]>([]);
+
+  const triggerPageLoader = (opts: {
+    title: string;
+    subtitle: string;
+    badge: string;
+    steps: string[];
+    holdMs?: number;
+  }) => {
+    pageLoaderTimersRef.current.forEach((id) => window.clearTimeout(id));
+    pageLoaderTimersRef.current = [];
+    setPageLoader({
+      title: opts.title,
+      subtitle: opts.subtitle,
+      badge: opts.badge,
+      steps: opts.steps,
+      exiting: false,
+    });
+    const hold = opts.holdMs ?? 420;
+    const t1 = window.setTimeout(() => {
+      setPageLoader((prev) => (prev ? { ...prev, exiting: true } : null));
+    }, hold);
+    const t2 = window.setTimeout(() => {
+      setPageLoader(null);
+    }, hold + 380);
+    pageLoaderTimersRef.current = [t1, t2];
+  };
+
+  useEffect(() => {
+    if (!dbLoaded) return;
+    const t1 = window.setTimeout(() => setBootPhase('exiting'), 680);
+    const t2 = window.setTimeout(() => setBootPhase('done'), 1080);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [dbLoaded]);
+
+  useEffect(() => {
+    return () => {
+      pageLoaderTimersRef.current.forEach((id) => window.clearTimeout(id));
+    };
+  }, []);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('saved');
   const [syncQueue] = useState(
     () =>
@@ -255,6 +307,12 @@ export function App() {
   }, [syncQueue]);
 
   const openProject = (proj: StudioProject) => {
+    triggerPageLoader({
+      title: proj.name || 'CutTool Studio',
+      subtitle: `Launching ${proj.mode === 'video' ? 'Video & Audio' : 'Design'} workspace…`,
+      badge: proj.mode === 'video' ? 'VIDEO STUDIO' : 'DESIGN STUDIO',
+      steps: ['Loading Layers', 'Syncing Media', 'Ready to Edit'],
+    });
     setProjects((prev) => {
       const exists = prev.some((p) => p.id === proj.id);
       return exists ? prev : [proj, ...prev];
@@ -424,75 +482,76 @@ export function App() {
     }
   };
 
+  const renderGlobalLoaders = () => (
+    <>
+      {bootPhase !== 'done' && (
+        <StudioLoadingScreen
+          title="CutTool Studio"
+          subtitle="Initializing Design Canvas, Video Cut Engine & PostgreSQL Sync…"
+          badge="CREATIVE SUITE"
+          exiting={bootPhase === 'exiting'}
+          steps={['Canvas Engine', 'Video & Cut FX', 'Audio Synth', 'PostgreSQL Sync']}
+        />
+      )}
+      {bootPhase === 'done' && pageLoader && (
+        <StudioLoadingScreen
+          title={pageLoader.title}
+          subtitle={pageLoader.subtitle}
+          badge={pageLoader.badge}
+          steps={pageLoader.steps}
+          exiting={pageLoader.exiting}
+        />
+      )}
+    </>
+  );
+
   if (view === 'editor' && activeProjectId && !activeProject && !dbLoaded) {
     return (
-      <div
-        style={{
-          height: '100vh',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 12,
-          background: 'var(--bg-app)',
-          color: 'var(--text-secondary)',
-        }}
-      >
-        <div
-          style={{
-            width: 34,
-            height: 34,
-            borderRadius: 10,
-            background: 'linear-gradient(135deg, var(--accent), var(--accent-secondary))',
-            color: '#06080D',
-            fontFamily: 'var(--display)',
-            fontWeight: 900,
-            display: 'grid',
-            placeItems: 'center',
-          }}
-        >
-          C
-        </div>
-        <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-primary)' }}>
-          Restoring your studio workspace…
-        </div>
-      </div>
+      <StudioLoadingScreen
+        title="CutTool Studio"
+        subtitle="Restoring your studio workspace from PostgreSQL…"
+        badge="SESSION RESTORE"
+        steps={['Locating Project', 'Restoring Layers', 'Syncing Timeline']}
+      />
     );
   }
 
   if (effectiveView === 'editor' && effectiveActiveProject) {
     return (
-      <EditorWorkspace
-        key={effectiveActiveProject.id}
-        project={effectiveActiveProject}
-        userRole={userRole}
-        favoriteTemplateIds={favoriteTemplateIds}
-        initialShowTour={showTourOnOpen}
-        initialPageId={activeEditorPageId}
-        syncStatus={syncStatus}
-        onFlushSync={() => syncQueue.flushNow(effectiveActiveProject.id)}
-        onActivePageChange={(pageId) => setActiveEditorPageId(pageId)}
-        onTourClosed={() => setShowTourOnOpen(false)}
-        onUpdateProject={(updated) => {
-          setPendingUrlMode(null);
-          setProjects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
-          syncQueue.enqueue(updated);
-        }}
-        onBackToDashboard={() => {
-          void syncQueue.flushNow(effectiveActiveProject.id);
-          setActiveProjectId(null);
-          setActiveEditorPageId(null);
-          setPendingUrlMode(null);
-          setView('dashboard');
-        }}
-        onSaveAsTemplate={handleSaveProjectAsTemplate}
-        onToggleFavoriteTemplate={handleToggleFav}
-        onUseTemplateInNewProject={(tpl) => handleUseTemplate(tpl)}
-        onCreateBulkProjects={(newProjects) => {
-          setProjects((prev) => [...newProjects, ...prev]);
-          newProjects.forEach((p) => syncQueue.enqueue(p));
-        }}
-      />
+      <>
+        <EditorWorkspace
+          key={effectiveActiveProject.id}
+          project={effectiveActiveProject}
+          userRole={userRole}
+          favoriteTemplateIds={favoriteTemplateIds}
+          initialShowTour={showTourOnOpen}
+          initialPageId={activeEditorPageId}
+          syncStatus={syncStatus}
+          onFlushSync={() => syncQueue.flushNow(effectiveActiveProject.id)}
+          onActivePageChange={(pageId) => setActiveEditorPageId(pageId)}
+          onTourClosed={() => setShowTourOnOpen(false)}
+          onUpdateProject={(updated) => {
+            setPendingUrlMode(null);
+            setProjects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+            syncQueue.enqueue(updated);
+          }}
+          onBackToDashboard={() => {
+            void syncQueue.flushNow(effectiveActiveProject.id);
+            setActiveProjectId(null);
+            setActiveEditorPageId(null);
+            setPendingUrlMode(null);
+            setView('dashboard');
+          }}
+          onSaveAsTemplate={handleSaveProjectAsTemplate}
+          onToggleFavoriteTemplate={handleToggleFav}
+          onUseTemplateInNewProject={(tpl) => handleUseTemplate(tpl)}
+          onCreateBulkProjects={(newProjects) => {
+            setProjects((prev) => [...newProjects, ...prev]);
+            newProjects.forEach((p) => syncQueue.enqueue(p));
+          }}
+        />
+        {renderGlobalLoaders()}
+      </>
     );
   }
 
@@ -504,6 +563,12 @@ export function App() {
           onBack={() => setView('dashboard')}
           onOpenProject={(id) => {
             const target = projects.find((p) => p.id === id);
+            triggerPageLoader({
+              title: target?.name || 'Studio Project',
+              subtitle: 'Opening project from Admin Command Center…',
+              badge: 'OPENING PROJECT',
+              steps: ['Loading Pages', 'Loading Media', 'Ready'],
+            });
             setActiveProjectId(id);
             setActiveEditorPageId(target?.pages[0]?.id || null);
             setPendingUrlMode(null);
@@ -523,6 +588,7 @@ export function App() {
             onDismiss={() => setAppToast(null)}
           />
         )}
+        {renderGlobalLoaders()}
       </>
     );
   }
@@ -551,10 +617,22 @@ export function App() {
               showAppToast('Admin Dashboard requires Owner role. Switch to Owner in the left sidebar.');
               return;
             }
+            triggerPageLoader({
+              title: 'CutTool Admin',
+              subtitle: 'Connecting to PostgreSQL 18 Command Center…',
+              badge: 'ADMIN CONSOLE',
+              steps: ['PostgreSQL Check', 'Loading Telemetry', 'Studio Assets'],
+            });
             setView('admin');
           }}
           onOpenProject={(id) => {
             const target = projects.find((p) => p.id === id);
+            triggerPageLoader({
+              title: target?.name || 'CutTool Studio',
+              subtitle: `Opening ${target?.mode === 'video' ? 'Video & Audio' : 'Design'} project…`,
+              badge: target?.mode === 'video' ? 'VIDEO EDITOR' : 'DESIGN CANVAS',
+              steps: ['Loading Artboards', 'Restoring Layers', 'Syncing Timeline'],
+            });
             setActiveProjectId(id);
             setActiveEditorPageId(target?.pages[0]?.id || null);
             setPendingUrlMode(null);
@@ -630,6 +708,7 @@ export function App() {
           onDismiss={() => setAppToast(null)}
         />
       )}
+      {renderGlobalLoaders()}
     </>
   );
 }

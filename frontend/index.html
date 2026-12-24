@@ -4,9 +4,77 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>CutTool Studio — Visual &amp; Video Design Editor</title>
+    <style>
+      html, body {
+        margin: 0;
+        padding: 0;
+        background: #060911;
+        color: #F4F7FB;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      }
+      .preboot-splash {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        background:
+          radial-gradient(circle at 22% 18%, rgba(154, 242, 193, 0.14), transparent 46%),
+          radial-gradient(circle at 80% 82%, rgba(188, 166, 255, 0.16), transparent 48%),
+          linear-gradient(160deg, #060911 0%, #0A0F1B 52%, #070B13 100%);
+      }
+      .preboot-orb {
+        position: relative;
+        width: 88px;
+        height: 88px;
+        display: grid;
+        place-items: center;
+      }
+      .preboot-ring {
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        background: conic-gradient(from 0deg, transparent, #9AF2C1, #5EEAD4, #BCA6FF, transparent);
+        -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+        mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+        animation: prebootSpin 1.4s linear infinite;
+      }
+      .preboot-logo {
+        width: 56px;
+        height: 56px;
+        border-radius: 16px;
+        background: linear-gradient(135deg, #9AF2C1 0%, #5EEAD4 50%, #BCA6FF 100%);
+        color: #060911;
+        font-size: 28px;
+        font-weight: 900;
+        display: grid;
+        place-items: center;
+        box-shadow: 0 12px 34px rgba(154, 242, 193, 0.35);
+      }
+      .preboot-title {
+        font-size: 16px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        color: #E2E8F0;
+      }
+      @keyframes prebootSpin {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="preboot-splash" role="status" aria-label="Loading CutTool Studio">
+        <div class="preboot-orb">
+          <div class="preboot-ring"></div>
+          <div class="preboot-logo">C</div>
+        </div>
+        <div class="preboot-title">CutTool Studio</div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

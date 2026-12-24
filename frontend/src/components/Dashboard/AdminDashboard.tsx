@@ -37,6 +37,7 @@ import { STATUS_META } from '../../services/lifecycleService';
 import { formatRelativeTime } from '../../utils/canvasHelpers';
 import { StudioDialogModal, type StudioDialogConfig } from '../Modals/StudioDialogModal';
 import { StudioAlertToast } from '../Modals/StudioAlertToast';
+import { StudioLoadingScreen } from '../Modals/StudioLoadingScreen';
 
 interface AdminOverviewData {
   system: {
@@ -463,6 +464,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           )}
 
+          {loading && !data ? (
+            <StudioLoadingScreen
+              variant="inline"
+              title="CutTool Admin"
+              subtitle="Connecting to PostgreSQL 18 and gathering live telemetry…"
+              badge="POSTGRESQL SYNC"
+              steps={['Database Handshake', 'Projects Table', 'Asset Studio', 'Export Snapshots']}
+            />
+          ) : (
+            <>
           {/* Executive Aurora Hero Banner */}
           <section className="hero-aurora">
             <div
@@ -993,10 +1004,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               {assetsLoading ? (
-                <div style={{ padding: 36, textAlign: 'center', color: 'var(--text-secondary)', display: 'flex', justifyContent: 'center', gap: 8 }}>
-                  <Loader2 size={18} color="var(--accent)" style={{ animation: 'spin 1s linear infinite' }} />
-                  Loading studio assets from PostgreSQL…
-                </div>
+                <StudioLoadingScreen
+                  variant="inline"
+                  title="Asset Studio"
+                  subtitle="Loading icons, logos & badges from PostgreSQL…"
+                  badge="STUDIO LIBRARY"
+                  steps={['Querying Assets', 'Decoding Previews', 'Ready']}
+                />
               ) : (
                 <div
                   style={{
@@ -1197,6 +1211,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </pre>
               </div>
             </div>
+          )}
+            </>
           )}
         </div>
       </main>
