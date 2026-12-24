@@ -100,6 +100,40 @@ export const DRAMA_PIPELINE_STAGES = [
   { id: 'export', step: '06', title: 'Final Export', tech: 'MP4 · WAV · MP3 · SRT · ASS' },
 ] as const;
 
+export const DRAMA_10_STEP_WORKFLOW: Array<{
+  step: number;
+  title: string;
+  khmerDesc: string;
+  targetSection: DramaSectionId;
+}> = [
+  { step: 1, title: 'Import Chinese Drama', khmerDesc: 'បញ្ចូលរឿងចិនមួយភាគ ឬច្រើនភាគ', targetSection: 'import' },
+  { step: 2, title: 'AI Transcription', khmerDesc: 'ចាប់យកសំឡេងចិន និងបង្កើត Transcript', targetSection: 'subtitles' },
+  { step: 3, title: 'AI Scene Analysis', khmerDesc: 'វិភាគឈុតឆាក តួអង្គ និងព្រឹត្តិការណ៍', targetSection: 'characters' },
+  { step: 4, title: 'AI Story Recap', khmerDesc: 'បង្កើតអត្ថបទសម្រាយរឿងជាភាសាខ្មែរ', targetSection: 'recap' },
+  { step: 5, title: 'Script Review', khmerDesc: 'ពិនិត្យ និងកែសម្រួលអត្ថបទ', targetSection: 'recap' },
+  { step: 6, title: 'Generate Khmer Voice', khmerDesc: 'បង្កើតសំឡេងអ្នកសម្រាយ', targetSection: 'voice' },
+  { step: 7, title: 'Smart Video Editing', khmerDesc: 'ជ្រើសរើសឈុតឆាកឱ្យត្រូវនឹងសាច់រឿង', targetSection: 'recap' },
+  { step: 8, title: 'Audio Mixing', khmerDesc: 'បញ្ចូលសំឡេងសម្រាយ និង Background Music', targetSection: 'dubbing' },
+  { step: 9, title: 'Preview & Review', khmerDesc: 'ពិនិត្យវីដេអូមុន Export', targetSection: 'recap' },
+  { step: 10, title: 'Export Final Video', khmerDesc: 'ទទួលបានវីដេអូ MP4 និង Subtitle', targetSection: 'recap' },
+];
+
+export const DRAMA_MODE_COMPARISON: Array<{
+  featureKh: string;
+  dubbing: string;
+  recap: string;
+}> = [
+  { featureKh: 'បកប្រែសំឡេងតួអង្គ', dubbing: '✓', recap: 'Optional' },
+  { featureKh: 'សម្រាយសាច់រឿង', dubbing: '—', recap: '✓' },
+  { featureKh: 'កាត់បន្ថយរយៈពេលរឿង', dubbing: '—', recap: '✓' },
+  { featureKh: 'វិភាគឈុតឆាក', dubbing: 'Optional', recap: '✓' },
+  { featureKh: 'ជ្រើសរើសឈុតសំខាន់ៗ', dubbing: '—', recap: '✓' },
+  { featureKh: 'សំឡេងអ្នកសម្រាយ', dubbing: '—', recap: '✓' },
+  { featureKh: 'សំឡេងតួអង្គច្រើន', dubbing: '✓', recap: 'Optional' },
+  { featureKh: 'រក្សា Timeline ដើម', dubbing: '✓', recap: '—' },
+  { featureKh: 'បង្កើត Timeline ថ្មី', dubbing: '—', recap: '✓' },
+];
+
 export function parseTimecodeMs(raw: string): number {
   const cleaned = raw.trim().replace(',', '.');
   const parts = cleaned.split(':');

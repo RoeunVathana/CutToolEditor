@@ -32,6 +32,8 @@ import { API_BASE_URL, apiPost } from '../../services/apiClient';
 import type { VideoClip } from '../../types/studio';
 import {
   computeAudioDurationFit,
+  DRAMA_10_STEP_WORKFLOW,
+  DRAMA_MODE_COMPARISON,
   DRAMA_PIPELINE_STAGES,
   formatClockShort,
   KHMER_VOICES,
@@ -1209,6 +1211,74 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       </div>
                     ))}
                   </div>
+
+                  {/* 10-Step Guided Processing Workflow & Mode Comparison */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 14 }}>
+                    <div className="studio-card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <div style={{ fontWeight: 800, fontSize: 14.5, color: '#FFFFFF' }}>
+                        10-Step Processing Workflow (KhmerDrama)
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 7 }}>
+                        {DRAMA_10_STEP_WORKFLOW.map((item) => (
+                          <button
+                            key={item.step}
+                            type="button"
+                            onClick={() => {
+                              if (item.step === 10) setShowExportModal(true);
+                              else setSection(item.targetSection);
+                            }}
+                            style={{
+                              textAlign: 'left',
+                              padding: '8px 10px',
+                              borderRadius: 9,
+                              background: 'rgba(255,255,255,0.03)',
+                              border: '1px solid rgba(255,255,255,0.08)',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 2,
+                            }}
+                          >
+                            <span style={{ fontSize: 11.5, fontWeight: 700, color: '#9AF2C1' }}>
+                              {item.step}. {item.title}
+                            </span>
+                            <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontFamily: "'Noto Sans Khmer', var(--sans)" }}>
+                              {item.khmerDesc}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="studio-card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <div style={{ fontWeight: 800, fontSize: 14.5, color: '#FFFFFF' }}>
+                        AI Story Recap vs AI Dubbing
+                      </div>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+                        <thead>
+                          <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-muted)' }}>
+                            <th style={{ textAlign: 'left', padding: '5px 4px' }}>Feature</th>
+                            <th style={{ textAlign: 'center', padding: '5px 4px', color: '#BCA6FF' }}>AI Dubbing</th>
+                            <th style={{ textAlign: 'center', padding: '5px 4px', color: '#9AF2C1' }}>AI Story Recap</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {DRAMA_MODE_COMPARISON.map((row) => (
+                            <tr key={row.featureKh} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                              <td style={{ padding: '5px 4px', fontFamily: "'Noto Sans Khmer', var(--sans)", color: '#E2E8F0' }}>
+                                {row.featureKh}
+                              </td>
+                              <td style={{ textAlign: 'center', padding: '5px 4px', color: row.dubbing === '✓' ? '#BCA6FF' : 'var(--text-muted)' }}>
+                                {row.dubbing}
+                              </td>
+                              <td style={{ textAlign: 'center', padding: '5px 4px', color: row.recap === '✓' ? '#9AF2C1' : 'var(--text-muted)' }}>
+                                {row.recap}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -1569,6 +1639,18 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       <span className="badge"><RefreshCw size={12} /> Gemini: {capabilities.geminiConfigured ? 'Configured' : 'Demo Mode'}</span>
                     </div>
                   )}
+
+                  <div className="studio-card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div style={{ fontWeight: 700, fontSize: 12.5, color: '#F4C56B' }}>
+                      Technical &amp; Licensing Safeguards (Khmer)
+                    </div>
+                    <ul style={{ margin: 0, paddingLeft: 18, fontSize: 11.5, color: 'var(--text-secondary)', fontFamily: "'Noto Sans Khmer', var(--sans)", lineHeight: 1.65 }}>
+                      <li>Google AI Pro Subscription មិនមានន័យថា Gemini API អាចប្រើប្រាស់ដោយឥតគិតថ្លៃគ្មានដែនកំណត់ទេ (API quota &amp; billing separate)។</li>
+                      <li>Edge-TTS មិនមានការធានាថាឥតគិតថ្លៃ និង Unlimited ជារៀងរហូតទេ — សូមប្រើ Azure Speech ឬ Gemini TTS សម្រាប់ការងារផលិតកម្មផ្លូវការ។</li>
+                      <li>Zero Timestamp Drift ធានាការរក្សា Subtitle Timestamps 100% ប៉ុន្តែសំឡេង AI មិនមែនជាការធ្វើ Lip-Sync មាត់តួអង្គ 100% ទេ។</li>
+                      <li>ត្រូវមានសិទ្ធិប្រើប្រាស់រឿង និងសំឡេង មុនពេលផ្សព្វផ្សាយវីដេអូដែលបានកែច្នៃ។</li>
+                    </ul>
+                  </div>
 
                   <div className="studio-card" style={{ padding: 14 }}>
                     <div style={{ fontWeight: 700, fontSize: 12.5, marginBottom: 8 }}>Real-Time Processing Logs</div>
