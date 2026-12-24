@@ -532,11 +532,11 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         visible: true,
         locked: false,
         text: 'Double-click to edit text',
-        fontFamily: 'Plus Jakarta Sans, Inter, sans-serif',
+        fontFamily: "'Plus Jakarta Sans', 'Khmer OS Siemreap', 'Kantumruy Pro', 'Siemreap', sans-serif",
         fontSize: 30,
         fontWeight: 700,
         textAlign: 'left',
-        lineHeight: 1.25,
+        lineHeight: 1.45,
         color:
           activePage.background === '#0f172a' || activePage.background === '#111827'
             ? '#ffffff'

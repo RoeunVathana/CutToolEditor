@@ -1777,11 +1777,29 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                         },
                       },
                       {
-                        label: 'ខ្មែរ Clean',
+                        label: 'ខ្មែរ Siemreap',
                         patch: {
                           captionColor: '#FFFFFF',
-                          captionBackground: 'rgba(10, 14, 22, 0.74)',
-                          captionFontFamily: 'Kantumruy Pro, Noto Sans Khmer, sans-serif',
+                          captionBackground: 'rgba(10, 14, 22, 0.76)',
+                          captionFontFamily: "'Khmer OS Siemreap', 'Siemreap', 'Kantumruy Pro', sans-serif",
+                          captionFontSize: 24,
+                        },
+                      },
+                      {
+                        label: 'ខ្មែរ មូល Gold',
+                        patch: {
+                          captionColor: '#FDE68A',
+                          captionBackground: 'rgba(10, 14, 22, 0.8)',
+                          captionFontFamily: "'Khmer OS Muol Light', 'Khmer OS Muol', 'Moul', serif",
+                          captionFontSize: 25,
+                        },
+                      },
+                      {
+                        label: 'ខ្មែរ បាត់ដំបង',
+                        patch: {
+                          captionColor: '#9AF2C1',
+                          captionBackground: 'rgba(9, 13, 21, 0.78)',
+                          captionFontFamily: "'Khmer OS Battambang', 'Battambang', sans-serif",
                           captionFontSize: 24,
                         },
                       },
@@ -1845,14 +1863,21 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                     value={liveDraft.captionFontFamily}
                     onChange={(e) => commitPatch({ captionFontFamily: e.target.value })}
                   >
+                    <option value="'Khmer OS Siemreap', 'Siemreap', 'Kantumruy Pro', sans-serif">Khmer OS Siemreap (ខ្មែរ ស្អាត)</option>
+                    <option value="'Khmer OS Battambang', 'Battambang', 'Noto Sans Khmer', sans-serif">Khmer OS Battambang (ខ្មែរ បាត់ដំបង)</option>
+                    <option value="'Khmer OS Muol Light', 'Khmer OS Muol', 'Moul', serif">Khmer OS Muol Light (ខ្មែរ មូល)</option>
+                    <option value="'Khmer OS Koulen', 'Koulen', sans-serif">Khmer OS Koulen (ខ្មែរ គូលែន)</option>
+                    <option value="'Khmer OS Freehand', 'Freehand', cursive">Khmer OS Freehand (ខ្មែរ អក្សរដៃ)</option>
+                    <option value="'Khmer OS Bokor', 'Bokor', serif">Khmer OS Bokor (ខ្មែរ បូកគោ)</option>
+                    <option value="'Khmer OS Metal Chrieng', 'Metal', cursive">Khmer OS Metal Chrieng (ខ្មែរ ទ្រេត)</option>
+                    <option value="'Khmer OS Content', 'Content', serif">Khmer OS Content (ខ្មែរ ខ្លឹមសារ)</option>
+                    <option value="'Kantumruy Pro', 'Khmer OS Siemreap', 'Noto Sans Khmer', sans-serif">Kantumruy Pro (ខ្មែរ ទំនើប)</option>
                     <option value="Outfit, Plus Jakarta Sans, sans-serif">Outfit (Modern)</option>
                     <option value="Plus Jakarta Sans, Outfit, sans-serif">Plus Jakarta Sans</option>
                     <option value="Poppins, sans-serif">Poppins (Clean)</option>
                     <option value="Space Grotesk, sans-serif">Space Grotesk</option>
                     <option value="Bebas Neue, sans-serif">Bebas Neue (Poster)</option>
                     <option value="Playfair Display, Georgia, serif">Playfair Display</option>
-                    <option value="Kantumruy Pro, Noto Sans Khmer, sans-serif">Kantumruy Pro (ខ្មែរ)</option>
-                    <option value="Moul, Kantumruy Pro, serif">Moul (ខ្មែរ Title)</option>
                   </select>
 
                   <div>

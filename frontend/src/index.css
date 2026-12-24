@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Battambang:wght@400;700&family=Bebas+Neue&family=Caveat:wght@600;700&family=Cinzel:wght@600;700&family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=Dancing+Script:wght@600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Kantumruy+Pro:wght@400;500;600;700&family=Moul&family=Noto+Sans+Khmer:wght@400;600;700;800&family=Outfit:wght@400;500;600;700;800&family=Pacifico&family=Playfair+Display:ital,wght@0,600;0,700;1,600;1,700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Poppins:wght@400;600;700;800&family=Sora:wght@500;600;700;800&family=Space+Grotesk:wght@500;600;700&family=Syne:wght@700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Battambang:wght@400;700&family=Bebas+Neue&family=Bokor&family=Caveat:wght@600;700&family=Cinzel:wght@600;700&family=Content:wght@400;700&family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=Dancing+Script:wght@600;700&family=Dangrek&family=Fasthand&family=Freehand&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Kantumruy+Pro:wght@400;500;600;700&family=Koulen&family=Metal&family=Moul&family=Moulpali&family=Noto+Sans+Khmer:wght@400;600;700;800&family=Outfit:wght@400;500;600;700;800&family=Pacifico&family=Playfair+Display:ital,wght@0,600;0,700;1,600;1,700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Poppins:wght@400;600;700;800&family=Siemreap&family=Sora:wght@500;600;700;800&family=Space+Grotesk:wght@500;600;700&family=Suwannaphum:wght@400;700&family=Syne:wght@700;800&display=swap');
 
 :root {
   --bg-app: #07090E;
@@ -24,8 +24,8 @@
   --radius-sm: 9px;
   --radius-md: 14px;
   --radius-lg: 20px;
-  --display: 'Space Grotesk', 'Sora', 'Kantumruy Pro', system-ui, sans-serif;
-  --sans: 'Plus Jakarta Sans', 'Outfit', 'Kantumruy Pro', 'Inter', system-ui, -apple-system, sans-serif;
+  --display: 'Space Grotesk', 'Sora', 'Khmer OS Siemreap', 'Kantumruy Pro', 'Siemreap', system-ui, sans-serif;
+  --sans: 'Plus Jakarta Sans', 'Outfit', 'Khmer OS Siemreap', 'Kantumruy Pro', 'Khmer OS Battambang', 'Battambang', 'Inter', system-ui, -apple-system, sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
 }
 

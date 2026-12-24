@@ -50,25 +50,109 @@ const FONT_CATALOG: Array<{
   name: string;
   family: string;
   tag: string;
+  group: 'khmer' | 'latin';
   sample: string;
 }> = [
-  { name: 'Outfit', family: 'Outfit, Plus Jakarta Sans, sans-serif', tag: 'Modern', sample: 'Clean Studio' },
-  { name: 'Plus Jakarta Sans', family: 'Plus Jakarta Sans, Inter, sans-serif', tag: 'UI Sans', sample: 'Design Crisp' },
-  { name: 'Poppins', family: 'Poppins, sans-serif', tag: 'Friendly', sample: 'Brand Style' },
-  { name: 'Sora', family: 'Sora, sans-serif', tag: 'Geometric', sample: 'Future Now' },
-  { name: 'Syne', family: 'Syne, Plus Jakarta Sans, sans-serif', tag: 'Bold Art', sample: 'CREATIVE' },
-  { name: 'Space Grotesk', family: 'Space Grotesk, sans-serif', tag: 'Tech', sample: 'Next Gen' },
-  { name: 'Bebas Neue', family: 'Bebas Neue, sans-serif', tag: 'Poster', sample: 'BIG HEADLINE' },
-  { name: 'Playfair Display', family: 'Playfair Display, Georgia, serif', tag: 'Luxury', sample: 'Editorial Chic' },
-  { name: 'Cormorant Garamond', family: 'Cormorant Garamond, Georgia, serif', tag: 'Elegant', sample: 'Atelier Mode' },
-  { name: 'Cinzel', family: 'Cinzel, serif', tag: 'Classic', sample: 'ROYAL GOLD' },
-  { name: 'Dancing Script', family: 'Dancing Script, cursive', tag: 'Script', sample: 'Sweet Glow' },
-  { name: 'Pacifico', family: 'Pacifico, cursive', tag: 'Retro', sample: 'Summer Vibe' },
-  { name: 'Caveat', family: 'Caveat, cursive', tag: 'Handwritten', sample: 'Hand Note' },
-  { name: 'JetBrains Mono', family: 'JetBrains Mono, monospace', tag: 'Mono', sample: '$149.00' },
-  { name: 'Kantumruy Pro', family: 'Kantumruy Pro, Noto Sans Khmer, sans-serif', tag: 'ខ្មែរ Modern', sample: 'ស្អាតទំនើប' },
-  { name: 'Moul', family: 'Moul, Kantumruy Pro, serif', tag: 'ខ្មែរ Title', sample: 'ចំណងជើង' },
-  { name: 'Battambang', family: 'Battambang, Noto Sans Khmer, sans-serif', tag: 'ខ្មែរ Body', sample: 'អត្ថបទស្អាត' },
+  // Authentic Khmer OS Collection (uses local Khmer OS if installed + Google Khmer web font seamlessly!)
+  {
+    name: 'Khmer OS Siemreap',
+    family: "'Khmer OS Siemreap', 'Siemreap', 'Kantumruy Pro', sans-serif",
+    tag: 'Khmer OS',
+    group: 'khmer',
+    sample: 'សួស្តីកម្ពុជា · ស្អាត',
+  },
+  {
+    name: 'Khmer OS Muol Light',
+    family: "'Khmer OS Muol Light', 'Khmer OS Muol', 'Moul', serif",
+    tag: 'ខ្មែរ មូល',
+    group: 'khmer',
+    sample: 'ចំណងជើងមូលស្អាត',
+  },
+  {
+    name: 'Khmer OS Battambang',
+    family: "'Khmer OS Battambang', 'Battambang', 'Noto Sans Khmer', sans-serif",
+    tag: 'Khmer OS',
+    group: 'khmer',
+    sample: 'អត្ថបទស្អាតច្បាស់',
+  },
+  {
+    name: 'Khmer OS Koulen',
+    family: "'Khmer OS Koulen', 'Koulen', sans-serif",
+    tag: 'ខ្មែរ Poster',
+    group: 'khmer',
+    sample: 'ប្រូម៉ូសិនពិសេស',
+  },
+  {
+    name: 'Khmer OS Bokor',
+    family: "'Khmer OS Bokor', 'Bokor', serif",
+    tag: 'ខ្មែរ Classic',
+    group: 'khmer',
+    sample: 'រចនាបុរាណប្រណីត',
+  },
+  {
+    name: 'Khmer OS Freehand',
+    family: "'Khmer OS Freehand', 'Freehand', cursive",
+    tag: 'ខ្មែរ Script',
+    group: 'khmer',
+    sample: 'អក្សរដៃស្អាតទន់ភ្លន់',
+  },
+  {
+    name: 'Khmer OS Fasthand',
+    family: "'Khmer OS Fasthand', 'Fasthand', cursive",
+    tag: 'ខ្មែរ Brush',
+    group: 'khmer',
+    sample: 'សរសេរដៃស្អាត',
+  },
+  {
+    name: 'Khmer OS Metal Chrieng',
+    family: "'Khmer OS Metal Chrieng', 'Metal', cursive",
+    tag: 'ខ្មែរ ទ្រេត',
+    group: 'khmer',
+    sample: 'អក្សរទ្រេតទំនើប',
+  },
+  {
+    name: 'Khmer OS Content',
+    family: "'Khmer OS Content', 'Content', serif",
+    tag: 'Khmer OS',
+    group: 'khmer',
+    sample: 'ខ្លឹមសារប្រណីត',
+  },
+  {
+    name: 'Khmer OS Muol Pali',
+    family: "'Khmer OS Muol Pali', 'Moulpali', serif",
+    tag: 'ខ្មែរ បាលី',
+    group: 'khmer',
+    sample: 'មូលបាលីប្រពៃណី',
+  },
+  {
+    name: 'Kantumruy Pro',
+    family: "'Kantumruy Pro', 'Khmer OS Siemreap', 'Noto Sans Khmer', sans-serif",
+    tag: 'ខ្មែរ Modern',
+    group: 'khmer',
+    sample: 'រចនាស្អាតទំនើប',
+  },
+  {
+    name: 'Suwannaphum',
+    family: "'Suwannaphum', 'Khmer OS Battambang', serif",
+    tag: 'ខ្មែរ Serif',
+    group: 'khmer',
+    sample: 'សុវណ្ណភូមិស្អាត',
+  },
+  // Modern Latin & Display Studio Fonts
+  { name: 'Outfit', family: 'Outfit, Plus Jakarta Sans, sans-serif', tag: 'Modern', group: 'latin', sample: 'Clean Studio' },
+  { name: 'Plus Jakarta Sans', family: 'Plus Jakarta Sans, Inter, sans-serif', tag: 'UI Sans', group: 'latin', sample: 'Design Crisp' },
+  { name: 'Poppins', family: 'Poppins, sans-serif', tag: 'Friendly', group: 'latin', sample: 'Brand Style' },
+  { name: 'Sora', family: 'Sora, sans-serif', tag: 'Geometric', group: 'latin', sample: 'Future Now' },
+  { name: 'Syne', family: 'Syne, Plus Jakarta Sans, sans-serif', tag: 'Bold Art', group: 'latin', sample: 'CREATIVE' },
+  { name: 'Space Grotesk', family: 'Space Grotesk, sans-serif', tag: 'Tech', group: 'latin', sample: 'Next Gen' },
+  { name: 'Bebas Neue', family: 'Bebas Neue, sans-serif', tag: 'Poster', group: 'latin', sample: 'BIG HEADLINE' },
+  { name: 'Playfair Display', family: 'Playfair Display, Georgia, serif', tag: 'Luxury', group: 'latin', sample: 'Editorial Chic' },
+  { name: 'Cormorant Garamond', family: 'Cormorant Garamond, Georgia, serif', tag: 'Elegant', group: 'latin', sample: 'Atelier Mode' },
+  { name: 'Cinzel', family: 'Cinzel, serif', tag: 'Classic', group: 'latin', sample: 'ROYAL GOLD' },
+  { name: 'Dancing Script', family: 'Dancing Script, cursive', tag: 'Script', group: 'latin', sample: 'Sweet Glow' },
+  { name: 'Pacifico', family: 'Pacifico, cursive', tag: 'Retro', group: 'latin', sample: 'Summer Vibe' },
+  { name: 'Caveat', family: 'Caveat, cursive', tag: 'Handwritten', group: 'latin', sample: 'Hand Note' },
+  { name: 'JetBrains Mono', family: 'JetBrains Mono, monospace', tag: 'Mono', group: 'latin', sample: '$149.00' },
 ];
 
 const TEXT_GRADIENTS = [
@@ -246,20 +330,86 @@ const COOL_TEXT_PRESETS: Array<{
     },
   },
   {
-    id: 'khmer-sub',
-    label: 'ខ្មែរ Clean',
+    id: 'khmer-muol-gold',
+    label: 'ខ្មែរ មូល Gold',
     previewStyle: {
-      fontFamily: 'Kantumruy Pro, sans-serif',
+      fontFamily: "'Khmer OS Muol Light', 'Moul', serif",
+      fontWeight: 400,
+      fontSize: 11.5,
+      backgroundImage: 'linear-gradient(135deg, #FDE68A, #F59E0B)',
+      WebkitBackgroundClip: 'text',
+      WebkitTextFillColor: 'transparent',
+    },
+    patch: {
+      fontFamily: "'Khmer OS Muol Light', 'Khmer OS Muol', 'Moul', serif",
+      fontWeight: 400,
+      fontStyle: 'normal',
+      fontSize: 34,
+      lineHeight: 1.65,
+      letterSpacing: 0,
+      textTransform: 'none',
+      textEffect: 'gradient',
+      textGradient: 'linear-gradient(135deg, #FDE68A 0%, #D97706 100%)',
+    },
+  },
+  {
+    id: 'khmer-koulen-pop',
+    label: 'ខ្មែរ គូលែន',
+    previewStyle: {
+      fontFamily: "'Khmer OS Koulen', 'Koulen', sans-serif",
+      fontWeight: 400,
+      fontSize: 12.5,
+      color: '#9AF2C1',
+      textShadow: '0 2px 8px rgba(154,242,193,0.45)',
+    },
+    patch: {
+      fontFamily: "'Khmer OS Koulen', 'Koulen', sans-serif",
+      fontWeight: 400,
+      fontStyle: 'normal',
+      fontSize: 40,
+      lineHeight: 1.45,
+      letterSpacing: 0.5,
+      textTransform: 'none',
+      color: '#9AF2C1',
+      textEffect: 'shadow',
+    },
+  },
+  {
+    id: 'khmer-freehand',
+    label: 'ខ្មែរ អក្សរដៃ',
+    previewStyle: {
+      fontFamily: "'Khmer OS Freehand', 'Freehand', cursive",
+      fontWeight: 400,
+      fontSize: 12.5,
+      color: '#BCA6FF',
+    },
+    patch: {
+      fontFamily: "'Khmer OS Freehand', 'Freehand', cursive",
+      fontWeight: 400,
+      fontStyle: 'normal',
+      fontSize: 32,
+      lineHeight: 1.6,
+      letterSpacing: 0,
+      textTransform: 'none',
+      color: '#BCA6FF',
+      textEffect: 'shadow',
+    },
+  },
+  {
+    id: 'khmer-sub',
+    label: 'ខ្មែរ Siemreap',
+    previewStyle: {
+      fontFamily: "'Khmer OS Siemreap', 'Siemreap', 'Kantumruy Pro', sans-serif",
       fontWeight: 500,
       fontSize: 11.5,
       color: '#9AF2C1',
     },
     patch: {
-      fontFamily: 'Kantumruy Pro, Noto Sans Khmer, sans-serif',
+      fontFamily: "'Khmer OS Siemreap', 'Siemreap', 'Kantumruy Pro', sans-serif",
       fontWeight: 500,
       fontStyle: 'normal',
-      fontSize: 22,
-      lineHeight: 1.65,
+      fontSize: 24,
+      lineHeight: 1.7,
       letterSpacing: 0,
       textTransform: 'none',
       textEffect: 'none',
@@ -287,6 +437,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   onQuickAddElement,
 }) => {
   const [fontPickerOpen, setFontPickerOpen] = useState(false);
+  const [fontGroupFilter, setFontGroupFilter] = useState<'all' | 'khmer' | 'latin'>('all');
 
   if (!layer) {
     return (
@@ -674,21 +825,49 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                     top: 40,
                     left: 0,
                     right: 0,
-                    maxHeight: 260,
+                    maxHeight: 300,
                     overflowY: 'auto',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: 3,
+                    gap: 4,
                   }}
                 >
-                  {FONT_CATALOG.map((f) => {
+                  <div style={{ display: 'flex', gap: 4, padding: '2px 2px 6px', borderBottom: '1px solid var(--border)', position: 'sticky', top: 0, background: 'rgba(18, 24, 36, 0.98)', zIndex: 2 }}>
+                    {(
+                      [
+                        ['all', 'All Fonts'],
+                        ['khmer', 'ខ្មែរ OS'],
+                        ['latin', 'English'],
+                      ] as const
+                    ).map(([grp, label]) => (
+                      <button
+                        key={grp}
+                        type="button"
+                        className={fontGroupFilter === grp ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                        style={{ flex: 1, fontSize: 10.5, padding: '3px 6px' }}
+                        onClick={() => setFontGroupFilter(grp)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  {FONT_CATALOG.filter((f) =>
+                    fontGroupFilter === 'all' ? true : f.group === fontGroupFilter
+                  ).map((f) => {
                     const active = layer.fontFamily === f.family;
                     return (
                       <button
                         key={f.name}
                         type="button"
                         onClick={() => {
-                          onUpdateLayer(layer.id, { fontFamily: f.family }, true);
+                          onUpdateLayer(
+                            layer.id,
+                            {
+                              fontFamily: f.family,
+                              ...(f.group === 'khmer' ? { lineHeight: Math.max(layer.lineHeight || 1.25, 1.55) } : {}),
+                            },
+                            true
+                          );
                           setFontPickerOpen(false);
                         }}
                         style={{

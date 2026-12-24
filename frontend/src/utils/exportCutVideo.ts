@@ -189,7 +189,10 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
       if (capText) {
         ctx.save();
         const fontPx = Math.max(18, Math.min(36, editorState.captionFontSize));
-        ctx.font = `600 ${fontPx}px "Plus Jakarta Sans", sans-serif`;
+        const capFont =
+          editorState.captionFontFamily ||
+          "'Khmer OS Siemreap', 'Siemreap', 'Plus Jakarta Sans', sans-serif";
+        ctx.font = `600 ${fontPx}px ${capFont}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         const capY =
