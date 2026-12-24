@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -39,14 +41,24 @@ interface SlideDeckFilmstripProps {
   onOpenPresentMode: () => void;
 }
 
-const LAYOUT_PICKER_OPTIONS: Array<{ id: QuickSlideLayoutId; label: string; desc: string }> = [
-  { id: 'blank', label: 'Blank Slide', desc: 'Clean matching canvas' },
-  { id: 'khmer-lecture', label: 'Khmer + EN Ribbon', desc: 'Cream ribbon + study points' },
-  { id: 'title', label: 'Title Cover', desc: 'Centered big headline' },
-  { id: 'two-column', label: 'Two-Column', desc: 'Side-by-side cards' },
-  { id: 'kpi-metrics', label: '3 KPI Metrics', desc: 'Highlight big numbers' },
-  { id: 'closing', label: 'Thank You & Q&A', desc: 'Clean closing slide' },
+const LAYOUT_PICKER_OPTIONS: Array<{ id: QuickSlideLayoutId; label: string; desc: string; dot: string }> = [
+  { id: 'blank', label: 'Blank Slide', desc: 'Clean matching canvas', dot: '#94A3B8' },
+  { id: 'khmer-lecture', label: 'Khmer + EN Ribbon', desc: 'Cream ribbon + study points', dot: '#F6EDB4' },
+  { id: 'title', label: 'Title Cover', desc: 'Centered big headline', dot: '#9AF2C1' },
+  { id: 'two-column', label: 'Two-Column', desc: 'Side-by-side cards', dot: '#38BDF8' },
+  { id: 'kpi-metrics', label: '3 KPI Metrics', desc: 'Highlight big numbers', dot: '#BCA6FF' },
+  { id: 'closing', label: 'Thank You & Q&A', desc: 'Clean closing slide', dot: '#F472B6' },
 ];
+
+interface FixedAnchor {
+  x: number;
+  y: number;
+}
+
+function clampPopoverX(centerX: number, width: number): number {
+  const winW = typeof window !== 'undefined' ? window.innerWidth : 1440;
+  return Math.max(12, Math.min(winW - width - 12, Math.round(centerX - width / 2)));
+}
 
 export const SlideDeckFilmstrip: React.FC<SlideDeckFilmstripProps> = ({
   pages,
@@ -64,18 +76,48 @@ export const SlideDeckFilmstrip: React.FC<SlideDeckFilmstripProps> = ({
 }) => {
   const [stripExpanded, setStripExpanded] = useState(true);
   const [showNotes, setShowNotes] = useState(false);
-  const [showTimer, setShowTimer] = useState(false);
+  const [timerAnchor, setTimerAnchor] = useState<FixedAnchor | null>(null);
   const [showGridView, setShowGridView] = useState(false);
-  const [showLayoutPicker, setShowLayoutPicker] = useState(false);
-  const [menuPageId, setMenuPageId] = useState<string | null>(null);
-  const [transitionPopoverPageId, setTransitionPopoverPageId] = useState<string | null>(null);
+  const [layoutAnchor, setLayoutAnchor] = useState<FixedAnchor | null>(null);
+  const [menuPopover, setMenuPopover] = useState<{ pageId: string; x: number; y: number } | null>(null);
+  const [transitionPopover, setTransitionPopover] = useState<{
+    pageId: string;
+    slideNum: number;
+    x: number;
+    y: number;
+  } | null>(null);
   const [dragSlideId, setDragSlideId] = useState<string | null>(null);
 
   // Live Presentation Timer (Stopwatch or Countdown)
   const [timerMode, setTimerMode] = useState<'countdown' | 'stopwatch'>('countdown');
   const [timerRunning, setTimerRunning] = useState(false);
-  const [timerSec, setTimerSec] = useState(300); // default 05:00
+  const [timerSec, setTimerSec] = useState(300);
   const [countdownInitialSec, setCountdownInitialSec] = useState(300);
+
+  const closeAllPopovers = () => {
+    setMenuPopover(null);
+    setTransitionPopover(null);
+    setLayoutAnchor(null);
+    setTimerAnchor(null);
+  };
+
+  useEffect(() => {
+    const onGlobalClick = () => {
+      setMenuPopover(null);
+      setTransitionPopover(null);
+      setLayoutAnchor(null);
+      setTimerAnchor(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onGlobalClick();
+    };
+    window.addEventListener('click', onGlobalClick);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('click', onGlobalClick);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
 
   useEffect(() => {
     if (!timerRunning) return;
@@ -100,6 +142,11 @@ export const SlideDeckFilmstrip: React.FC<SlideDeckFilmstripProps> = ({
   );
   const activePage = pages[activeIdx] || pages[0];
 
+  // Dynamic proportional card width so 1:1, 9:16, and 16:9 slides fill their frame cleanly with zero awkward gaps!
+  const aspect = Math.max(0.55, Math.min(2.1, (canvasWidth || 1280) / Math.max(1, canvasHeight || 720)));
+  const cardInnerH = 68;
+  const cardW = Math.max(76, Math.min(130, Math.round(cardInnerH * aspect) + 8));
+
   const handleSetPresetMinutes = (mins: number) => {
     setTimerMode('countdown');
     setTimerRunning(false);
@@ -107,16 +154,30 @@ export const SlideDeckFilmstrip: React.FC<SlideDeckFilmstripProps> = ({
     setTimerSec(mins * 60);
   };
 
+  const openSlideMenuAt = (e: React.MouseEvent, pageId: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setTransitionPopover(null);
+    setLayoutAnchor(null);
+    setTimerAnchor(null);
+    setMenuPopover((prev) =>
+      prev?.pageId === pageId
+        ? null
+        : { pageId, x: rect.left + rect.width / 2, y: rect.top }
+    );
+  };
+
+  const moveSlideByOffset = (pageId: string, delta: -1 | 1) => {
+    const idx = pages.findIndex((p) => p.id === pageId);
+    const targetIdx = idx + delta;
+    if (idx === -1 || targetIdx < 0 || targetIdx >= pages.length) return;
+    onReorderSlides(pageId, pages[targetIdx].id);
+  };
+
   return (
-    <div
-      className="slide-dock-root"
-      onClick={() => {
-        if (menuPageId) setMenuPageId(null);
-        if (transitionPopoverPageId) setTransitionPopoverPageId(null);
-        if (showLayoutPicker) setShowLayoutPicker(false);
-      }}
-    >
-      {/* Expandable Speaker Notes Drawer (just like Canva Notes!) */}
+    <div className="slide-dock-root" onClick={(e) => e.stopPropagation()}>
+      {/* Expandable Speaker Notes Drawer */}
       {showNotes && activePage && (
         <div className="slide-notes-drawer">
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
@@ -145,19 +206,19 @@ export const SlideDeckFilmstrip: React.FC<SlideDeckFilmstripProps> = ({
         </div>
       )}
 
-      {/* Canva-Style Horizontal Slide Filmstrip */}
+      {/* Refined Canva-Style Horizontal Slide Filmstrip */}
       {stripExpanded && (
         <div className="slide-filmstrip-bar">
           <div className="slide-filmstrip-scroll">
             {pages.map((pg, idx) => {
               const isActive = pg.id === activePageId;
-              const isMenuOpen = menuPageId === pg.id;
-              const tr = pg.transition || 'none';
+              const nextPg = pages[idx + 1];
+              const nextTr = nextPg?.transition || 'none';
               return (
                 <React.Fragment key={pg.id}>
-                  {/* Slide Card */}
                   <div
                     className={`slide-thumb-card${isActive ? ' active' : ''}`}
+                    style={{ width: cardW }}
                     draggable
                     onDragStart={(e) => {
                       setDragSlideId(pg.id);
@@ -172,197 +233,136 @@ export const SlideDeckFilmstrip: React.FC<SlideDeckFilmstripProps> = ({
                       setDragSlideId(null);
                     }}
                     onDragEnd={() => setDragSlideId(null)}
-                    onClick={() => onSelectPage(pg.id)}
+                    onContextMenu={(e) => openSlideMenuAt(e, pg.id)}
+                    onClick={() => {
+                      closeAllPopovers();
+                      onSelectPage(pg.id);
+                    }}
+                    title={`Slide ${idx + 1}: ${pg.name} (Click to edit · Drag to reorder · Right-click for actions)`}
                   >
                     <div className="slide-thumb-preview-box">
                       <ProjectMiniPreview width={canvasWidth} height={canvasHeight} page={pg} />
                     </div>
+
                     <span className="slide-thumb-num">{idx + 1}</span>
                     {pg.notes?.trim() && (
                       <span className="slide-thumb-note-dot" title="Has speaker notes" />
                     )}
-                    <button
-                      type="button"
-                      className="slide-thumb-more-btn"
-                      title="Slide actions"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setTransitionPopoverPageId(null);
-                        setMenuPageId(isMenuOpen ? null : pg.id);
-                      }}
+
+                    {/* Direct 1-Click Hover/Active Quick Actions: Duplicate, Delete & More */}
+                    <div
+                      className="slide-thumb-actions"
+                      onClick={(e) => e.stopPropagation()}
                     >
-                      <MoreHorizontal size={12} />
-                    </button>
-
-                    {isMenuOpen && (
-                      <div
-                        className="slide-mini-popover"
-                        style={{ bottom: 'calc(100% + 6px)', right: 0 }}
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <button
-                          type="button"
-                          className="slide-mini-menu-btn"
-                          onClick={() => {
-                            onAddSlide('blank', pg.id);
-                            setMenuPageId(null);
-                          }}
-                        >
-                          <Plus size={12} /> Add slide after
-                        </button>
-                        <button
-                          type="button"
-                          className="slide-mini-menu-btn"
-                          onClick={() => {
-                            onDuplicateSlide(pg.id);
-                            setMenuPageId(null);
-                          }}
-                        >
-                          <Copy size={12} /> Duplicate slide
-                        </button>
-                        <button
-                          type="button"
-                          className="slide-mini-menu-btn danger"
-                          disabled={pages.length <= 1}
-                          onClick={() => {
-                            onDeleteSlide(pg.id);
-                            setMenuPageId(null);
-                          }}
-                        >
-                          <Trash2 size={12} /> Delete slide
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Slide-to-Slide Transition Pill (between slides, like Canva!) */}
-                  {idx < pages.length - 1 && (
-                    <div style={{ position: 'relative', flexShrink: 0 }}>
                       <button
                         type="button"
-                        className={`slide-trans-btn${tr !== 'none' ? ' has-tr' : ''}`}
-                        title={`Slide transition: ${tr.toUpperCase()} — click to change`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setMenuPageId(null);
-                          const nextPgId = pages[idx + 1].id;
-                          setTransitionPopoverPageId(
-                            transitionPopoverPageId === nextPgId ? null : nextPgId
-                          );
+                        className="slide-thumb-act-btn"
+                        title="Duplicate slide"
+                        aria-label={`Duplicate slide ${idx + 1}`}
+                        onClick={() => {
+                          closeAllPopovers();
+                          onDuplicateSlide(pg.id);
                         }}
                       >
-                        <Sparkles size={10} />
+                        <Copy size={10} />
                       </button>
-
-                      {transitionPopoverPageId === pages[idx + 1].id && (
-                        <div
-                          className="slide-mini-popover"
-                          style={{ bottom: 'calc(100% + 8px)', left: '50%', transform: 'translateX(-50%)', width: 224 }}
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <div style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--accent)', padding: '3px 6px 5px' }}>
-                            Slide {idx + 1} → {idx + 2} Transition
-                          </div>
-                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
-                            {SLIDE_TRANSITION_OPTIONS.map((opt) => {
-                              const curTr = pages[idx + 1].transition || 'none';
-                              return (
-                                <button
-                                  key={opt.id}
-                                  type="button"
-                                  className={curTr === opt.id ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
-                                  style={{ padding: '4px 6px', fontSize: 10.5, justifyContent: 'flex-start' }}
-                                  onClick={() => {
-                                    onUpdateSlideTransition(pages[idx + 1].id, opt.id, false);
-                                    setTransitionPopoverPageId(null);
-                                  }}
-                                >
-                                  <span>{opt.symbol}</span> {opt.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            style={{ width: '100%', marginTop: 6, fontSize: 10.5 }}
-                            onClick={() => {
-                              onUpdateSlideTransition(
-                                pages[idx + 1].id,
-                                pages[idx + 1].transition || 'slide',
-                                true
-                              );
-                              setTransitionPopoverPageId(null);
-                            }}
-                          >
-                            Apply to all {pages.length} slides
-                          </button>
-                        </div>
-                      )}
+                      <button
+                        type="button"
+                        className="slide-thumb-act-btn danger"
+                        title={pages.length > 1 ? `Delete slide ${idx + 1}` : 'Clear slide to blank'}
+                        aria-label={pages.length > 1 ? `Delete slide ${idx + 1}` : 'Clear slide 1'}
+                        onClick={() => {
+                          closeAllPopovers();
+                          onDeleteSlide(pg.id);
+                        }}
+                      >
+                        <Trash2 size={10} />
+                      </button>
+                      <button
+                        type="button"
+                        className="slide-thumb-act-btn"
+                        title="More slide actions"
+                        aria-label={`More actions for slide ${idx + 1}`}
+                        onClick={(e) => openSlideMenuAt(e, pg.id)}
+                      >
+                        <MoreHorizontal size={11} />
+                      </button>
                     </div>
+                  </div>
+
+                  {/* Slide-to-Slide Transition Pill between slides */}
+                  {nextPg && (
+                    <button
+                      type="button"
+                      className={`slide-trans-btn${nextTr !== 'none' ? ' has-tr' : ''}`}
+                      title={`Transition Slide ${idx + 1} → ${idx + 2}: ${nextTr.toUpperCase()} (Click to change)`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                        setMenuPopover(null);
+                        setLayoutAnchor(null);
+                        setTimerAnchor(null);
+                        setTransitionPopover((prev) =>
+                          prev?.pageId === nextPg.id
+                            ? null
+                            : {
+                                pageId: nextPg.id,
+                                slideNum: idx + 1,
+                                x: rect.left + rect.width / 2,
+                                y: rect.top,
+                              }
+                        );
+                      }}
+                    >
+                      <Sparkles size={10} />
+                    </button>
                   )}
                 </React.Fragment>
               );
             })}
 
-            {/* + Add Slide Card with Smart Layout Picker */}
-            <div style={{ position: 'relative', flexShrink: 0, display: 'flex', gap: 4 }}>
+            {/* Unified Glass Split Add-Slide Control (No awkward floating border box!) */}
+            <div className="slide-add-split">
               <button
                 type="button"
-                className="slide-add-card"
-                onClick={() => onAddSlide('blank', activePageId)}
-                title="Add new slide"
+                className="slide-add-main"
+                onClick={() => {
+                  closeAllPopovers();
+                  onAddSlide('blank', activePageId);
+                }}
+                title="Add new blank slide"
               >
-                <Plus size={18} color="var(--accent)" />
+                <span className="slide-add-plus-circle">
+                  <Plus size={14} strokeWidth={2.6} />
+                </span>
                 <span>Add slide</span>
               </button>
               <button
                 type="button"
-                className="slide-add-layout-btn"
-                title="Choose slide layout (Title, Khmer Ribbon, 2-Column, KPI…)"
+                className="slide-add-drop"
+                title="Add slide from layout template (Khmer Ribbon, Title, 2-Column, KPI…)"
+                aria-label="Choose slide layout"
                 onClick={(e) => {
                   e.stopPropagation();
-                  setShowLayoutPicker((v) => !v);
+                  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                  setMenuPopover(null);
+                  setTransitionPopover(null);
+                  setTimerAnchor(null);
+                  setLayoutAnchor((prev) =>
+                    prev ? null : { x: rect.left + rect.width / 2, y: rect.top }
+                  );
                 }}
               >
                 <ChevronUp size={13} />
               </button>
-
-              {showLayoutPicker && (
-                <div
-                  className="slide-mini-popover"
-                  style={{ bottom: 'calc(100% + 8px)', right: 0, width: 220 }}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <div style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--accent)', padding: '3px 6px 5px' }}>
-                    Insert Slide Layout
-                  </div>
-                  {LAYOUT_PICKER_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      className="slide-mini-menu-btn"
-                      onClick={() => {
-                        onAddSlide(opt.id, activePageId);
-                        setShowLayoutPicker(false);
-                      }}
-                    >
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                        <span style={{ fontWeight: 700, fontSize: 11.5 }}>{opt.label}</span>
-                        <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{opt.desc}</span>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
           </div>
         </div>
       )}
 
-      {/* Canva-Style Bottom Slide Utility Strip: Notes · Timer · Pages X/Y · Grid View · Present */}
+      {/* Sleek Bottom Slide Utility Strip */}
       <div className="slide-util-bar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
           <button
             type="button"
             className={showNotes ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
@@ -375,103 +375,44 @@ export const SlideDeckFilmstrip: React.FC<SlideDeckFilmstripProps> = ({
 
           <button
             type="button"
-            className={showTimer || timerRunning ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
+            className={timerAnchor || timerRunning ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
             style={{ padding: '3px 9px', fontSize: 11, fontFamily: timerRunning ? 'var(--mono)' : undefined }}
-            onClick={() => setShowTimer((v) => !v)}
+            onClick={(e) => {
+              e.stopPropagation();
+              const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+              setMenuPopover(null);
+              setTransitionPopover(null);
+              setLayoutAnchor(null);
+              setTimerAnchor((prev) =>
+                prev ? null : { x: rect.left + rect.width / 2, y: rect.top }
+              );
+            }}
             title="Presentation Timer & Stopwatch"
           >
             <Clock size={12} /> {timerRunning ? formatPresenterTimer(timerSec) : 'Timer'}
           </button>
 
-          {showTimer && (
-            <div
-              className="slide-mini-popover"
-              style={{ bottom: 'calc(100% + 8px)', left: 60, width: 238, padding: 11 }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                <span style={{ fontSize: 11.5, fontWeight: 800, color: '#F8FAFC' }}>Presentation Timer</span>
-                <div style={{ display: 'flex', gap: 4 }}>
-                  <button
-                    type="button"
-                    className={timerMode === 'countdown' ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
-                    style={{ padding: '2px 7px', fontSize: 10 }}
-                    onClick={() => {
-                      setTimerMode('countdown');
-                      setTimerRunning(false);
-                      setTimerSec(countdownInitialSec);
-                    }}
-                  >
-                    Countdown
-                  </button>
-                  <button
-                    type="button"
-                    className={timerMode === 'stopwatch' ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
-                    style={{ padding: '2px 7px', fontSize: 10 }}
-                    onClick={() => {
-                      setTimerMode('stopwatch');
-                      setTimerRunning(false);
-                      setTimerSec(0);
-                    }}
-                  >
-                    Stopwatch
-                  </button>
-                </div>
-              </div>
+          <div style={{ width: 1, height: 15, background: 'rgba(255,255,255,0.1)', margin: '0 2px' }} />
 
-              <div
-                style={{
-                  fontSize: 30,
-                  fontWeight: 800,
-                  fontFamily: 'var(--mono)',
-                  textAlign: 'center',
-                  color: timerSec <= 30 && timerMode === 'countdown' ? '#FCA5A5' : '#9AF2C1',
-                  padding: '6px 0 10px',
-                }}
-              >
-                {formatPresenterTimer(timerSec)}
-              </div>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            style={{ padding: '3px 8px', fontSize: 11 }}
+            onClick={() => activePage && onDuplicateSlide(activePage.id)}
+            title="Duplicate active slide"
+          >
+            <Copy size={11} /> Duplicate
+          </button>
 
-              {timerMode === 'countdown' && (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4, marginBottom: 8 }}>
-                  {[3, 5, 10, 15].map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      style={{ padding: '3px 4px', fontSize: 10.5 }}
-                      onClick={() => handleSetPresetMinutes(m)}
-                    >
-                      {m}m
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  style={{ flex: 1 }}
-                  onClick={() => setTimerRunning((r) => !r)}
-                >
-                  {timerRunning ? <Pause size={12} /> : <Play size={12} />}
-                  {timerRunning ? 'Pause' : 'Start'}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => {
-                    setTimerRunning(false);
-                    setTimerSec(timerMode === 'countdown' ? countdownInitialSec : 0);
-                  }}
-                  title="Reset timer"
-                >
-                  <RotateCcw size={12} />
-                </button>
-              </div>
-            </div>
-          )}
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            style={{ padding: '3px 8px', fontSize: 11, color: '#FCA5A5' }}
+            onClick={() => activePage && onDeleteSlide(activePage.id)}
+            title={pages.length > 1 ? 'Delete active slide (Ctrl+Z to undo)' : 'Clear active slide to blank'}
+          >
+            <Trash2 size={11} color="#FCA5A5" /> {pages.length > 1 ? 'Delete Slide' : 'Clear Slide'}
+          </button>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -482,7 +423,7 @@ export const SlideDeckFilmstrip: React.FC<SlideDeckFilmstripProps> = ({
             onClick={() => setStripExpanded((v) => !v)}
             title={stripExpanded ? 'Collapse slide filmstrip' : 'Show slide filmstrip'}
           >
-            Pages {activeIdx + 1} / {pages.length}
+            Slides {activeIdx + 1} / {pages.length}
             {stripExpanded ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
           </button>
 
@@ -491,7 +432,7 @@ export const SlideDeckFilmstrip: React.FC<SlideDeckFilmstripProps> = ({
             className="btn btn-ghost btn-sm"
             style={{ padding: '3px 8px', fontSize: 11 }}
             onClick={() => setShowGridView(true)}
-            title="Grid View — inspect & reorder all slides at once"
+            title="Grid View — inspect, duplicate, delete & reorder all slides"
           >
             <LayoutGrid size={12} /> Grid
           </button>
@@ -499,7 +440,7 @@ export const SlideDeckFilmstrip: React.FC<SlideDeckFilmstripProps> = ({
           <button
             type="button"
             className="btn btn-primary btn-sm"
-            style={{ padding: '3px 11px', fontSize: 11 }}
+            style={{ padding: '3px 12px', fontSize: 11 }}
             onClick={onOpenPresentMode}
             title="Start Fullscreen Presentation Slideshow"
           >
@@ -507,6 +448,264 @@ export const SlideDeckFilmstrip: React.FC<SlideDeckFilmstripProps> = ({
           </button>
         </div>
       </div>
+
+      {/* ===== FIXED FLOATING POPOVERS (NEVER clipped by overflow-x: auto!) ===== */}
+
+      {/* 1. Slide Context / More Actions Popover */}
+      {menuPopover && (() => {
+        const idx = pages.findIndex((p) => p.id === menuPopover.pageId);
+        const pg = pages[idx];
+        if (!pg) return null;
+        return (
+          <div
+            className="slide-fixed-popover"
+            style={{
+              left: clampPopoverX(menuPopover.x, 184),
+              top: Math.max(60, menuPopover.y - 216),
+              width: 184,
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ fontSize: 10, fontWeight: 800, color: 'var(--accent)', padding: '3px 8px 5px', fontFamily: 'var(--mono)' }}>
+              SLIDE {idx + 1} · {pg.name.slice(0, 14)}
+            </div>
+            <button
+              type="button"
+              className="slide-mini-menu-btn"
+              onClick={() => {
+                onAddSlide('blank', pg.id);
+                setMenuPopover(null);
+              }}
+            >
+              <Plus size={12} color="var(--accent)" /> Add slide after
+            </button>
+            <button
+              type="button"
+              className="slide-mini-menu-btn"
+              onClick={() => {
+                onDuplicateSlide(pg.id);
+                setMenuPopover(null);
+              }}
+            >
+              <Copy size={12} /> Duplicate slide
+            </button>
+            <button
+              type="button"
+              className="slide-mini-menu-btn"
+              disabled={idx <= 0}
+              onClick={() => {
+                moveSlideByOffset(pg.id, -1);
+                setMenuPopover(null);
+              }}
+            >
+              <ArrowLeft size={12} /> Move left
+            </button>
+            <button
+              type="button"
+              className="slide-mini-menu-btn"
+              disabled={idx >= pages.length - 1}
+              onClick={() => {
+                moveSlideByOffset(pg.id, 1);
+                setMenuPopover(null);
+              }}
+            >
+              <ArrowRight size={12} /> Move right
+            </button>
+            <div style={{ height: 1, background: 'rgba(255,255,255,0.08)', margin: '3px 0' }} />
+            <button
+              type="button"
+              className="slide-mini-menu-btn danger"
+              onClick={() => {
+                onDeleteSlide(pg.id);
+                setMenuPopover(null);
+              }}
+            >
+              <Trash2 size={12} /> {pages.length > 1 ? 'Delete slide' : 'Clear slide'}
+            </button>
+          </div>
+        );
+      })()}
+
+      {/* 2. Slide-to-Slide Transition Popover */}
+      {transitionPopover && (() => {
+        const targetPg = pages.find((p) => p.id === transitionPopover.pageId);
+        if (!targetPg) return null;
+        const curTr = targetPg.transition || 'none';
+        return (
+          <div
+            className="slide-fixed-popover"
+            style={{
+              left: clampPopoverX(transitionPopover.x, 232),
+              top: Math.max(60, transitionPopover.y - 210),
+              width: 232,
+              padding: 9,
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--accent)', padding: '2px 4px 6px' }}>
+              Slide {transitionPopover.slideNum} → {transitionPopover.slideNum + 1} Transition
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
+              {SLIDE_TRANSITION_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={curTr === opt.id ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
+                  style={{ padding: '4px 7px', fontSize: 10.5, justifyContent: 'flex-start' }}
+                  onClick={() => {
+                    onUpdateSlideTransition(targetPg.id, opt.id, false);
+                    setTransitionPopover(null);
+                  }}
+                >
+                  <span>{opt.symbol}</span> {opt.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ width: '100%', marginTop: 7, fontSize: 10.5 }}
+              onClick={() => {
+                onUpdateSlideTransition(targetPg.id, curTr === 'none' ? 'slide' : curTr, true);
+                setTransitionPopover(null);
+              }}
+            >
+              Apply to all {pages.length} slides
+            </button>
+          </div>
+        );
+      })()}
+
+      {/* 3. Smart Slide Layout Picker Popover */}
+      {layoutAnchor && (
+        <div
+          className="slide-fixed-popover"
+          style={{
+            left: clampPopoverX(layoutAnchor.x, 236),
+            top: Math.max(60, layoutAnchor.y - 296),
+            width: 236,
+            padding: 8,
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--accent)', padding: '2px 6px 6px' }}>
+            Add Slide With Layout
+          </div>
+          {LAYOUT_PICKER_OPTIONS.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              className="slide-mini-menu-btn"
+              onClick={() => {
+                onAddSlide(opt.id, activePageId);
+                setLayoutAnchor(null);
+              }}
+            >
+              <span style={{ width: 7, height: 22, borderRadius: 99, background: opt.dot, flexShrink: 0 }} />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                <span style={{ fontWeight: 700, fontSize: 11.5 }}>{opt.label}</span>
+                <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{opt.desc}</span>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* 4. Presentation Timer Popover */}
+      {timerAnchor && (
+        <div
+          className="slide-fixed-popover"
+          style={{
+            left: clampPopoverX(timerAnchor.x, 242),
+            top: Math.max(60, timerAnchor.y - 210),
+            width: 242,
+            padding: 12,
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+            <span style={{ fontSize: 11.5, fontWeight: 800, color: '#F8FAFC' }}>Timer</span>
+            <div style={{ display: 'flex', gap: 4 }}>
+              <button
+                type="button"
+                className={timerMode === 'countdown' ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
+                style={{ padding: '2px 7px', fontSize: 10 }}
+                onClick={() => {
+                  setTimerMode('countdown');
+                  setTimerRunning(false);
+                  setTimerSec(countdownInitialSec);
+                }}
+              >
+                Countdown
+              </button>
+              <button
+                type="button"
+                className={timerMode === 'stopwatch' ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
+                style={{ padding: '2px 7px', fontSize: 10 }}
+                onClick={() => {
+                  setTimerMode('stopwatch');
+                  setTimerRunning(false);
+                  setTimerSec(0);
+                }}
+              >
+                Stopwatch
+              </button>
+            </div>
+          </div>
+
+          <div
+            style={{
+              fontSize: 30,
+              fontWeight: 800,
+              fontFamily: 'var(--mono)',
+              textAlign: 'center',
+              color: timerSec <= 30 && timerMode === 'countdown' ? '#FCA5A5' : '#9AF2C1',
+              padding: '4px 0 10px',
+            }}
+          >
+            {formatPresenterTimer(timerSec)}
+          </div>
+
+          {timerMode === 'countdown' && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4, marginBottom: 8 }}>
+              {[3, 5, 10, 15].map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ padding: '3px 4px', fontSize: 10.5 }}
+                  onClick={() => handleSetPresetMinutes(m)}
+                >
+                  {m}m
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              style={{ flex: 1 }}
+              onClick={() => setTimerRunning((r) => !r)}
+            >
+              {timerRunning ? <Pause size={12} /> : <Play size={12} />}
+              {timerRunning ? 'Pause' : 'Start'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                setTimerRunning(false);
+                setTimerSec(timerMode === 'countdown' ? countdownInitialSec : 0);
+              }}
+              title="Reset timer"
+            >
+              <RotateCcw size={12} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Canva-Style Full Slide Grid View Modal */}
       {showGridView && (
@@ -598,20 +797,18 @@ export const SlideDeckFilmstrip: React.FC<SlideDeckFilmstripProps> = ({
                         >
                           <Copy size={11} />
                         </button>
-                        {pages.length > 1 && (
-                          <button
-                            type="button"
-                            className="icon-btn"
-                            style={{ width: 22, height: 22, color: '#FCA5A5' }}
-                            title="Delete slide"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onDeleteSlide(pg.id);
-                            }}
-                          >
-                            <Trash2 size={11} />
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ width: 22, height: 22, color: '#FCA5A5' }}
+                          title={pages.length > 1 ? 'Delete slide' : 'Clear slide to blank'}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteSlide(pg.id);
+                          }}
+                        >
+                          <Trash2 size={11} />
+                        </button>
                       </div>
                     </div>
                   </div>

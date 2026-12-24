@@ -3847,14 +3847,32 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             showToastMsg(`Duplicated Slide ${idx + 1}.`);
           }}
           onDeleteSlide={(pageId) => {
-            if (project.pages.length <= 1) return;
+            if (project.pages.length <= 1) {
+              const cleared: DesignPage[] = [
+                {
+                  ...project.pages[0],
+                  name: 'Slide 1',
+                  background: '#FFFFFF',
+                  layers: [],
+                  notes: '',
+                },
+              ];
+              commitPages(cleared, true);
+              setSelectedLayerId(null);
+              setSelectedLayerIds([]);
+              showToastMsg('Cleared Slide 1 to blank — Press Ctrl+Z to undo.');
+              return;
+            }
+            const removedIdx = project.pages.findIndex((p) => p.id === pageId);
             const remaining = project.pages.filter((p) => p.id !== pageId);
             commitPages(remaining, true);
             if (activePage.id === pageId) {
-              setActivePageId(remaining[Math.max(0, remaining.length - 1)].id);
+              const nextIdx = Math.min(Math.max(0, removedIdx), remaining.length - 1);
+              setActivePageId(remaining[nextIdx].id);
               setSelectedLayerId(null);
+              setSelectedLayerIds([]);
             }
-            showToastMsg('Removed slide — Press Ctrl+Z to undo.');
+            showToastMsg(`Deleted Slide ${removedIdx + 1} — Press Ctrl+Z to undo.`);
           }}
           onReorderSlides={(srcId, targetId) => {
             const reordered = reorderById(project.pages, srcId, targetId, (p) => p.id);
