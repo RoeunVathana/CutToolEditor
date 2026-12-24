@@ -314,6 +314,7 @@ export const ExportShareModal: React.FC<ExportShareModalProps> = ({
           aspectRatio: ratio,
           filterCss: 'none',
           projectTitle: project.name,
+          targetDurationSec: project.targetDurationSec,
           onProgress: (pct) => setExportProgressPct(pct),
         });
         setExporting(false);

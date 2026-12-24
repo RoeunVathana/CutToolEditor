@@ -9,6 +9,7 @@ export interface ExportCutVideoOptions {
   aspectRatio: '9:16' | '16:9' | '1:1';
   filterCss: string;
   projectTitle: string;
+  targetDurationSec?: number;
   onProgress?: (pct: number) => void;
 }
 
@@ -66,7 +67,7 @@ function seekVideoTo(vid: HTMLVideoElement, targetSec: number): Promise<void> {
 }
 
 export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Promise<string> {
-  const { clips, editorState, aspectRatio, filterCss, projectTitle, onProgress } = opts;
+  const { clips, editorState, aspectRatio, filterCss, projectTitle, targetDurationSec, onProgress } = opts;
 
   if (typeof MediaRecorder === 'undefined') {
     throw new Error('WebM MediaRecorder is not supported in this browser.');
@@ -76,7 +77,8 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
   const height = aspectRatio === '16:9' ? 540 : aspectRatio === '1:1' ? 720 : 960;
 
   const contentEnd = clips.reduce((max, c) => Math.max(max, c.startSec + c.durationSec), 0);
-  const totalSec = Math.max(2, Math.min(45, contentEnd || 6));
+  const desiredSec = targetDurationSec && targetDurationSec >= 5 ? targetDurationSec : contentEnd || 6;
+  const totalSec = Math.max(2, Math.min(180, desiredSec));
 
   // Preload unique media assets used on video track
   const videoMap = new Map<string, HTMLVideoElement>();

@@ -221,6 +221,8 @@ export interface StudioProject {
   category: string;
   formatLabel: string;
   fps?: number;
+  /** Custom user-defined video/audio length in seconds (e.g. 60 = 1 min, 300 = 5 min). */
+  targetDurationSec?: number;
   isFavorite?: boolean;
   isTemplate?: boolean;
   templateId?: string;

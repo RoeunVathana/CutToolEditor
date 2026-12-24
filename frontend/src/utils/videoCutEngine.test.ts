@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { VideoClip } from '../types/studio';
 import {
+  clampVideoDurationSec,
+  computeRulerStepSec,
   computeSourcePlaybackTime,
   computeTransitionVisual,
   findCutTargetClip,
+  formatRulerMark,
+  minutesSecondsToSec,
   rippleDeleteClip,
+  secToMinutesSeconds,
   snapTimeToTargets,
   splitClipAtTime,
   trimClipLeft,
@@ -95,5 +100,18 @@ describe('videoCutEngine — CapCut-style splitting, trimming, ripple delete & p
     const fadeEnd = computeTransitionVisual('fade', 0.5);
     expect(fadeStart.opacity).toBe(0);
     expect(fadeEnd.opacity).toBe(1);
+  });
+
+  it('converts custom video minutes/seconds cleanly and adapts ruler ticks for long videos', () => {
+    expect(minutesSecondsToSec(2, 30)).toBe(150);
+    expect(minutesSecondsToSec(0, 1)).toBe(5);
+    expect(clampVideoDurationSec(9999)).toBe(3600);
+    expect(secToMinutesSeconds(325)).toEqual({ minutes: 5, seconds: 25 });
+    expect(formatRulerMark(0)).toBe('0:00');
+    expect(formatRulerMark(125)).toBe('2:05');
+
+    expect(computeRulerStepSec(54)).toEqual({ majorSec: 2, minorSec: 1 });
+    expect(computeRulerStepSec(10)).toEqual({ majorSec: 10, minorSec: 5 });
+    expect(computeRulerStepSec(2)).toEqual({ majorSec: 60, minorSec: 15 });
   });
 });

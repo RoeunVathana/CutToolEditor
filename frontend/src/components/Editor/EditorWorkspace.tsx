@@ -2034,9 +2034,17 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           focusMode={project.mode}
           clips={project.videoClips}
           projectTitle={project.name}
+          targetDurationSec={project.targetDurationSec}
           initialEditorState={project.editorState}
           exportHistory={project.exportHistory || []}
           onInsertCanvasScene={() => void handleSendCanvasPageToVideo(false)}
+          onChangeTargetDuration={(sec) =>
+            onUpdateProject({
+              ...project,
+              targetDurationSec: sec,
+              updatedAt: new Date().toISOString(),
+            })
+          }
           onChangeClips={(nextClips) =>
             onUpdateProject({ ...project, videoClips: nextClips, updatedAt: new Date().toISOString() })
           }

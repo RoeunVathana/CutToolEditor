@@ -307,3 +307,53 @@ export function computeTransitionVisual(
       return { opacity: 1, scale: 1, translateXPercent: 0 };
   }
 }
+
+export const VIDEO_DURATION_PRESETS: Array<{ label: string; sec: number }> = [
+  { label: '15s', sec: 15 },
+  { label: '30s', sec: 30 },
+  { label: '1m', sec: 60 },
+  { label: '2m', sec: 120 },
+  { label: '3m', sec: 180 },
+  { label: '5m', sec: 300 },
+  { label: '10m', sec: 600 },
+  { label: '15m', sec: 900 },
+  { label: '30m', sec: 1800 },
+];
+
+export function clampVideoDurationSec(sec: number): number {
+  if (!Number.isFinite(sec)) return 20;
+  return Math.max(5, Math.min(3600, Math.round(sec)));
+}
+
+export function minutesSecondsToSec(minutes: number, seconds: number): number {
+  const safeMin = Math.max(0, Math.floor(Number.isFinite(minutes) ? minutes : 0));
+  const safeSec = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
+  return clampVideoDurationSec(safeMin * 60 + safeSec);
+}
+
+export function secToMinutesSeconds(totalSec: number): { minutes: number; seconds: number } {
+  const clamped = clampVideoDurationSec(totalSec);
+  return {
+    minutes: Math.floor(clamped / 60),
+    seconds: clamped % 60,
+  };
+}
+
+export function formatRulerMark(sec: number): string {
+  const total = Math.max(0, Math.round(sec));
+  const m = Math.floor(total / 60);
+  const s = String(total % 60).padStart(2, '0');
+  return `${m}:${s}`;
+}
+
+/**
+ * Choose clean major tick spacing (in seconds) based on timeline zoom so multi-minute
+ * timelines (1m, 5m, 10m, 30m) stay legible and fast to render.
+ */
+export function computeRulerStepSec(pxPerSec: number): { majorSec: number; minorSec: number } {
+  if (pxPerSec >= 42) return { majorSec: 2, minorSec: 1 };
+  if (pxPerSec >= 18) return { majorSec: 5, minorSec: 1 };
+  if (pxPerSec >= 8) return { majorSec: 10, minorSec: 5 };
+  if (pxPerSec >= 4) return { majorSec: 30, minorSec: 10 };
+  return { majorSec: 60, minorSec: 15 };
+}

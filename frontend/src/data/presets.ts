@@ -923,6 +923,7 @@ export function createBlankProject(opts: {
   formatLabel: string;
   background?: string;
   fps?: number;
+  targetDurationSec?: number;
 }): StudioProject {
   const now = new Date().toISOString();
   const isMedia = opts.mode === 'video' || opts.mode === 'audio';
@@ -942,6 +943,7 @@ export function createBlankProject(opts: {
     height: opts.height,
     unit: opts.unit,
     fps: opts.fps || 30,
+    targetDurationSec: opts.targetDurationSec,
     category: opts.mode === 'audio' ? 'Audio' : opts.mode === 'video' ? 'Video' : 'Custom',
     formatLabel: opts.formatLabel,
     pages,

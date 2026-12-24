@@ -3,6 +3,7 @@ import {
   ArrowLeftToLine,
   ArrowRightToLine,
   Captions,
+  Clock,
   Copy,
   Download,
   Film,
@@ -46,16 +47,21 @@ import { apiPost } from '../../services/apiClient';
 import { buildWavMixBuffer, parseSubtitles } from '../../utils/subtitleParser';
 import { isTextInputTarget } from '../../utils/keyboardHelpers';
 import {
+  computeRulerStepSec,
   computeSourcePlaybackTime,
   computeTransitionVisual,
   findCutTargetClip,
+  formatRulerMark,
+  minutesSecondsToSec,
   rippleDeleteClip,
+  secToMinutesSeconds,
   snapTimeToTargets,
   splitClipAtTime,
   trimClipLeft,
   trimClipRight,
   trimLeftToPlayhead,
   trimRightToPlayhead,
+  VIDEO_DURATION_PRESETS,
 } from '../../utils/videoCutEngine';
 import { exportCutTimelineToWebm } from '../../utils/exportCutVideo';
 import { computeKenBurnsTransform } from '../../utils/designerToolkit';
@@ -65,9 +71,11 @@ interface VideoTimelineProps {
   focusMode?: 'video' | 'audio';
   clips: VideoClip[];
   projectTitle: string;
+  targetDurationSec?: number;
   initialEditorState?: EditorState;
   exportHistory?: ExportSnapshot[];
   onInsertCanvasScene?: () => void;
+  onChangeTargetDuration?: (sec: number | undefined) => void;
   onChangeClips: (clips: VideoClip[]) => void;
   onChangeEditorState?: (state: EditorState) => void;
   onAddExportSnapshot?: (snapshot: ExportSnapshot) => void;
@@ -171,9 +179,11 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   focusMode = 'video',
   clips,
   projectTitle,
+  targetDurationSec,
   initialEditorState,
   exportHistory = [],
   onInsertCanvasScene,
+  onChangeTargetDuration,
   onChangeClips,
   onChangeEditorState,
   onAddExportSnapshot,
@@ -284,6 +294,11 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   const [leftDockTab, setLeftDockTab] = useState<'media' | 'fx'>('media');
   const [selectedClipId, setSelectedClipId] = useState<string | null>(clips[0]?.id || null);
   const [pxPerSec, setPxPerSec] = useState(54);
+  const [showDurationMenu, setShowDurationMenu] = useState(false);
+  const initialDurParts = secToMinutesSeconds(targetDurationSec ?? 60);
+  const [customMinInput, setCustomMinInput] = useState(initialDurParts.minutes);
+  const [customSecInput, setCustomSecInput] = useState(initialDurParts.seconds);
+  const timelineScrollRef = useRef<HTMLDivElement | null>(null);
   const [generatingCaptions, setGeneratingCaptions] = useState(false);
   const [exportingVideoPct, setExportingVideoPct] = useState<number | null>(null);
   const [isRecordingMic, setIsRecordingMic] = useState(false);
@@ -367,11 +382,40 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const contentEndSec = clips.reduce((max, c) => Math.max(max, c.startSec + c.durationSec), 0);
-  const totalDuration = Math.max(20, Math.ceil(contentEndSec + 2));
+  const effectiveDurationSec =
+    targetDurationSec && targetDurationSec >= 5
+      ? targetDurationSec
+      : Math.max(20, Math.ceil(contentEndSec + 2));
+  const totalDuration = Math.max(effectiveDurationSec, Math.ceil(contentEndSec + 2));
+
+  const fitTimelineToDuration = (durSec: number) => {
+    const viewW = timelineScrollRef.current?.clientWidth
+      ? Math.max(360, timelineScrollRef.current.clientWidth - 168)
+      : 920;
+    const idealPx = Math.max(2, Math.min(80, Math.floor(viewW / Math.max(10, durSec))));
+    setPxPerSec(idealPx);
+  };
+
+  const applyCustomVideoLength = (nextSec: number | undefined) => {
+    onChangeTargetDuration?.(nextSec);
+    if (nextSec) {
+      const parts = secToMinutesSeconds(nextSec);
+      setCustomMinInput(parts.minutes);
+      setCustomSecInput(parts.seconds);
+      fitTimelineToDuration(nextSec);
+      flashCutNotice(`Video length set to ${formatRulerMark(nextSec)}.`);
+    } else {
+      fitTimelineToDuration(Math.max(20, Math.ceil(contentEndSec + 2)));
+      flashCutNotice('Video length set to Auto (match clips).');
+    }
+    setShowDurationMenu(false);
+  };
 
   useEffect(() => {
     if (!isPlaying) return;
-    const stopAt = Math.max(4, contentEndSec || totalDuration);
+    const stopAt = targetDurationSec && targetDurationSec >= 5
+      ? targetDurationSec
+      : Math.max(4, contentEndSec || totalDuration);
     const interval = setInterval(() => {
       setPlayhead((prev) => {
         const next = prev + 0.08 * speed;
@@ -383,7 +427,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
       });
     }, 80);
     return () => clearInterval(interval);
-  }, [isPlaying, speed, contentEndSec, totalDuration]);
+  }, [isPlaying, speed, targetDurationSec, contentEndSec, totalDuration]);
 
   const selectedClip = clips.find((c) => c.id === selectedClipId) || null;
   const activeVideoClip = clips.find(
@@ -758,6 +802,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
         aspectRatio,
         filterCss: activeStageFilterCss,
         projectTitle,
+        targetDurationSec,
         onProgress: (pct) => setExportingVideoPct(pct),
       });
       flashCutNotice(`Downloaded cut video "${fileName}"!`);
@@ -1408,6 +1453,116 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                 {theaterMode ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
                 {theaterMode ? 'Exit Big' : 'Big Preview'}
               </button>
+
+              {/* Custom Video Length (Minutes / Seconds) Popover Trigger */}
+              <div style={{ position: 'relative' }}>
+                <button
+                  type="button"
+                  className={showDurationMenu ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                  style={{ padding: '4px 9px', fontSize: 11, fontFamily: 'var(--mono)' }}
+                  onClick={() => {
+                    const parts = secToMinutesSeconds(effectiveDurationSec);
+                    setCustomMinInput(parts.minutes);
+                    setCustomSecInput(parts.seconds);
+                    setShowDurationMenu((v) => !v);
+                  }}
+                  title="Set custom video length in minutes & seconds"
+                >
+                  <Clock size={12} color={showDurationMenu ? undefined : 'var(--accent)'} />
+                  {formatRulerMark(effectiveDurationSec)}
+                  {targetDurationSec ? '' : ' Auto'}
+                </button>
+
+                {showDurationMenu && (
+                  <div
+                    className="dropdown-menu"
+                    style={{
+                      position: 'absolute',
+                      top: 34,
+                      left: 0,
+                      width: 268,
+                      padding: 12,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 10,
+                      zIndex: 60,
+                    }}
+                  >
+                    <div className="panel-title">
+                      <span style={{ color: 'var(--accent)' }}>Custom Video Length</span>
+                      <span className="badge" style={{ fontFamily: 'var(--mono)', fontSize: 9.5 }}>
+                        Max 60m
+                      </span>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
+                      {VIDEO_DURATION_PRESETS.map((p) => (
+                        <button
+                          key={p.label}
+                          type="button"
+                          className={
+                            targetDurationSec === p.sec
+                              ? 'btn btn-primary btn-sm'
+                              : 'btn btn-secondary btn-sm'
+                          }
+                          style={{ padding: '4px 4px', fontSize: 11, fontFamily: 'var(--mono)' }}
+                          onClick={() => applyCustomVideoLength(p.sec)}
+                        >
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                      <div>
+                        <label style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>Minutes</label>
+                        <input
+                          className="input"
+                          type="number"
+                          min={0}
+                          max={60}
+                          value={customMinInput}
+                          onChange={(e) => setCustomMinInput(Math.max(0, Math.min(60, Number(e.target.value) || 0)))}
+                          style={{ padding: '6px 8px', fontFamily: 'var(--mono)' }}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>Seconds</label>
+                        <input
+                          className="input"
+                          type="number"
+                          min={0}
+                          max={59}
+                          value={customSecInput}
+                          onChange={(e) => setCustomSecInput(Math.max(0, Math.min(59, Number(e.target.value) || 0)))}
+                          style={{ padding: '6px 8px', fontFamily: 'var(--mono)' }}
+                        />
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ flex: 1, fontSize: 11 }}
+                        onClick={() => applyCustomVideoLength(undefined)}
+                      >
+                        Auto
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        style={{ flex: 1.4, fontSize: 11 }}
+                        onClick={() =>
+                          applyCustomVideoLength(minutesSecondsToSec(customMinInput, customSecInput))
+                        }
+                      >
+                        Apply ({formatRulerMark(minutesSecondsToSec(customMinInput, customSecInput))})
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -1679,7 +1834,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             >
               {formatTimecode(playhead)}{' '}
               <span style={{ color: 'var(--text-muted)' }}>
-                / {formatTimecode(Math.max(contentEndSec, 20))}
+                / {formatTimecode(effectiveDurationSec)}
               </span>
             </span>
             <div className="pill-tabs" style={{ padding: 2 }}>
@@ -2694,10 +2849,19 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
           </button>
 
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ padding: '3px 7px', fontSize: 10.5 }}
+              onClick={() => fitTimelineToDuration(effectiveDurationSec)}
+              title="Fit entire video length into timeline view"
+            >
+              Fit
+            </button>
             <input
               type="range"
               aria-label="Timeline Zoom"
-              min={30}
+              min={2}
               max={110}
               value={pxPerSec}
               onChange={(e) => setPxPerSec(Number(e.target.value))}
@@ -2708,6 +2872,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
 
         {/* Scrollable 5-Track Canvas */}
         <div
+          ref={timelineScrollRef}
           style={{
             flex: 1,
             overflow: 'auto',
@@ -2716,7 +2881,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             cursor: timelineTool === 'razor' ? 'crosshair' : 'default',
           }}
         >
-          {/* Clickable / Draggable Precision Time Ruler */}
+          {/* Clickable / Draggable Precision Time Ruler (Adaptive MM:SS Ticks up to 60 min!) */}
           <div
             ref={rulerRef}
             onMouseDown={startScrubRuler}
@@ -2732,33 +2897,61 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
               userSelect: 'none',
             }}
           >
-            {Array.from({ length: Math.ceil(totalDuration) + 1 }, (_, i) => i).map((sec) => (
-              <div
-                key={sec}
-                style={{
-                  position: 'absolute',
-                  left: sec * pxPerSec,
-                  bottom: 0,
-                  height: sec % 2 === 0 ? 12 : 6,
-                  borderLeft: `1px solid ${sec % 2 === 0 ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.08)'}`,
-                }}
-              >
-                {sec % 2 === 0 && (
-                  <span
+            {(() => {
+              const { majorSec, minorSec } = computeRulerStepSec(pxPerSec);
+              const ticks: number[] = [];
+              for (let s = 0; s <= totalDuration; s += minorSec) {
+                ticks.push(s);
+              }
+              return ticks.map((sec) => {
+                const isMajor = sec % majorSec === 0;
+                return (
+                  <div
+                    key={sec}
                     style={{
                       position: 'absolute',
-                      top: -11,
-                      left: 3,
-                      fontSize: 9.5,
-                      fontFamily: 'var(--mono)',
-                      color: 'var(--text-muted)',
+                      left: sec * pxPerSec,
+                      bottom: 0,
+                      height: isMajor ? 12 : 6,
+                      borderLeft: `1px solid ${isMajor ? 'rgba(255,255,255,0.24)' : 'rgba(255,255,255,0.08)'}`,
                     }}
                   >
-                    {sec}s
-                  </span>
-                )}
-              </div>
-            ))}
+                    {isMajor && (
+                      <span
+                        style={{
+                          position: 'absolute',
+                          top: -11,
+                          left: 3,
+                          fontSize: 9.5,
+                          fontFamily: 'var(--mono)',
+                          color: 'var(--text-muted)',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {formatRulerMark(sec)}
+                      </span>
+                    )}
+                  </div>
+                );
+              });
+            })()}
+
+            {/* Custom End-of-Video Marker Flag */}
+            {targetDurationSec && (
+              <div
+                title={`Custom video end (${formatRulerMark(targetDurationSec)})`}
+                style={{
+                  position: 'absolute',
+                  left: targetDurationSec * pxPerSec,
+                  top: 0,
+                  bottom: -180,
+                  width: 1.5,
+                  background: 'rgba(188, 166, 255, 0.72)',
+                  pointerEvents: 'none',
+                  zIndex: 9,
+                }}
+              />
+            )}
 
             {/* Playhead Handle */}
             <div

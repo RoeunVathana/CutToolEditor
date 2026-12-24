@@ -15,6 +15,7 @@ interface CreateNewModalProps {
     formatLabel: string;
     background?: string;
     fps?: number;
+    targetDurationSec?: number;
   }) => void;
   onUseTemplate: (template: TemplateItem, customName?: string) => void;
   onImportJson: (jsonText: string) => void;
@@ -36,6 +37,8 @@ export const CreateNewModal: React.FC<CreateNewModalProps> = ({
   const [mode, setMode] = useState<ProjectMode>('design');
   const [background, setBackground] = useState('#ffffff');
   const [fps, setFps] = useState(30);
+  const [durationMin, setDurationMin] = useState(1);
+  const [durationSec, setDurationSec] = useState(0);
   const [importError, setImportError] = useState('');
 
   const handleSelectPreset = (preset: FormatPreset) => {
@@ -332,6 +335,72 @@ export const CreateNewModal: React.FC<CreateNewModalProps> = ({
                   </select>
                 </div>
               </div>
+
+              {(mode === 'video' || mode === 'audio') && (
+                <div className="panel-section" style={{ padding: 12, gap: 8 }}>
+                  <div className="panel-title">
+                    <span>Custom Video Length (Min : Sec)</span>
+                    <span className="badge" style={{ fontFamily: 'var(--mono)' }}>
+                      {durationMin}:{String(durationSec).padStart(2, '0')}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {[
+                      { label: '30s', m: 0, s: 30 },
+                      { label: '1 min', m: 1, s: 0 },
+                      { label: '2 min', m: 2, s: 0 },
+                      { label: '3 min', m: 3, s: 0 },
+                      { label: '5 min', m: 5, s: 0 },
+                      { label: '10 min', m: 10, s: 0 },
+                    ].map((p) => (
+                      <button
+                        key={p.label}
+                        type="button"
+                        className={
+                          durationMin === p.m && durationSec === p.s
+                            ? 'btn btn-primary btn-sm'
+                            : 'btn btn-secondary btn-sm'
+                        }
+                        style={{ padding: '4px 8px', fontSize: 11 }}
+                        onClick={() => {
+                          setDurationMin(p.m);
+                          setDurationSec(p.s);
+                        }}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>
+                        Minutes (0–60)
+                      </label>
+                      <input
+                        className="input"
+                        type="number"
+                        min={0}
+                        max={60}
+                        value={durationMin}
+                        onChange={(e) => setDurationMin(Math.max(0, Math.min(60, Number(e.target.value) || 0)))}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>
+                        Seconds (0–59)
+                      </label>
+                      <input
+                        className="input"
+                        type="number"
+                        min={0}
+                        max={59}
+                        value={durationSec}
+                        onChange={(e) => setDurationSec(Math.max(0, Math.min(59, Number(e.target.value) || 0)))}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -376,6 +445,10 @@ export const CreateNewModal: React.FC<CreateNewModalProps> = ({
                   formatLabel: `${width} × ${height} ${unit}`,
                   background,
                   fps,
+                  targetDurationSec:
+                    mode === 'video' || mode === 'audio'
+                      ? Math.max(5, durationMin * 60 + durationSec)
+                      : undefined,
                 })
               }
             >
