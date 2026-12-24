@@ -5,6 +5,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Cpu,
   Database,
   Download,
   ExternalLink,
@@ -44,6 +45,7 @@ import {
   type StudioSongItem,
 } from '../../services/apiClient';
 import { AdminTemplatesTab } from './AdminTemplatesTab';
+import { AdminMcpTab } from './AdminMcpTab';
 import { formatSongDuration, getCategoryCoverGradient } from '../../data/videoCreativeLibrary';
 import { STATUS_META } from '../../services/lifecycleService';
 import { formatRelativeTime } from '../../utils/canvasHelpers';
@@ -93,7 +95,7 @@ interface AdminOverviewData {
 
 interface AdminDashboardProps {
   localProjects: StudioProject[];
-  initialTab?: 'projects' | 'templates' | 'assets' | 'songs' | 'exports' | 'database';
+  initialTab?: 'projects' | 'templates' | 'mcp' | 'assets' | 'songs' | 'exports' | 'database';
   onBack: () => void;
   onOpenProject: (projectId: string) => void;
   onRestoreProject: (projectId: string) => void;
@@ -141,7 +143,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [data, setData] = useState<AdminOverviewData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<'projects' | 'templates' | 'assets' | 'songs' | 'exports' | 'database'>(() => {
+  const [tab, setTab] = useState<'projects' | 'templates' | 'mcp' | 'assets' | 'songs' | 'exports' | 'database'>(() => {
     if (initialTab) return initialTab;
     if (typeof window !== 'undefined' && window.location.hash.toLowerCase().includes('/admin/templates')) {
       return 'templates';
@@ -747,6 +749,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </button>
                 <button
                   className="btn btn-ai"
+                  onClick={() => setTab('mcp')}
+                >
+                  <Cpu size={15} color="var(--accent)" /> AI MCP Hub
+                </button>
+                <button
+                  className="btn btn-ai"
                   onClick={() => setTab('database')}
                 >
                   <Database size={15} color="var(--accent-secondary)" /> pgAdmin SQL
@@ -896,6 +904,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 }}
               >
                 <LayoutTemplate size={13} /> Templates ({adminTemplates.length})
+              </button>
+              <button
+                className={`pill-tab${tab === 'mcp' ? ' active' : ''}`}
+                onClick={() => setTab('mcp')}
+              >
+                <Cpu size={13} /> AI MCP
               </button>
               <button
                 className={`pill-tab${tab === 'assets' ? ' active' : ''}`}
@@ -1712,6 +1726,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   },
                 })
               }
+              onToast={triggerAdminToast}
+            />
+          )}
+
+          {/* AI MCP Server & Agent Hub Tab */}
+          {tab === 'mcp' && (
+            <AdminMcpTab
+              onTemplatePublished={() => {
+                void loadAdminTemplates();
+                void loadOverview(false);
+              }}
               onToast={triggerAdminToast}
             />
           )}

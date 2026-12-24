@@ -4835,10 +4835,14 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         />
       )}
 
-      {/* Gemini AI Tools Modal */}
+      {/* Gemini AI & MCP Tools Modal */}
       {showAITools && (
         <AIToolsModal
+          projectId={project.id}
           projectName={project.name}
+          projectWidth={project.width}
+          projectHeight={project.height}
+          projectPages={project.pages}
           onClose={() => setShowAITools(false)}
           onInsertTextLayer={(text) => {
             const newLayer: CanvasLayer = {

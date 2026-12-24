@@ -260,6 +260,114 @@ export async function deleteAdminTemplate(templateId: string): Promise<void> {
   }
 }
 
+export interface McpToolSchema {
+  name: string;
+  description: string;
+  category: 'projects' | 'templates' | 'media' | 'ai' | 'quality';
+  inputSchema: {
+    type: 'object';
+    properties: Record<string, { type: string; description: string; enum?: string[] }>;
+    required?: string[];
+  };
+}
+
+export interface McpResourceInfo {
+  uri: string;
+  name: string;
+  description: string;
+  mimeType: string;
+}
+
+export interface McpPromptInfo {
+  name: string;
+  description: string;
+  arguments: Array<{ name: string; description: string; required?: boolean }>;
+}
+
+export interface McpServerInfoResponse {
+  protocolVersion: string;
+  serverInfo: { name: string; version: string; title: string };
+  transports: { httpEndpoint: string; stdioCommand: string };
+  capabilities: { tools: number; resources: number; prompts: number };
+  geminiConfigured: boolean;
+  database: { connected: boolean; engine: string; error: string | null };
+  tools: McpToolSchema[];
+  resources: McpResourceInfo[];
+  prompts: McpPromptInfo[];
+}
+
+export interface McpTraceStep {
+  step: number;
+  phase: 'initialize' | 'tools/list' | 'plan' | 'tools/call' | 'complete';
+  label: string;
+  method?: string;
+  toolName?: string;
+  durationMs: number;
+  status: 'ok' | 'error';
+  summary: string;
+  payload?: unknown;
+}
+
+export interface McpAgentResponse {
+  reply: string;
+  planSource: 'gemini' | 'smart-router';
+  selectedTool: string;
+  toolArguments: Record<string, unknown>;
+  structuredResult: Record<string, unknown>;
+  trace: McpTraceStep[];
+  createdTemplate?: StudioAdminTemplate;
+  suggestedCanvasText?: string;
+}
+
+export async function fetchMcpInfo(): Promise<McpServerInfoResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/mcp/info`);
+  if (!res.ok) throw new Error(`Unable to load MCP server info (HTTP ${res.status})`);
+  return (await res.json()) as McpServerInfoResponse;
+}
+
+export async function sendMcpJsonRpc<T = unknown>(
+  method: string,
+  params: Record<string, unknown> = {}
+): Promise<{ jsonrpc: '2.0'; id: number; result?: T; error?: { code: number; message: string } }> {
+  const data = await apiPost<{
+    jsonrpc: '2.0';
+    id: number;
+    result?: T;
+    error?: { code: number; message: string };
+  }>('/api/mcp', {
+    jsonrpc: '2.0',
+    id: Date.now(),
+    method,
+    params,
+  });
+  if (
+    method === 'tools/call' &&
+    params.name === 'create_slide_deck_template' &&
+    typeof window !== 'undefined'
+  ) {
+    window.dispatchEvent(new CustomEvent(STUDIO_TEMPLATES_UPDATED_EVENT));
+  }
+  return data;
+}
+
+export async function runMcpAgent(payload: {
+  prompt: string;
+  projectId?: string;
+  projectContext?: {
+    id?: string;
+    name?: string;
+    width?: number;
+    height?: number;
+    pages?: DesignPage[];
+  };
+}): Promise<McpAgentResponse> {
+  const data = await apiPost<McpAgentResponse>('/api/mcp/agent', payload);
+  if (data.createdTemplate && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(STUDIO_TEMPLATES_UPDATED_EVENT));
+  }
+  return data;
+}
+
 import { makeVaultMediaUrl, saveBlobToMediaVault } from '../utils/localMediaVault';
 
 export async function restoreProjectInDb(projectId: string): Promise<void> {

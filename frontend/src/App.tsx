@@ -65,7 +65,7 @@ export function App() {
   });
   const [initialRoute] = useState(loadInitialRoute);
   const [view, setView] = useState<AppView>(initialRoute.view);
-  const [adminInitialTab, setAdminInitialTab] = useState<'projects' | 'templates' | 'assets' | 'songs' | 'exports' | 'database'>('projects');
+  const [adminInitialTab, setAdminInitialTab] = useState<'projects' | 'templates' | 'mcp' | 'assets' | 'songs' | 'exports' | 'database'>('projects');
   const [dashboardTab, setDashboardTab] = useState<DashboardTab>(initialRoute.dashboardTab);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(initialRoute.projectId);
   const [activeEditorPageId, setActiveEditorPageId] = useState<string | null>(
