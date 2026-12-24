@@ -2,10 +2,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowLeftToLine,
+  ArrowRightToLine,
   CheckCircle2,
   Clock,
   Download,
   Film,
+  Flag,
   FolderOpen,
   Keyboard,
   Languages,
@@ -14,6 +17,7 @@ import {
   Maximize2,
   Mic,
   Minimize2,
+  MousePointer2,
   Pause,
   Play,
   Plus,
@@ -294,6 +298,8 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [stageZoom, setStageZoom] = useState<number>(1);
   const [timelineZoom, setTimelineZoom] = useState<number>(1);
+  const [timelineTool, setTimelineTool] = useState<'select' | 'razor'>('select');
+  const [timelineMarkers, setTimelineMarkers] = useState<number[]>([]);
   const [showShortcutsModal, setShowShortcutsModal] = useState<boolean>(false);
   const [geminiKeyInput, setGeminiKeyInput] = useState<string>('');
   const [isSavingGeminiKey, setIsSavingGeminiKey] = useState<boolean>(false);
@@ -1266,7 +1272,57 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     flashToast(`Split ${target.segment_id} into 2 clips (CapCut Ctrl+B)`);
   };
 
-  // Global CapCut-style Keyboard Shortcuts (safely ignores form inputs/textareas)
+  const handleTrimLeftQ = () => {
+    const target = activeRecapBeat || recapSegments[0];
+    if (!target) return;
+    const clip = target.source_clips[0] || { start_ms: 0, end_ms: 4000 };
+    const nextStart = Math.min(clip.end_ms - 800, Math.max(clip.start_ms + 500, playheadMs));
+    updateRecapWithUndo((prev) =>
+      prev.map((r) =>
+        r.segment_id === target.segment_id
+          ? {
+              ...r,
+              source_clips: [{ start_ms: nextStart, end_ms: clip.end_ms }],
+              estimated_duration_ms: Math.max(1500, r.estimated_duration_ms - 600),
+            }
+          : r
+      )
+    );
+    flashToast(`Trim Left (Q) on ${target.segment_id}`);
+  };
+
+  const handleTrimRightW = () => {
+    const target = activeRecapBeat || recapSegments[0];
+    if (!target) return;
+    const clip = target.source_clips[0] || { start_ms: 0, end_ms: 4000 };
+    const nextEnd = Math.max(clip.start_ms + 800, Math.min(clip.end_ms - 500, playheadMs || clip.end_ms - 500));
+    updateRecapWithUndo((prev) =>
+      prev.map((r) =>
+        r.segment_id === target.segment_id
+          ? {
+              ...r,
+              source_clips: [{ start_ms: clip.start_ms, end_ms: nextEnd }],
+              estimated_duration_ms: Math.max(1500, r.estimated_duration_ms - 600),
+            }
+          : r
+      )
+    );
+    flashToast(`Trim Right (W) on ${target.segment_id}`);
+  };
+
+  const handleToggleBeatMarker = () => {
+    const snapped = Math.round(playheadMs / 100) * 100;
+    const exists = timelineMarkers.some((m) => Math.abs(m - snapped) < 400);
+    if (exists) {
+      setTimelineMarkers((prev) => prev.filter((m) => Math.abs(m - snapped) >= 400));
+      flashToast(`Removed Marker at ${formatClockShort(snapped)} (M)`);
+    } else {
+      setTimelineMarkers((prev) => [...prev, snapped].sort((a, b) => a - b));
+      flashToast(`Added Marker at ${formatClockShort(snapped)} (M)`);
+    }
+  };
+
+  // Global CapCut / Premiere Pro Keyboard Shortcuts (Matches Video Editor 1:1!)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -1281,30 +1337,66 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       const key = e.key.toLowerCase();
       const mod = e.ctrlKey || e.metaKey;
 
-      if (e.code === 'Space') {
+      if (e.code === 'Space' || (!mod && !e.shiftKey && key === 'k')) {
         e.preventDefault();
         setIsPlaying((p) => !p);
-      } else if (key === 'k') {
+      } else if (!mod && key === 'v') {
         e.preventDefault();
-        setIsPlaying(false);
-      } else if (key === 'j') {
+        setTimelineTool('select');
+        flashToast('Select Tool (V)');
+      } else if (!mod && key === 'b') {
         e.preventDefault();
-        seekToMs(playheadMs - 2000);
-      } else if (key === 'l') {
+        setTimelineTool((t) => {
+          const next = t === 'razor' ? 'select' : 'razor';
+          flashToast(next === 'razor' ? 'Razor Cut Blade Active (B) — click any clip to split' : 'Select Tool (V)');
+          return next;
+        });
+      } else if ((mod && key === 'b') || (!mod && key === 's')) {
         e.preventDefault();
-        seekToMs(playheadMs + 2000);
+        handleSplitActiveBeat();
+      } else if (!mod && (key === 'q' || e.key === '[')) {
+        e.preventDefault();
+        handleTrimLeftQ();
+      } else if (!mod && (key === 'w' || e.key === ']')) {
+        e.preventDefault();
+        handleTrimRightW();
+      } else if (!mod && !e.shiftKey && key === 'm') {
+        e.preventDefault();
+        handleToggleBeatMarker();
+      } else if (!mod && e.shiftKey && key === 'm') {
+        e.preventDefault();
+        setMutedTracks((prev) => ({ ...prev, narration: !prev.narration }));
+        flashToast('Toggled Narration Mute (Shift+M)');
+      } else if (!mod && key === 'c') {
+        e.preventDefault();
+        setMutedTracks((prev) => ({ ...prev, subtitles: !prev.subtitles }));
+        flashToast('Toggled Khmer Captions (C)');
+      } else if (!mod && key === 'j') {
+        e.preventDefault();
+        seekToMs(playheadMs - 1000);
+      } else if (!mod && key === 'l') {
+        e.preventDefault();
+        seekToMs(playheadMs + 1000);
+      } else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        e.preventDefault();
+        const delta = e.key === 'ArrowUp' ? 0.1 : -0.1;
+        setStageZoom((z) => {
+          const next = Number(Math.max(0.5, Math.min(3, z + delta)).toFixed(2));
+          flashToast(`Video Zoom ${Math.round(next * 100)}% (Alt+↑/↓)`);
+          return next;
+        });
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        seekToMs(playheadMs - (e.shiftKey ? 5000 : 500));
+        seekToMs(playheadMs - (e.shiftKey ? 1000 : 100));
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
-        seekToMs(playheadMs + (e.shiftKey ? 5000 : 500));
+        seekToMs(playheadMs + (e.shiftKey ? 1000 : 100));
       } else if (e.key === 'Home') {
         e.preventDefault();
         seekToMs(0);
-      } else if ((mod && key === 'b') || (!mod && key === 'b')) {
+      } else if (e.key === 'End') {
         e.preventDefault();
-        handleSplitActiveBeat();
+        seekToMs(mediaDurationMs);
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
         handleDeleteActiveBeat();
@@ -1326,24 +1418,22 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           setRecapSegments(nextSnap);
           flashToast('Redo (Ctrl+Y)');
         }
-      } else if (mod && (e.key === '=' || e.key === '+')) {
+      } else if (e.key === '=' || e.key === '+' || e.code === 'NumpadAdd') {
         e.preventDefault();
         setTimelineZoom((z) => Math.min(3, Number((z + 0.2).toFixed(2))));
-      } else if (mod && e.key === '-') {
+      } else if (e.key === '-' || e.code === 'NumpadSubtract') {
         e.preventDefault();
         setTimelineZoom((z) => Math.max(0.5, Number((z - 0.2).toFixed(2))));
       } else if (mod && e.key === '0') {
         e.preventDefault();
         setTimelineZoom(1);
         setStageZoom(1);
-      } else if (e.shiftKey && key === 'z') {
+        flashToast('Reset Zoom 100% (Ctrl+0)');
+      } else if (!mod && e.shiftKey && key === 'z') {
         e.preventDefault();
         setTimelineZoom(1);
         setStageZoom(1);
-        flashToast('Zoom Fit 100% (Shift+Z)');
-      } else if (!mod && key === 'm') {
-        e.preventDefault();
-        setMutedTracks((prev) => ({ ...prev, narration: !prev.narration }));
+        flashToast('Fit Zoom 100% (Shift+Z)');
       } else if (!mod && key === 'f') {
         e.preventDefault();
         setBigPreview((v) => !v);
@@ -1356,6 +1446,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       } else if (e.key === 'Escape') {
         setShowShortcutsModal(false);
         setShowExportModal(false);
+        setTimelineTool('select');
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -3090,30 +3181,46 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       {/* 3. Pro CapCut-Style Bottom Multi-Track Timeline (Matches Video Editor Screenshot!) */}
       <div className="kd-timeline-dock" style={{ height: 226 }}>
         <div className="timeline-toolbar-aurora video-tl-toolbar" style={{ padding: '6px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => void handleRunFullRecapPipeline()} disabled={isRunningPipeline}>
-              <Sparkles size={12} color="#9AF2C1" /> Generate Recap
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'nowrap', overflowX: 'auto' }}>
+            <button
+              type="button"
+              className={timelineTool === 'select' ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
+              style={{ padding: '4px 7px', fontSize: 11 }}
+              onClick={() => setTimelineTool('select')}
+              title="Select Tool (V)"
+            >
+              <MousePointer2 size={12} /> Select
             </button>
-            <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => void handleTranslateAllSubtitles()} disabled={isRunningPipeline}>
-              <Languages size={12} color="#BCA6FF" /> Translate Subs
+            <button
+              type="button"
+              className={timelineTool === 'razor' ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
+              style={{ padding: '4px 7px', fontSize: 11 }}
+              onClick={() => setTimelineTool((t) => (t === 'razor' ? 'select' : 'razor'))}
+              title="Razor Cut Blade (B) — click any clip to slice"
+            >
+              <Scissors size={12} /> Razor (B)
             </button>
-            <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={handleSplitActiveBeat} title="Split Scene Beat (Ctrl+B or B)">
-              <Scissors size={12} color="#60A5FA" /> Split (B)
+            <div className="video-dock-divider" />
+            <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 7px', fontSize: 11 }} onClick={handleSplitActiveBeat} title="Split clip at playhead (S / Ctrl+B)">
+              <Scissors size={12} color="#60A5FA" /> Split
             </button>
-            <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={handleAddRecapBeat}>
-              <Plus size={12} color="#9AF2C1" /> + Scene Beat
+            <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 7px', fontSize: 11 }} onClick={handleTrimLeftQ} title="Trim Left (Q / [)">
+              <ArrowLeftToLine size={12} /> Trim L
             </button>
-            <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11, color: '#FCA5A5' }} onClick={handleDeleteActiveBeat}>
-              <Trash2 size={12} /> Del Beat
+            <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 7px', fontSize: 11 }} onClick={handleTrimRightW} title="Trim Right (W / ])">
+              <ArrowRightToLine size={12} /> Trim R
             </button>
-            <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11, color: '#F87171' }} onClick={handleClearEverything} title="Delete all scenes, narration, subtitles & video">
+            <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 7px', fontSize: 11 }} onClick={handleToggleBeatMarker} title="Add/Remove Timeline Marker (M)">
+              <Flag size={12} color="#FBBF24" /> Marker
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 7px', fontSize: 11 }} onClick={handleAddRecapBeat}>
+              <Plus size={12} color="#9AF2C1" /> + Scene
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 7px', fontSize: 11, color: '#FCA5A5' }} onClick={handleDeleteActiveBeat} title="Delete Scene (Del)">
+              <Trash2 size={12} /> Delete
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 7px', fontSize: 11, color: '#F87171' }} onClick={handleClearEverything} title="Delete all scenes, narration, subtitles & video">
               <X size={12} /> Clear All
-            </button>
-            <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => setRightTab('script')}>
-              <Subtitles size={12} color="#F4C56B" /> Edit Beat
-            </button>
-            <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => setRightTab('qa')}>
-              {qaReport.canExport ? <CheckCircle2 size={12} color="#8DE9B8" /> : <AlertTriangle size={12} color="#FCA5A5" />} QA {qaReport.overall}
             </button>
           </div>
 
@@ -3253,10 +3360,15 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                         onClick={(ev) => {
                           ev.stopPropagation();
                           seekToMs(r.source_clips[0]?.start_ms ?? i * 4000);
-                          setRightTab('script');
+                          if (timelineTool === 'razor') {
+                            handleSplitActiveBeat();
+                          } else {
+                            setRightTab('script');
+                          }
                         }}
                         style={{
                           flex: 1,
+                          cursor: timelineTool === 'razor' ? 'crosshair' : 'pointer',
                           background: thumbUrl
                             ? `linear-gradient(90deg, rgba(15,23,42,0.72), rgba(30,58,138,0.68)), url(${thumbUrl}) center/cover`
                             : 'linear-gradient(90deg, #4F46E5, #3B82F6)',
@@ -3377,6 +3489,24 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   ))}
               </div>
             </div>
+          ))}
+
+          {/* Timeline Markers (M) */}
+          {timelineMarkers.map((mMs) => (
+            <div
+              key={mMs}
+              title={`Marker ${formatClockShort(mMs)} (M)`}
+              style={{
+                position: 'absolute',
+                top: 0,
+                bottom: 4,
+                left: `calc(134px + ${(mMs / Math.max(1, mediaDurationMs)) * 100}% * 0.82 * ${timelineZoom})`,
+                width: 2,
+                background: 'rgba(251, 191, 36, 0.8)',
+                pointerEvents: 'none',
+                zIndex: 10,
+              }}
+            />
           ))}
 
           {/* Playhead */}
@@ -3504,20 +3634,21 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12 }}>
               {[
-                ['Space', 'Play / Pause'],
-                ['J / K / L', 'Rewind (-2s) / Pause / Forward (+2s)'],
-                ['← / → (Shift)', 'Step ±0.5s (±5s with Shift)'],
-                ['Home', 'Jump to Start (00:00)'],
-                ['Ctrl + B  or  B', 'Split Active Scene Beat (CapCut)'],
+                ['Space  or  K', 'Play / Pause'],
+                ['V  /  B', 'Select Tool / Razor Cut Blade (click clip to slice)'],
+                ['S  or  Ctrl + B', 'Split Active Scene Beat at Playhead'],
+                ['Q ([)  /  W (])', 'Trim Left / Trim Right'],
+                ['M', 'Add / Remove Timeline Marker'],
+                ['Shift + M  /  C', 'Mute Narration / Toggle Khmer Captions'],
+                ['J  /  L', 'Seek -1s / +1s'],
+                ['← / → (Shift)', 'Step ±0.1s (±1s with Shift)'],
+                ['Home  /  End', 'Jump to Start / End'],
+                ['Alt + ↑ / ↓', 'Video Zoom ±10% inside frame'],
+                ['+ / -  (or Ctrl+Wheel)', 'Timeline Zoom In / Zoom Out'],
+                ['Shift + Z  /  Ctrl + 0', 'Fit / Reset Zoom 100%'],
                 ['Delete / Backspace', 'Delete Active Scene Beat'],
                 ['Ctrl + Z / Ctrl + Y', 'Undo / Redo Script & Beats'],
-                ['Ctrl + = / Ctrl + -', 'Zoom In / Zoom Out Timeline'],
-                ['Ctrl + Mouse Wheel', 'Zoom Preview Stage or Timeline'],
-                ['Shift + Z  or  Ctrl + 0', 'Fit Zoom 100%'],
-                ['M', 'Mute / Unmute Narration Track'],
-                ['F', 'Toggle Big Preview'],
-                ['Ctrl + E', 'Open Export MP4 Modal'],
-                ['?', 'Show / Hide Shortcuts'],
+                ['F  /  Ctrl + E  /  ?', 'Big Preview / Export MP4 / Shortcuts'],
               ].map(([keys, desc]) => (
                 <div
                   key={keys}
