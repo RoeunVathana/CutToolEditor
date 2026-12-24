@@ -5786,3 +5786,35 @@ input[type='range']::-moz-range-thumb {
   pointer-events: none;
   z-index: 270;
 }
+
+/* Timeline Clip Quick Hover Delete Pill */
+.tl-clip-del-btn {
+  position: absolute;
+  right: 11px;
+  top: 50%;
+  transform: translateY(-50%) scale(0.88);
+  width: 17px;
+  height: 17px;
+  border-radius: 999px;
+  background: rgba(15, 18, 28, 0.88);
+  border: 1px solid rgba(252, 165, 165, 0.6);
+  color: #FCA5A5;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 9;
+  transition: opacity 0.13s ease, transform 0.13s ease, background 0.13s ease, color 0.13s ease;
+}
+.tl-clip-card:hover .tl-clip-del-btn,
+.tl-clip-card.is-selected .tl-clip-del-btn {
+  opacity: 1;
+  transform: translateY(-50%) scale(1);
+  pointer-events: auto;
+}
+.tl-clip-del-btn:hover {
+  background: #EF4444;
+  border-color: #FECACA;
+  color: #FFFFFF;
+  transform: translateY(-50%) scale(1.1);
+}

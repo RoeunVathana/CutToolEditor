@@ -225,21 +225,93 @@ export function trimRightToPlayhead(
 
 /**
  * CapCut Ripple Delete (`Shift+Delete`): Removes a clip and slides all later clips on the
- * same track left so there is zero empty gap.
+ * same track left so there is zero empty gap (handles overlapping clips cleanly too).
  */
 export function rippleDeleteClip(clips: VideoClip[], clipId: string): VideoClip[] {
   const target = clips.find((c) => c.id === clipId);
   if (!target) return clips;
 
+  const targetStart = round2(target.startSec);
   const targetEnd = round2(target.startSec + target.durationSec);
   return clips
     .filter((c) => c.id !== clipId)
     .map((c) => {
-      if (c.track === target.track && c.startSec >= targetEnd - 0.05) {
+      if (c.track !== target.track) return c;
+      if (c.startSec >= targetEnd - 0.05) {
         return { ...c, startSec: round2(Math.max(0, c.startSec - target.durationSec)) };
+      }
+      if (c.startSec > targetStart + 0.05 && c.startSec < targetEnd - 0.05) {
+        return { ...c, startSec: targetStart };
       }
       return c;
     });
+}
+
+/**
+ * Resolves the target clip to delete when clicking Delete / Ripple Del or pressing Del:
+ * 1) Selected clip if valid,
+ * 2) Clip directly under the playhead (video -> text/overlay -> caption -> audio/sfx),
+ * 3) null if playhead is on a blank gap and nothing is selected.
+ */
+export function resolveTargetClipForDelete(
+  clips: VideoClip[],
+  selectedClipId: string | null,
+  playheadSec: number
+): VideoClip | null {
+  if (clips.length === 0) return null;
+  if (selectedClipId) {
+    const exact = clips.find((c) => c.id === selectedClipId);
+    if (exact) return exact;
+  }
+
+  const priority: VideoClip['track'][] = ['video', 'text', 'overlay', 'caption', 'audio', 'sfx'];
+  for (const tr of priority) {
+    const atPlayhead = clips.find(
+      (c) =>
+        c.track === tr &&
+        playheadSec >= c.startSec - 0.05 &&
+        playheadSec <= c.startSec + c.durationSec + 0.05
+    );
+    if (atPlayhead) return atPlayhead;
+  }
+
+  return null;
+}
+
+/**
+ * Deletes a timeline clip (standard or ripple) and selects the best neighboring remaining clip
+ * so repeated Delete / Ripple Del actions work continuously without disabling the button.
+ */
+export function deleteClipFromTimeline(
+  clips: VideoClip[],
+  clipId: string,
+  mode: 'delete' | 'ripple' = 'delete'
+): { clips: VideoClip[]; removed: VideoClip | null; nextSelectedId: string | null } {
+  const removed = clips.find((c) => c.id === clipId) || null;
+  if (!removed) return { clips, removed: null, nextSelectedId: null };
+
+  const nextClips =
+    mode === 'ripple' ? rippleDeleteClip(clips, clipId) : clips.filter((c) => c.id !== clipId);
+
+  const sameTrack = nextClips
+    .filter((c) => c.track === removed.track)
+    .sort((a, b) => a.startSec - b.startSec);
+
+  const nextClip =
+    sameTrack.find((c) => c.startSec >= removed.startSec - 0.05) ||
+    sameTrack[sameTrack.length - 1] ||
+    nextClips[0] ||
+    null;
+
+  return {
+    clips: nextClips,
+    removed,
+    nextSelectedId: nextClip ? nextClip.id : null,
+  };
+}
+
+export function clearTrackClips(clips: VideoClip[], track: VideoClip['track']): VideoClip[] {
+  return clips.filter((c) => c.track !== track);
 }
 
 /**

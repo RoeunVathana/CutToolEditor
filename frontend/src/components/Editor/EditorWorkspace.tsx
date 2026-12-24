@@ -185,6 +185,19 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   onCreateBulkProjects,
 }) => {
   const rolePerms = getRolePermissions(userRole);
+  const latestProjectRef = useRef(project);
+  useEffect(() => {
+    latestProjectRef.current = project;
+  }, [project]);
+  const updateLatestProject = (patch: Partial<StudioProject>) => {
+    const next: StudioProject = {
+      ...latestProjectRef.current,
+      ...patch,
+      updatedAt: new Date().toISOString(),
+    };
+    latestProjectRef.current = next;
+    onUpdateProject(next);
+  };
   const [templateSearch, setTemplateSearch] = useState('');
   const [templateCat, setTemplateCat] = useState<string>('All');
   const [adminStudioTemplates, setAdminStudioTemplates] = useState<StudioAdminTemplate[]>([]);
@@ -2454,25 +2467,17 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             setExportShareMode('export');
           }}
           onChangeTargetDuration={(sec) =>
-            onUpdateProject({
-              ...project,
-              targetDurationSec: sec,
-              updatedAt: new Date().toISOString(),
-            })
+            updateLatestProject({ targetDurationSec: sec })
           }
           onChangeClips={(nextClips) =>
-            onUpdateProject({ ...project, videoClips: nextClips, updatedAt: new Date().toISOString() })
+            updateLatestProject({ videoClips: nextClips })
           }
           onChangeEditorState={(nextState) =>
-            onUpdateProject({ ...project, editorState: nextState, updatedAt: new Date().toISOString() })
+            updateLatestProject({ editorState: nextState })
           }
           onAddExportSnapshot={(snapshot) => {
-            const nextExports = [snapshot, ...(project.exportHistory || [])];
-            onUpdateProject({
-              ...project,
-              exportHistory: nextExports,
-              updatedAt: new Date().toISOString(),
-            });
+            const nextExports = [snapshot, ...(latestProjectRef.current.exportHistory || [])];
+            updateLatestProject({ exportHistory: nextExports });
             showToastMsg(`Exported immutable Export v${snapshot.version}.`);
           }}
         />

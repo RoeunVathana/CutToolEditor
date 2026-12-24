@@ -4,18 +4,21 @@ import {
   applyTransitionEasing,
   buildKeyframePreset,
   clampVideoDurationSec,
+  clearTrackClips,
   computeClipAnimationFrame,
   computeFocalZoomScrollLeft,
   computeOverlayAnimationFrame,
   computeRulerStepSec,
   computeSourcePlaybackTime,
   computeTransitionVisual,
+  deleteClipFromTimeline,
   findCutTargetClip,
   findKeyframeAtTime,
   findVideoCutJunctions,
   formatRulerMark,
   interpolateClipKeyframes,
   minutesSecondsToSec,
+  resolveTargetClipForDelete,
   rippleDeleteClip,
   secToMinutesSeconds,
   sliderToTimelineZoom,
@@ -253,5 +256,28 @@ describe('videoCutEngine — CapCut-style splitting, trimming, ripple delete & p
       5
     );
     expect(shake.scale).toBeGreaterThan(1);
+  });
+
+  it('resolves playhead target clips, deletes overlapping clips cleanly, and clears tracks', () => {
+    const overlapping: VideoClip[] = [
+      { ...sampleClips[0], id: 'v1', startSec: 0, durationSec: 5 },
+      { ...sampleClips[1], id: 'v2', startSec: 4.6, durationSec: 6 },
+      { id: 'a1', name: 'BGM', track: 'audio', startSec: 0, durationSec: 8, color: '#10b981', label: 'BGM' },
+    ];
+
+    // Even when nothing is selected, resolves clip under playhead
+    const found = resolveTargetClipForDelete(overlapping, null, 2.2);
+    expect(found?.id).toBe('v1');
+
+    // Ripple deleting v1 slides overlapping v2 cleanly to 0s and selects v2 next
+    const res = deleteClipFromTimeline(overlapping, 'v1', 'ripple');
+    expect(res.removed?.id).toBe('v1');
+    expect(res.clips.find((c) => c.id === 'v2')?.startSec).toBe(0);
+    expect(res.nextSelectedId).toBe('v2');
+
+    // Deleting last clip on a track or clearing track empties cleanly
+    const noVideo = clearTrackClips(res.clips, 'video');
+    expect(noVideo).toHaveLength(1);
+    expect(noVideo[0].track).toBe('audio');
   });
 });

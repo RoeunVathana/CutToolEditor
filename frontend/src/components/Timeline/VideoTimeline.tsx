@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeftRight,
   ArrowLeftToLine,
@@ -39,6 +40,7 @@ import {
   Video,
   Volume2,
   VolumeX,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -107,18 +109,20 @@ import { isTextInputTarget } from '../../utils/keyboardHelpers';
 import {
   buildKeyframePreset,
   clampTimelinePxPerSec,
+  clearTrackClips,
   computeClipAnimationFrame,
   computeFocalZoomScrollLeft,
   computeOverlayAnimationFrame,
   computeRulerStepSec,
   computeSourcePlaybackTime,
+  deleteClipFromTimeline,
   findCutTargetClip,
   findKeyframeAtTime,
   findVideoCutJunctions,
   formatRulerMark,
   interpolateClipKeyframes,
   minutesSecondsToSec,
-  rippleDeleteClip,
+  resolveTargetClipForDelete,
   secToMinutesSeconds,
   sliderToTimelineZoom,
   snapTimeToTargets,
@@ -909,10 +913,25 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     flashCutNotice(`Duplicated "${clip.name}" on stage.`);
   };
 
+  const handleDeleteClipById = (clipId: string, ripple = false) => {
+    const res = deleteClipFromTimeline(clipsRef.current, clipId, ripple ? 'ripple' : 'delete');
+    if (!res.removed) {
+      flashCutNotice('Clip was already removed.');
+      return;
+    }
+    commitClips(res.clips);
+    setSelectedClipId(res.nextSelectedId);
+    if (selectedKeyframe?.clipId === clipId) setSelectedKeyframe(null);
+    setClipContextMenu(null);
+    flashCutNotice(
+      ripple
+        ? `Ripple deleted "${res.removed.label || res.removed.name}" — gap closed (Ctrl+Z to undo).`
+        : `Deleted "${res.removed.label || res.removed.name}" (Ctrl+Z to undo).`
+    );
+  };
+
   const handleDeleteStageClip = (clip: VideoClip) => {
-    commitClips(clipsRef.current.filter((c) => c.id !== clip.id));
-    if (selectedClipId === clip.id) setSelectedClipId(null);
-    flashCutNotice(`Removed "${clip.name}" from timeline.`);
+    handleDeleteClipById(clip.id, false);
   };
 
   const handleCommitInlineStageText = (clip: VideoClip) => {
@@ -1020,6 +1039,25 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     flashCutNotice(`Added "${tpl.label}" title onto Overlay track!`);
   };
   const [selectedClipId, setSelectedClipId] = useState<string | null>(clips[0]?.id || null);
+  const [clipContextMenu, setClipContextMenu] = useState<{
+    clipId: string;
+    x: number;
+    y: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!clipContextMenu) return;
+    const dismiss = () => setClipContextMenu(null);
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setClipContextMenu(null);
+    };
+    window.addEventListener('click', dismiss);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('click', dismiss);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [clipContextMenu]);
   const [pxPerSec, setPxPerSec] = useState(TIMELINE_DEFAULT_PX_PER_SEC);
   const pxPerSecRef = useRef(pxPerSec);
   const playheadRef = useRef(playhead);
@@ -1674,15 +1712,51 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     flashCutNotice(`Trimmed right ${res.trimmedSec}s & closed gap (W).`);
   };
 
-  const handleRippleDelete = () => {
-    if (!selectedClip) {
-      flashCutNotice('Select a clip to Ripple Delete.');
+  const handleDeleteActiveClip = (ripple = false) => {
+    const currentList = clipsRef.current;
+    if (currentList.length === 0) {
+      flashCutNotice('Timeline is already empty.');
       return;
     }
-    const name = selectedClip.label;
-    commitClips(rippleDeleteClip(clips, selectedClip.id));
+    const target =
+      resolveTargetClipForDelete(currentList, selectedClipId, playhead) ||
+      currentList[currentList.length - 1];
+    if (!target) {
+      flashCutNotice('Click any clip to delete it.');
+      return;
+    }
+    handleDeleteClipById(target.id, ripple);
+  };
+
+  const handleRippleDelete = () => {
+    handleDeleteActiveClip(true);
+  };
+
+  const handleClearTrack = (trackId: VideoClip['track'], trackLabel: string) => {
+    const next = clearTrackClips(clipsRef.current, trackId);
+    if (next.length === clipsRef.current.length) {
+      flashCutNotice(`${trackLabel} track is already empty.`);
+      return;
+    }
+    commitClips(next);
+    setSelectedClipId(next[0]?.id || null);
+    setSelectedKeyframe(null);
+    setClipContextMenu(null);
+    flashCutNotice(`Cleared all clips on ${trackLabel} track (Ctrl+Z to undo).`);
+  };
+
+  const handleClearAllTimeline = () => {
+    if (clipsRef.current.length === 0) {
+      flashCutNotice('Timeline is already empty.');
+      return;
+    }
+    const count = clipsRef.current.length;
+    commitClips([]);
     setSelectedClipId(null);
-    flashCutNotice(`Ripple deleted "${name}" — gap closed.`);
+    setSelectedKeyframe(null);
+    setClipContextMenu(null);
+    setPlayhead(0);
+    flashCutNotice(`Cleared all ${count} timeline clips — press Ctrl+Z to restore.`);
   };
 
   const handleFreezeFrame = () => {
@@ -2508,22 +2582,22 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedKeyframe) {
         e.preventDefault();
         handleRemoveKeyframeById(selectedKeyframe.clipId, selectedKeyframe.kfId);
-      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedClip) {
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        const targetToDelete = resolveTargetClipForDelete(
+          clipsRef.current,
+          selectedClipId,
+          playhead
+        );
+        if (!targetToDelete) return;
         e.preventDefault();
         // If playhead is parked directly on a keyframe diamond of this clip, delete ONLY that keyframe first (CapCut behavior)
-        const localT = playhead - selectedClip.startSec;
-        const kfUnderPlayhead = findKeyframeAtTime(selectedClip.keyframes, localT, 0.16);
+        const localT = playhead - targetToDelete.startSec;
+        const kfUnderPlayhead = findKeyframeAtTime(targetToDelete.keyframes, localT, 0.16);
         if (kfUnderPlayhead && !e.shiftKey) {
-          handleRemoveKeyframeById(selectedClip.id, kfUnderPlayhead.id);
+          handleRemoveKeyframeById(targetToDelete.id, kfUnderPlayhead.id);
           return;
         }
-        if (e.shiftKey) {
-          handleRippleDelete();
-        } else {
-          commitClips(clips.filter((c) => c.id !== selectedClip.id));
-          setSelectedClipId(null);
-          flashCutNotice(`Deleted "${selectedClip.label}".`);
-        }
+        handleDeleteClipById(targetToDelete.id, e.shiftKey);
       } else if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') {
         e.preventDefault();
         stepTimelineZoom('in');
@@ -6391,11 +6465,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                       <button
                         className="btn btn-secondary btn-sm"
                         style={{ fontSize: 11, color: '#FCA5A5' }}
-                        onClick={() => {
-                          commitClips(clips.filter((c) => c.id !== selectedClip.id));
-                          setSelectedClipId(null);
-                          flashCutNotice(`Removed "${selectedClip.label}".`);
-                        }}
+                        onClick={() => handleDeleteClipById(selectedClip.id, false)}
                       >
                         <Trash2 size={12} /> Delete
                       </button>
@@ -6580,15 +6650,56 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
               >
                 <Flag size={11} color="#FACC15" /> Marker
               </button>
-              <button
-                className="btn btn-ghost btn-sm"
-                style={{ padding: '4px 8px', fontSize: 11, color: '#FCA5A5' }}
-                disabled={!selectedClip}
-                onClick={handleRippleDelete}
-                title="Ripple Delete selected clip & close gap (Shift+Del)"
-              >
-                <Trash2 size={12} color="#FCA5A5" /> Ripple Del
-              </button>
+              {(() => {
+                const delTarget =
+                  resolveTargetClipForDelete(clips, selectedClipId, playhead) ||
+                  clips[clips.length - 1] ||
+                  null;
+                const hasAnyClips = clips.length > 0;
+                return (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ padding: '4px 8px', fontSize: 11, color: '#FCA5A5' }}
+                      disabled={!hasAnyClips}
+                      onClick={() => handleDeleteActiveClip(false)}
+                      title={
+                        delTarget
+                          ? `Delete "${delTarget.label || delTarget.name}" (Del)`
+                          : 'Delete clip (Del)'
+                      }
+                    >
+                      <Trash2 size={12} color="#FCA5A5" /> Delete
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ padding: '4px 8px', fontSize: 11, color: '#FCA5A5' }}
+                      disabled={!hasAnyClips}
+                      onClick={handleRippleDelete}
+                      title={
+                        delTarget
+                          ? `Ripple Delete "${delTarget.label || delTarget.name}" & close gap (Shift+Del)`
+                          : 'Ripple Delete clip & close gap (Shift+Del)'
+                      }
+                    >
+                      <Trash2 size={12} color="#F87171" /> Ripple Del
+                    </button>
+                    {hasAnyClips && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ padding: '4px 7px', fontSize: 10.5, color: '#94A3B8' }}
+                        onClick={handleClearAllTimeline}
+                        title="Clear all clips from timeline (undoable with Ctrl+Z)"
+                      >
+                        Clear All
+                      </button>
+                    )}
+                  </>
+                );
+              })()}
             </div>
           </div>
 
@@ -7119,7 +7230,19 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                       return (
                         <div
                           key={clip.id}
+                          className={`tl-clip-card${selected ? ' is-selected' : ''}`}
                           onMouseDown={(e) => startDragClip(e, clip)}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setSelectedClipId(clip.id);
+                            setInspectorTab('clip');
+                            setClipContextMenu({
+                              clipId: clip.id,
+                              x: Math.min(window.innerWidth - 210, Math.max(12, e.clientX)),
+                              y: Math.min(window.innerHeight - 210, Math.max(12, e.clientY)),
+                            });
+                          }}
                           onMouseMove={(e) => {
                             if (timelineTool !== 'razor') return;
                             const rect = e.currentTarget.getBoundingClientRect();
@@ -7362,6 +7485,23 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                                 pointerEvents: 'none',
                               }}
                             />
+                          )}
+
+                          {/* Quick 1-Click Delete Clip Button on Hover / Selection */}
+                          {timelineTool === 'select' && clipWidthPx >= 52 && (
+                            <button
+                              type="button"
+                              className="tl-clip-del-btn"
+                              title={`Delete "${clip.label || clip.name}" (Shift+Click for Ripple Delete)`}
+                              aria-label={`Delete ${clip.label || clip.name}`}
+                              onMouseDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteClipById(clip.id, e.shiftKey);
+                              }}
+                            >
+                              <X size={10} />
+                            </button>
                           )}
 
                           {/* CapCut Right Edge Trim Handle */}
@@ -7671,6 +7811,96 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
           </div>
         );
       })()}
+
+      {/* Right-Click Context Menu for Timeline Clips (Portal-mounted so never clipped) */}
+      {clipContextMenu &&
+        typeof document !== 'undefined' &&
+        (() => {
+          const ctxClip = clips.find((c) => c.id === clipContextMenu.clipId);
+          if (!ctxClip) return null;
+          const trMeta = tracks.find((t) => t.id === ctxClip.track);
+          return createPortal(
+            <div
+              className="slide-fixed-popover"
+              style={{
+                left: clipContextMenu.x,
+                top: clipContextMenu.y,
+                width: 198,
+                zIndex: 220,
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div
+                style={{
+                  fontSize: 10.5,
+                  fontWeight: 800,
+                  color: '#9AF2C1',
+                  padding: '4px 8px 6px',
+                  borderBottom: '1px solid rgba(255,255,255,0.08)',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {ctxClip.label || ctxClip.name}
+              </div>
+              <button
+                type="button"
+                className="slide-mini-menu-btn danger"
+                onClick={() => handleDeleteClipById(ctxClip.id, false)}
+              >
+                <Trash2 size={12} /> Delete Clip (Del)
+              </button>
+              <button
+                type="button"
+                className="slide-mini-menu-btn danger"
+                onClick={() => handleDeleteClipById(ctxClip.id, true)}
+              >
+                <Trash2 size={12} /> Ripple Delete (⇧Del)
+              </button>
+              <button
+                type="button"
+                className="slide-mini-menu-btn"
+                onClick={() => {
+                  setSelectedClipId(ctxClip.id);
+                  setClipContextMenu(null);
+                  const copy: VideoClip = {
+                    ...structuredClone(ctxClip),
+                    id: `clip-dup-${Date.now()}`,
+                    name: `${ctxClip.name} Copy`,
+                    startSec: Number((ctxClip.startSec + ctxClip.durationSec + 0.1).toFixed(1)),
+                  };
+                  commitClips([...clipsRef.current, copy]);
+                  setSelectedClipId(copy.id);
+                  flashCutNotice(`Duplicated "${ctxClip.label || ctxClip.name}".`);
+                }}
+              >
+                <Copy size={12} /> Duplicate Clip
+              </button>
+              <button
+                type="button"
+                className="slide-mini-menu-btn"
+                onClick={() => {
+                  setSelectedClipId(ctxClip.id);
+                  setClipContextMenu(null);
+                  handleSplitAtPlayhead();
+                }}
+              >
+                <Scissors size={12} /> Split at Playhead (S)
+              </button>
+              {trMeta && (
+                <button
+                  type="button"
+                  className="slide-mini-menu-btn danger"
+                  onClick={() => handleClearTrack(trMeta.id, trMeta.label)}
+                >
+                  <X size={12} /> Clear {trMeta.label} Track
+                </button>
+              )}
+            </div>,
+            document.body
+          );
+        })()}
 
       {/* Sleek Video Loading Popup when Opening Video Studio, Importing Video Files, Re-linking, or Opening Clips */}
       <VideoLoadingPopup
