@@ -5,6 +5,7 @@ import {
   buildNarrationDirectorPlan,
   buildTriTextRepresentation,
   computeRetryBackoffMs,
+  estimateKhmerSpeechMs,
   matchRecapBeatsToScenes,
   mergeMultiEpisodeSegments,
   runDramaQaGate,
@@ -46,6 +47,8 @@ describe('khmerDramaV2Engine', () => {
     });
     expect(passReport.canExport).toBe(true);
     expect(passReport.failedCount).toBe(0);
+    expect(passReport.overall).toBe('PASS');
+    expect(estimateKhmerSpeechMs('សួស្ដី')).toBeGreaterThanOrEqual(900);
 
     const failReport = runDramaQaGate({
       subtitles: [{ ...SAMPLE_DRAMA_SEGMENTS[0], start_ms: 5000, end_ms: 2000 }],

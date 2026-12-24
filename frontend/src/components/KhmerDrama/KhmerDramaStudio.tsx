@@ -159,10 +159,13 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const [encoderChoice, setEncoderChoice] = useState<'h264_nvenc' | 'h264_qsv' | 'h264_amf' | 'libx264'>('libx264');
 
   const [videoFileUrl, setVideoFileUrl] = useState<string>('');
-  const [videoFileName, setVideoFileName] = useState<string>('hidden_heir_ep01_sample.mp4');
+  const [videoFileName, setVideoFileName] = useState<string>('No video imported yet');
   const [mediaDurationMs, setMediaDurationMs] = useState<number>(
     initialDraft?.mediaDurationMs || 22000
   );
+  const [waveformPeaks, setWaveformPeaks] = useState<Record<string, number[]>>({});
+  const [isExportingVideo, setIsExportingVideo] = useState<boolean>(false);
+  const [exportProgressPct, setExportProgressPct] = useState<number>(0);
 
   const [segments, setSegments] = useState<DramaSubtitleSegment[]>(
     Array.isArray(initialDraft?.segments) ? initialDraft.segments : SAMPLE_DRAMA_SEGMENTS
@@ -330,6 +333,54 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       })
       .catch(() => {});
   }, []);
+
+  // Decode real PCM audio peaks from synthesized Edge-TTS MP3 narration files for authentic waveforms
+  useEffect(() => {
+    const missing = recapSegments.filter((r) => r.audioUrl && !waveformPeaks[r.segment_id]);
+    if (missing.length === 0 || typeof AudioContext === 'undefined') return;
+    let cancelled = false;
+    const ctx = new AudioContext();
+    void Promise.all(
+      missing.map(async (beat) => {
+        try {
+          const resp = await fetch(beat.audioUrl!);
+          if (!resp.ok) return null;
+          const buf = await resp.arrayBuffer();
+          const decoded = await ctx.decodeAudioData(buf);
+          const ch = decoded.getChannelData(0);
+          const barCount = 24;
+          const step = Math.max(1, Math.floor(ch.length / barCount));
+          const bars: number[] = [];
+          for (let i = 0; i < barCount; i++) {
+            let maxAmp = 0;
+            const start = i * step;
+            const end = Math.min(ch.length, start + step);
+            for (let j = start; j < end; j += 16) {
+              const v = Math.abs(ch[j] || 0);
+              if (v > maxAmp) maxAmp = v;
+            }
+            bars.push(Math.max(14, Math.min(96, Math.round(maxAmp * 115))));
+          }
+          return [beat.segment_id, bars] as const;
+        } catch {
+          return null;
+        }
+      })
+    ).then((pairs) => {
+      void ctx.close().catch(() => {});
+      if (cancelled) return;
+      const patch: Record<string, number[]> = {};
+      pairs.forEach((p) => {
+        if (p) patch[p[0]] = p[1];
+      });
+      if (Object.keys(patch).length > 0) {
+        setWaveformPeaks((prev) => ({ ...prev, ...patch }));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [recapSegments, waveformPeaks]);
 
   // Playback ticker (frame-locked to <video> when loaded!)
   useEffect(() => {
@@ -752,6 +803,103 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  const handleRenderDirectVideo = async () => {
+    if (typeof MediaRecorder === 'undefined') {
+      flashToast('Browser MediaRecorder unavailable — use Video Editor export.');
+      return;
+    }
+    setIsExportingVideo(true);
+    setExportProgressPct(5);
+    try {
+      const targetW = aspectRatio === '9:16' ? 720 : aspectRatio === '1:1' ? 720 : aspectRatio === '4:5' ? 720 : 1280;
+      const targetH = aspectRatio === '9:16' ? 1280 : aspectRatio === '1:1' ? 720 : aspectRatio === '4:5' ? 900 : 720;
+      const canvas = document.createElement('canvas');
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Canvas 2D unavailable');
+
+      const renderMs = Math.min(30000, Math.max(4000, mediaDurationMs));
+      const stream = canvas.captureStream(30);
+      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+        ? 'video/webm;codecs=vp9'
+        : 'video/webm';
+      const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 3_500_000 });
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) chunks.push(ev.data);
+      };
+
+      const v = videoRef.current;
+      if (v && videoFileUrl) {
+        v.currentTime = 0;
+        await v.play().catch(() => {});
+      }
+
+      const donePromise = new Promise<Blob>((resolve) => {
+        recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }));
+      });
+      recorder.start(200);
+
+      const startTime = performance.now();
+      while (performance.now() - startTime < renderMs) {
+        const elapsed = performance.now() - startTime;
+        setExportProgressPct(Math.min(96, Math.round((elapsed / renderMs) * 100)));
+
+        ctx.fillStyle = '#090D16';
+        ctx.fillRect(0, 0, targetW, targetH);
+
+        if (v && videoFileUrl && v.readyState >= 2) {
+          const vw = v.videoWidth || targetW;
+          const vh = v.videoHeight || targetH;
+          const scale = Math.max(targetW / vw, targetH / vh);
+          const dw = vw * scale;
+          const dh = vh * scale;
+          ctx.drawImage(v, (targetW - dw) / 2, (targetH - dh) / 2, dw, dh);
+        }
+
+        // Burn in real Khmer subtitle text
+        let cursor = 0;
+        let caption = '';
+        for (const r of recapSegments) {
+          if (elapsed >= cursor && elapsed <= cursor + r.estimated_duration_ms) {
+            caption = r.narration_km;
+            break;
+          }
+          cursor += r.estimated_duration_ms;
+        }
+        if (caption) {
+          ctx.fillStyle = 'rgba(6, 10, 18, 0.82)';
+          const boxH = 88;
+          const boxY = targetH - boxH - 36;
+          ctx.fillRect(32, boxY, targetW - 64, boxH);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = '600 24px "Noto Sans Khmer", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(caption.slice(0, 68), targetW / 2, boxY + 52);
+        }
+
+        await new Promise((r) => setTimeout(r, 33));
+      }
+
+      if (v && videoFileUrl) v.pause();
+      recorder.stop();
+      const blob = await donePromise;
+      setExportProgressPct(100);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${projectTitle.replace(/[^a-z0-9_-]+/gi, '_').toLowerCase()}_khmer_recap.webm`;
+      a.click();
+      URL.revokeObjectURL(url);
+      flashToast(`Rendered & downloaded playable video (${(blob.size / 1024 / 1024).toFixed(2)} MB)!`);
+    } catch {
+      flashToast('Direct render failed — try Video Editor MP4 export.');
+    } finally {
+      setIsExportingVideo(false);
+    }
+  };
+
   const handlePushToVideoEditor = () => {
     if (!onSendToVideoEditor) return;
     let cursorSec = 0;
@@ -1036,6 +1184,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                         setSeriesName(ep.series);
                         setNarrationStyle(ep.style);
                         setSelectedVoice(ep.voice);
+                        if (!videoFileUrl) setVideoFileName('No video imported yet (preset script)');
                         setSegments(SAMPLE_DRAMA_SEGMENTS);
                         setRecapSegments(SAMPLE_DRAMA_RECAP);
                         flashToast(`Loaded "${ep.title}"`);
@@ -1855,16 +2004,48 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   ))}
 
                 {track.key === 'narration' &&
-                  recapSegments.map((r, i) => (
-                    <div
-                      key={`nar-${r.segment_id}`}
-                      className="kd-clip-bar"
-                      style={{ flex: 1, background: 'linear-gradient(90deg, #0D9488, #059669)', color: '#ECFDF5' }}
-                    >
-                      <span className="kd-waveform-bg" />
-                      <span style={{ position: 'relative', zIndex: 1 }}>Narration {i + 1}</span>
-                    </div>
-                  ))}
+                  recapSegments.map((r, i) => {
+                    const realPeaks = waveformPeaks[r.segment_id];
+                    return (
+                      <div
+                        key={`nar-${r.segment_id}`}
+                        className="kd-clip-bar"
+                        style={{ flex: 1, background: 'linear-gradient(90deg, #0D9488, #059669)', color: '#ECFDF5' }}
+                      >
+                        {realPeaks ? (
+                          <span
+                            aria-hidden="true"
+                            style={{
+                              position: 'absolute',
+                              inset: '3px 6px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 2,
+                              opacity: 0.45,
+                              pointerEvents: 'none',
+                            }}
+                          >
+                            {realPeaks.map((pct, bIdx) => (
+                              <span
+                                key={bIdx}
+                                style={{
+                                  flex: 1,
+                                  height: `${pct}%`,
+                                  borderRadius: 99,
+                                  background: '#FFFFFF',
+                                }}
+                              />
+                            ))}
+                          </span>
+                        ) : (
+                          <span className="kd-waveform-bg" />
+                        )}
+                        <span style={{ position: 'relative', zIndex: 1 }}>
+                          Narration {i + 1} {realPeaks ? '●' : ''}
+                        </span>
+                      </div>
+                    );
+                  })}
 
                 {track.key === 'bgm' && (
                   <div className="kd-clip-bar" style={{ flex: 1, height: 26, background: 'linear-gradient(90deg, #6D28D9, #5B21B6)', color: '#F3E8FF', justifyContent: 'center' }}>
@@ -1960,8 +2141,19 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 <Download size={14} /> Script .JSON
               </button>
             </div>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!qaReport.canExport || isExportingVideo}
+              onClick={() => void handleRenderDirectVideo()}
+            >
+              {isExportingVideo ? <Loader2 size={15} className="spin" /> : <Download size={15} />}
+              {isExportingVideo
+                ? `Rendering Video (${exportProgressPct}%)…`
+                : 'Render & Download Playable Video (.WebM)'}
+            </button>
             {onSendToVideoEditor && (
-              <button type="button" className="btn btn-primary" disabled={!qaReport.canExport} onClick={() => { setShowExportModal(false); handlePushToVideoEditor(); }}>
+              <button type="button" className="btn btn-secondary" disabled={!qaReport.canExport || isExportingVideo} onClick={() => { setShowExportModal(false); handlePushToVideoEditor(); }}>
                 <Film size={15} /> Assemble &amp; Render MP4 in Video Editor
               </button>
             )}

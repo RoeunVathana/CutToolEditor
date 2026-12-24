@@ -191,6 +191,15 @@ export function computeRetryBackoffMs(attempt: number, baseMs = 500, maxMs = 120
 }
 
 /**
+ * Estimates natural Khmer spoken duration in milliseconds by counting
+ * base characters (excluding Khmer combining vowel/coeng marks U+17B6-U+17DD).
+ */
+export function estimateKhmerSpeechMs(text: string): number {
+  const baseChars = (text || '').replace(/[\u17B6-\u17DD\s]/g, '').length;
+  return Math.max(900, Math.round(baseChars * 78));
+}
+
+/**
  * Pre-Export Quality Assurance Gate (Section 20):
  * Blocks export on critical FAILED checks, warns on non-critical issues.
  */
@@ -260,7 +269,7 @@ export function runDramaQaGate(params: {
 
   // 5. Audio Duration Fit (Speed-up Check)
   const overSpeed = subtitles.filter((s) => {
-    const estMs = Math.max(1000, s.translated_text.length * 65);
+    const estMs = estimateKhmerSpeechMs(s.translated_text);
     return computeAudioDurationFit(s.end_ms - s.start_ms, estMs, maxSpeedUp).mode === 'needs_review';
   });
   items.push({
