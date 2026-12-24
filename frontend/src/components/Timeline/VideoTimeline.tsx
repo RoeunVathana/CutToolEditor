@@ -4,7 +4,6 @@ import {
   ArrowLeftToLine,
   ArrowRightToLine,
   Captions,
-  Clapperboard,
   Clock,
   Copy,
   Download,
@@ -13,33 +12,24 @@ import {
   Loader2,
   Magnet,
   Maximize2,
-  Mic,
   Minimize2,
   MousePointer2,
   Music,
   Pause,
   Play,
   Plus,
-  QrCode,
   Redo2,
   RotateCcw,
   Scissors,
-  Search,
   SkipBack,
-  Sliders,
   Snowflake,
   Sparkles,
-  Square,
-  Star,
-  Sticker,
   Trash2,
-  Type,
   Undo2,
   Upload,
   Video,
   Volume2,
   VolumeX,
-  Wand2,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -63,23 +53,15 @@ import { createImmutableExportSnapshot } from '../../services/exportService';
 import {
   apiPost,
   resolveSongAudioUrl,
-  searchStudioAssets,
-  searchStudioSongs,
-  type StudioLibraryAsset,
   type StudioSongItem,
 } from '../../services/apiClient';
 import {
   combineStageFilterAndEffect,
   formatSongDuration,
-  getCategoryCoverGradient,
-  loadCreativeFavorites,
-  SONG_CATEGORIES,
-  toggleCreativeFavorite,
   VIDEO_EFFECT_PRESETS,
-  VIDEO_FILTER_PRESETS,
-  type EffectCategory,
-  type FilterCategory,
+  type VideoTextTemplate,
 } from '../../data/videoCreativeLibrary';
+import { CapCutMediaHub } from './CapCutMediaHub';
 import { buildWavMixBuffer, parseSubtitles } from '../../utils/subtitleParser';
 import { isTextInputTarget } from '../../utils/keyboardHelpers';
 import {
@@ -128,13 +110,6 @@ interface VideoTimelineProps {
   onChangeEditorState?: (state: EditorState) => void;
   onAddExportSnapshot?: (snapshot: ExportSnapshot) => void;
 }
-
-const SFX_PRESETS = [
-  { name: 'Whoosh Transition', dur: 1.0, color: '#06b6d4' },
-  { name: 'Pop Notification', dur: 0.7, color: '#14b8a6' },
-  { name: 'Sparkle Chime', dur: 1.4, color: '#0ea5e9' },
-  { name: 'Cinematic Riser', dur: 2.0, color: '#38bdf8' },
-];
 
 const TRANSITIONS: Array<{ id: ClipTransition; label: string }> = [
   { id: 'none', label: 'Cut' },
@@ -388,96 +363,9 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   }, [theaterMode]);
   const [stageFilterId, setStageFilterId] = useState('none');
   const [stageEffectId, setStageEffectId] = useState('none');
-  const [leftDockTab, setLeftDockTab] = useState<
-    'media' | 'audio' | 'stickers' | 'effects' | 'filters' | 'animate'
-  >(() => (focusMode === 'audio' ? 'audio' : 'media'));
-  const [studioStickers, setStudioStickers] = useState<StudioLibraryAsset[]>([]);
-  const [stickerQuery, setStickerQuery] = useState('');
-  const [stickerCat, setStickerCat] = useState<string>('all');
-  const [studioSongs, setStudioSongs] = useState<StudioSongItem[]>([]);
-  const [songQuery, setSongQuery] = useState('');
-  const [songCat, setSongCat] = useState<string>('all');
-  const [previewingSongId, setPreviewingSongId] = useState<string | null>(null);
-  const songPreviewAudioRef = useRef<HTMLAudioElement | null>(null);
-  const [effectQuery, setEffectQuery] = useState('');
-  const [effectCat, setEffectCat] = useState<EffectCategory>('All');
-  const [filterQuery, setFilterQuery] = useState('');
-  const [filterCat, setFilterCat] = useState<FilterCategory>('All');
-  const [creativeFavs, setCreativeFavs] = useState<string[]>(loadCreativeFavorites);
-  const [videoQrInput, setVideoQrInput] = useState('https://cuttool.studio');
   const [isDraggingMedia, setIsDraggingMedia] = useState(false);
 
-  const handleToggleFav = (key: string) => {
-    setCreativeFavs((prev) => toggleCreativeFavorite(prev, key));
-  };
-
-  useEffect(() => {
-    if (leftDockTab !== 'stickers') return;
-    let active = true;
-    const t = setTimeout(() => {
-      void searchStudioAssets(stickerQuery, stickerCat === 'favorites' ? 'all' : stickerCat)
-        .then((res) => {
-          if (active) setStudioStickers(res.assets || []);
-        })
-        .catch(() => {});
-    }, 150);
-    return () => {
-      active = false;
-      clearTimeout(t);
-    };
-  }, [leftDockTab, stickerQuery, stickerCat]);
-
-  useEffect(() => {
-    if (leftDockTab !== 'audio') return;
-    let active = true;
-    const t = setTimeout(() => {
-      void searchStudioSongs(songQuery, songCat === 'favorites' ? 'all' : songCat)
-        .then((res) => {
-          if (active) setStudioSongs(res.songs || []);
-        })
-        .catch(() => {});
-    }, 150);
-    return () => {
-      active = false;
-      clearTimeout(t);
-    };
-  }, [leftDockTab, songQuery, songCat]);
-
-  useEffect(() => {
-    return () => {
-      if (songPreviewAudioRef.current) {
-        songPreviewAudioRef.current.pause();
-        songPreviewAudioRef.current = null;
-      }
-    };
-  }, []);
-
-  const handleToggleSongPreview = (song: StudioSongItem) => {
-    if (previewingSongId === song.id && songPreviewAudioRef.current) {
-      songPreviewAudioRef.current.pause();
-      setPreviewingSongId(null);
-      return;
-    }
-    if (songPreviewAudioRef.current) {
-      songPreviewAudioRef.current.pause();
-    }
-    const audio = new Audio(resolveSongAudioUrl(song.audioUrl));
-    audio.crossOrigin = 'anonymous';
-    audio.onended = () => setPreviewingSongId(null);
-    audio.onerror = () => {
-      setPreviewingSongId(null);
-      flashCutNotice(`Could not audition "${song.title}".`);
-    };
-    songPreviewAudioRef.current = audio;
-    setPreviewingSongId(song.id);
-    void audio.play().catch(() => setPreviewingSongId(null));
-  };
-
   const handleAddStudioSongToTimeline = (song: StudioSongItem) => {
-    if (songPreviewAudioRef.current) {
-      songPreviewAudioRef.current.pause();
-      setPreviewingSongId(null);
-    }
     const targetTrack: VideoClip['track'] = song.isSfx || song.category === 'sfx' ? 'sfx' : 'audio';
     const trackEnd = clips
       .filter((c) => c.track === targetTrack)
@@ -502,6 +390,28 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     setSelectedClipId(nextClip.id);
     setInspectorTab('clip');
     flashCutNotice(`Added "${song.title}" onto ${targetTrack === 'sfx' ? 'Sound FX' : 'Audio'} track!`);
+  };
+
+  const handleAddStyledText = (tpl: VideoTextTemplate) => {
+    const startSec = Number(playhead.toFixed(1));
+    const nextClip: VideoClip = {
+      id: `clip-txt-${Date.now()}`,
+      name: tpl.label,
+      track: 'text',
+      startSec,
+      durationSec: 4,
+      color: '#ec4899',
+      label: tpl.sampleText,
+      overlayPlacement: tpl.placement,
+      overlayScale: tpl.scale,
+      overlayFontFamily: tpl.fontFamily,
+      overlayColor: tpl.color,
+      overlayAnimation: tpl.overlayAnimation,
+    };
+    commitClips([...clips, nextClip]);
+    setSelectedClipId(nextClip.id);
+    setInspectorTab('clip');
+    flashCutNotice(`Added "${tpl.label}" title onto Overlay track!`);
   };
   const [selectedClipId, setSelectedClipId] = useState<string | null>(clips[0]?.id || null);
   const [pxPerSec, setPxPerSec] = useState(TIMELINE_DEFAULT_PX_PER_SEC);
@@ -1234,11 +1144,12 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     flashCutNotice(`Added "${name}" sticker overlay onto video at ${formatTimecode(playhead)}.`);
   };
 
-  const handleAddVideoQrOverlay = async () => {
+  const handleAddVideoQrOverlay = async (qrText: string) => {
+    const cleanText = qrText.trim() || 'https://cuttool.studio';
     try {
-      const qrDataUrl = await generateScannableQrDataUrl(videoQrInput, '#0F172A', '#FFFFFF');
+      const qrDataUrl = await generateScannableQrDataUrl(cleanText, '#0F172A', '#FFFFFF');
       handleAddOverlaySticker(
-        `QR: ${videoQrInput.replace(/^https?:\/\//, '').slice(0, 18) || 'Scan'}`,
+        `QR: ${cleanText.replace(/^https?:\/\//, '').slice(0, 18) || 'Scan'}`,
         qrDataUrl,
         'bottom-right'
       );
@@ -1920,854 +1831,76 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
       <div style={{ display: 'flex', flex: 1, overflow: 'hidden', minHeight: 0 }}>
         {/* Left Creative Media Hub: Media | Audio | Stickers | Effects | Filters | Animate */}
         {!theaterMode && (
-        <aside
-          className="video-left-dock"
-          style={{
-            width: 282,
-            borderRight: '1px solid var(--border)',
-            background: 'var(--bg-panel)',
-            display: 'flex',
-            flexDirection: 'column',
-            overflow: 'hidden',
-            flexShrink: 0,
-          }}
-        >
-          <div style={{ padding: '8px 8px 8px', borderBottom: '1px solid var(--border)' }}>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(3, 1fr)',
-                gap: 4,
-                background: 'rgba(255,255,255,0.03)',
-                border: '1px solid var(--border)',
-                borderRadius: 10,
-                padding: 3,
-              }}
-            >
-              {(
-                [
-                  { id: 'media', label: 'Media', icon: <Film size={11} /> },
-                  { id: 'audio', label: 'Audio', icon: <Music size={11} /> },
-                  { id: 'stickers', label: 'Stickers', icon: <Sticker size={11} /> },
-                  { id: 'effects', label: 'Effects', icon: <Sparkles size={11} /> },
-                  { id: 'filters', label: 'Filters', icon: <Sliders size={11} /> },
-                  { id: 'animate', label: 'Animate', icon: <Wand2 size={11} /> },
-                ] as const
-              ).map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  className={`pill-tab${leftDockTab === t.id ? ' active' : ''}`}
-                  style={{ fontSize: 10.5, padding: '5px 3px', justifyContent: 'center' }}
-                  onClick={() => setLeftDockTab(t.id)}
-                >
-                  {t.icon} {t.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div style={{ flex: 1, overflowY: 'auto', padding: 10, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {leftDockTab === 'media' ? (
-              <>
-                <label className="btn btn-primary btn-sm" style={{ width: '100%', cursor: 'pointer', padding: '8px 10px' }}>
-                  <Upload size={13} /> Import Videos / Audio / Photos
-                  <input
-                    type="file"
-                    multiple
-                    accept="video/*,audio/*,image/*"
-                    hidden
-                    onChange={handleUploadTimelineMedia}
-                  />
-                </label>
-
-                <div style={{ display: 'grid', gridTemplateColumns: onInsertCanvasScene ? '1fr 1fr' : '1fr', gap: 6 }}>
-                  <button
-                    className={isRecordingMic ? 'btn btn-danger btn-sm' : 'btn btn-ai btn-sm'}
-                    style={{ fontSize: 11, padding: '7px 6px' }}
-                    onClick={() => void handleToggleMicRecord()}
-                    title="Record real voiceover audio from your microphone onto the Audio track"
-                  >
-                    {isRecordingMic ? (
-                      <>
-                        <Square size={11} fill="currentColor" /> {micRecordSec.toFixed(1)}s
-                      </>
-                    ) : (
-                      <>
-                        <Mic size={12} color="var(--accent)" /> Record Mic
-                      </>
-                    )}
-                  </button>
-                  {onInsertCanvasScene && (
-                    <button
-                      className="btn btn-secondary btn-sm"
-                      style={{ fontSize: 11, padding: '7px 6px' }}
-                      onClick={onInsertCanvasScene}
-                      title="Capture your current Design Mode canvas page and add it as a Video scene"
-                    >
-                      <Plus size={12} color="var(--accent-secondary)" /> Canvas Page
-                    </button>
-                  )}
-                </div>
-
-                <div className="panel-section">
-                  <div className="panel-title">Quick Add to Tracks</div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                    <button className="btn btn-secondary btn-sm" onClick={() => handleAddClip('video')}>
-                      <Film size={12} color="#818cf8" /> Scene
-                    </button>
-                    <button className="btn btn-secondary btn-sm" onClick={() => handleAddClip('text')}>
-                      <Type size={12} color="#f472b6" /> Title
-                    </button>
-                    <button className="btn btn-secondary btn-sm" onClick={() => handleAddClip('caption')}>
-                      <Captions size={12} color="#fbbf24" /> Subtitle
-                    </button>
-                    <button className="btn btn-secondary btn-sm" onClick={() => handleAddClip('audio')}>
-                      <Music size={12} color="#34d399" /> Music
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-ai btn-sm"
-                    style={{ width: '100%', fontSize: 11, marginTop: 4 }}
-                    onClick={handleAddCreditsRoll}
-                    title="Add animated scrolling Cinema End Credits onto the timeline"
-                  >
-                    <Clapperboard size={12} color="var(--accent)" /> + Add Credits Roll Animation
-                  </button>
-                </div>
-
-                <div className="panel-section">
-                  <div className="panel-title">
-                    <span>CapCut Shortcuts</span>
-                    <span className="badge" style={{ fontSize: 9.5 }}>Fast Cut</span>
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '4px 8px', fontSize: 11, color: 'var(--text-secondary)' }}>
-                    <span>Blade / Razor Cut</span><kbd className="badge" style={{ fontFamily: 'var(--mono)' }}>B</kbd>
-                    <span>Split at Playhead</span><kbd className="badge" style={{ fontFamily: 'var(--mono)' }}>S</kbd>
-                    <span>Trim Left / Right</span><kbd className="badge" style={{ fontFamily: 'var(--mono)' }}>Q / W</kbd>
-                    <span>Freeze Frame</span><kbd className="badge" style={{ fontFamily: 'var(--mono)' }}>F</kbd>
-                    <span>Ripple Delete</span><kbd className="badge" style={{ fontFamily: 'var(--mono)' }}>⇧Del</kbd>
-                    <span>Drag Clip Edges</span><span style={{ color: 'var(--accent)', fontSize: 10.5 }}>Trim</span>
-                  </div>
-                </div>
-
-                <div className="panel-section">
-                  <div className="panel-title">
-                    <span>Audio/Sub History</span>
-                    <span className="badge" style={{ fontFamily: 'var(--mono)', fontSize: 10 }}>
-                      {history.past.length}
-                    </span>
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                    <button
-                      className="btn btn-secondary btn-sm"
-                      disabled={!canUndo}
-                      onClick={undo}
-                      title="Undo Audio/Caption Edit"
-                    >
-                      <Undo2 size={12} /> Undo
-                    </button>
-                    <button
-                      className="btn btn-secondary btn-sm"
-                      disabled={!canRedo}
-                      onClick={redo}
-                      title="Redo Audio/Caption Edit"
-                    >
-                      <Redo2 size={12} /> Redo
-                    </button>
-                  </div>
-                  {latestExport && (
-                    <button
-                      className="btn btn-ghost btn-sm"
-                      disabled={!isDraftModifiedSinceExport}
-                      onClick={resetToLastExport}
-                      style={{ width: '100%', fontSize: 11 }}
-                    >
-                      <RotateCcw size={12} /> Reset to Export v{latestExport.version}
-                    </button>
-                  )}
-                  <div
-                    className="badge"
-                    style={{
-                      justifyContent: 'center',
-                      background: isDraftModifiedSinceExport
-                        ? 'rgba(245, 158, 11, 0.14)'
-                        : 'rgba(154, 242, 193, 0.12)',
-                      color: isDraftModifiedSinceExport ? 'var(--warning)' : 'var(--accent)',
-                    }}
-                  >
-                    {isDraftModifiedSinceExport
-                      ? 'Draft · Unexported changes'
-                      : latestExport
-                        ? `Synced with Export v${latestExport.version}`
-                        : 'Initial Draft'}
-                  </div>
-                </div>
-              </>
-            ) : leftDockTab === 'audio' ? (
-              <>
-                {/* CapCut-Style PostgreSQL Song & SFX Audio Library */}
-                <div style={{ position: 'relative' }}>
-                  <Search
-                    size={12}
-                    style={{
-                      position: 'absolute',
-                      left: 9,
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      color: 'var(--text-muted)',
-                    }}
-                  />
-                  <input
-                    className="input"
-                    value={songQuery}
-                    onChange={(e) => setSongQuery(e.target.value)}
-                    placeholder="Search songs, artists, vlog, chill…"
-                    style={{ paddingLeft: 28, fontSize: 11.5, paddingTop: 6, paddingBottom: 6 }}
-                  />
-                </div>
-
-                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                  {SONG_CATEGORIES.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      className={`aurora-chip${songCat === c.id ? ' active' : ''}`}
-                      style={{ fontSize: 10, padding: '3px 8px' }}
-                      onClick={() => setSongCat(c.id)}
-                    >
-                      {c.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-                  {studioSongs
-                    .filter((s) =>
-                      songCat === 'favorites' ? creativeFavs.includes(`song:${s.id}`) : true
-                    )
-                    .map((song) => {
-                      const isPrev = previewingSongId === song.id;
-                      const isFav = creativeFavs.includes(`song:${song.id}`);
-                      return (
-                        <div
-                          key={song.id}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 8,
-                            padding: 7,
-                            borderRadius: 11,
-                            background: isPrev
-                              ? 'rgba(154, 242, 193, 0.1)'
-                              : 'rgba(255, 255, 255, 0.03)',
-                            border: isPrev
-                              ? '1px solid rgba(154, 242, 193, 0.42)'
-                              : '1px solid var(--border)',
-                          }}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => handleToggleSongPreview(song)}
-                            title={isPrev ? 'Pause song preview' : 'Play song preview'}
-                            style={{
-                              position: 'relative',
-                              width: 38,
-                              height: 38,
-                              borderRadius: 9,
-                              border: 'none',
-                              cursor: 'pointer',
-                              flexShrink: 0,
-                              padding: 0,
-                              overflow: 'hidden',
-                              background: song.coverUrl
-                                ? `url(${song.coverUrl}) center/cover`
-                                : getCategoryCoverGradient(song.category),
-                              display: 'grid',
-                              placeItems: 'center',
-                            }}
-                          >
-                            <span
-                              style={{
-                                width: 22,
-                                height: 22,
-                                borderRadius: '50%',
-                                background: 'rgba(6, 10, 18, 0.72)',
-                                display: 'grid',
-                                placeItems: 'center',
-                                color: '#FFFFFF',
-                              }}
-                            >
-                              {isPrev ? <Pause size={11} /> : <Play size={11} />}
-                            </span>
-                          </button>
-
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div
-                              style={{
-                                fontSize: 11.5,
-                                fontWeight: 700,
-                                color: '#F8FAFC',
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                              }}
-                            >
-                              {song.title}
-                            </div>
-                            <div
-                              style={{
-                                fontSize: 10,
-                                color: 'var(--text-muted)',
-                                fontFamily: 'var(--mono)',
-                              }}
-                            >
-                              {song.artist} · {formatSongDuration(song.durationSec)}
-                            </div>
-                          </div>
-
-                          <button
-                            type="button"
-                            className="icon-btn"
-                            style={{ width: 24, height: 24, color: isFav ? '#FACC15' : 'var(--text-muted)' }}
-                            onClick={() => handleToggleFav(`song:${song.id}`)}
-                            title={isFav ? 'Remove from favorites' : 'Save to favorites'}
-                          >
-                            <Star size={12} fill={isFav ? '#FACC15' : 'none'} />
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-primary btn-sm"
-                            style={{ padding: '4px 7px', fontSize: 10.5 }}
-                            onClick={() => handleAddStudioSongToTimeline(song)}
-                            title="Add song onto timeline"
-                          >
-                            <Plus size={12} />
-                          </button>
-                        </div>
-                      );
-                    })}
-                  {studioSongs.filter((s) =>
-                    songCat === 'favorites' ? creativeFavs.includes(`song:${s.id}`) : true
-                  ).length === 0 && (
-                    <div style={{ padding: 14, textAlign: 'center', fontSize: 11, color: 'var(--text-muted)' }}>
-                      No songs match this filter. Admins can upload MP3/WAV tracks in Admin → Songs &amp; Audio.
-                    </div>
-                  )}
-                </div>
-
-                <label className="btn btn-secondary btn-sm" style={{ width: '100%', cursor: 'pointer', fontSize: 11 }}>
-                  <Upload size={12} /> Import Song from PC (MP3/WAV)
-                  <input
-                    type="file"
-                    multiple
-                    accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac"
-                    hidden
-                    onChange={handleUploadTimelineMedia}
-                  />
-                </label>
-              </>
-            ) : leftDockTab === 'stickers' ? (
-              <>
-                <div style={{ position: 'relative' }}>
-                  <Search
-                    size={12}
-                    style={{
-                      position: 'absolute',
-                      left: 9,
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      color: 'var(--text-muted)',
-                    }}
-                  />
-                  <input
-                    className="input"
-                    value={stickerQuery}
-                    onChange={(e) => setStickerQuery(e.target.value)}
-                    placeholder="Search stickers, icons, badges…"
-                    style={{ paddingLeft: 28, fontSize: 11.5, paddingTop: 6, paddingBottom: 6 }}
-                  />
-                </div>
-
-                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                  {[
-                    ['all', 'All'],
-                    ['favorites', '★ Favs'],
-                    ['icon', 'Icons'],
-                    ['badge', 'Badges'],
-                    ['logo', 'Logos'],
-                    ['image', 'Images'],
-                  ].map(([id, lbl]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      className={`aurora-chip${stickerCat === id ? ' active' : ''}`}
-                      style={{ fontSize: 10, padding: '3px 8px' }}
-                      onClick={() => setStickerCat(id)}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 }}>
-                  {studioStickers
-                    .filter((item) =>
-                      stickerCat === 'favorites' ? creativeFavs.includes(`sticker:${item.id}`) : true
-                    )
-                    .slice(0, 20)
-                    .map((item) => {
-                      const isFav = creativeFavs.includes(`sticker:${item.id}`);
-                      return (
-                        <div
-                          key={item.id}
-                          className="asset-tile"
-                          style={{ padding: 5, gap: 4, position: 'relative' }}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => handleToggleFav(`sticker:${item.id}`)}
-                            title={isFav ? 'Unfavorite sticker' : 'Favorite sticker'}
-                            style={{
-                              position: 'absolute',
-                              top: 6,
-                              right: 6,
-                              zIndex: 3,
-                              width: 20,
-                              height: 20,
-                              borderRadius: 999,
-                              border: 'none',
-                              background: 'rgba(6, 10, 18, 0.72)',
-                              color: isFav ? '#FACC15' : '#CBD5E1',
-                              display: 'grid',
-                              placeItems: 'center',
-                              cursor: 'pointer',
-                              padding: 0,
-                            }}
-                          >
-                            <Star size={10} fill={isFav ? '#FACC15' : 'none'} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleAddOverlaySticker(item.name, item.dataUrl, 'top-right')}
-                            title={`Add "${item.name}" overlay onto video`}
-                            style={{
-                              width: '100%',
-                              border: 'none',
-                              background: 'transparent',
-                              padding: 0,
-                              cursor: 'pointer',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: 4,
-                              color: 'inherit',
-                            }}
-                          >
-                            <div className="asset-preview-well" style={{ height: 52, padding: 6 }}>
-                              <img
-                                src={item.dataUrl}
-                                alt={item.name}
-                                style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
-                              />
-                            </div>
-                            <span
-                              style={{
-                                width: '100%',
-                                fontSize: 9.5,
-                                fontWeight: 600,
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                              }}
-                            >
-                              {item.name}
-                            </span>
-                          </button>
-                        </div>
-                      );
-                    })}
-                </div>
-
-                <label className="btn btn-primary btn-sm" style={{ width: '100%', cursor: 'pointer' }}>
-                  <Upload size={12} /> Add Logo / PIP Photo Overlay
-                  <input
-                    type="file"
-                    accept="image/*"
-                    hidden
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      e.target.value = '';
-                      if (!f) return;
-                      const reader = new FileReader();
-                      reader.onload = () => {
-                        handleAddOverlaySticker(
-                          f.name.replace(/\.[^.]+$/, ''),
-                          String(reader.result || ''),
-                          'center'
-                        );
-                      };
-                      reader.readAsDataURL(f);
-                    }}
-                  />
-                </label>
-
-                <div className="panel-section">
-                  <div className="panel-title">
-                    <span>Scannable Video QR</span>
-                    <QrCode size={12} color="var(--accent)" />
-                  </div>
-                  <input
-                    className="input"
-                    value={videoQrInput}
-                    onChange={(e) => setVideoQrInput(e.target.value)}
-                    placeholder="https://t.me/yourshop"
-                    style={{ fontSize: 11.5, padding: '6px 8px' }}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-ai btn-sm"
-                    style={{ width: '100%', fontSize: 11 }}
-                    onClick={() => void handleAddVideoQrOverlay()}
-                  >
-                    <QrCode size={12} color="var(--accent)" /> Add QR onto Video
-                  </button>
-                </div>
-              </>
-            ) : leftDockTab === 'effects' ? (
-              <>
-                {/* CapCut-Style Video Effects Grid */}
-                <div style={{ position: 'relative' }}>
-                  <Search
-                    size={12}
-                    style={{
-                      position: 'absolute',
-                      left: 9,
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      color: 'var(--text-muted)',
-                    }}
-                  />
-                  <input
-                    className="input"
-                    value={effectQuery}
-                    onChange={(e) => setEffectQuery(e.target.value)}
-                    placeholder="Search video effects (Retro, Neon)…"
-                    style={{ paddingLeft: 28, fontSize: 11.5, paddingTop: 6, paddingBottom: 6 }}
-                  />
-                </div>
-
-                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                  {(['All', 'Favorites', 'Trending', 'Light', 'Retro', 'Glitch', 'Frame'] as EffectCategory[]).map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      className={`aurora-chip${effectCat === c ? ' active' : ''}`}
-                      style={{ fontSize: 10, padding: '3px 8px' }}
-                      onClick={() => setEffectCat(c)}
-                    >
-                      {c === 'Favorites' ? '★ Favs' : c}
-                    </button>
-                  ))}
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 7 }}>
-                  {VIDEO_EFFECT_PRESETS.filter((ef) => {
-                    if (effectCat === 'Favorites' && !creativeFavs.includes(`effect:${ef.id}`)) return false;
-                    if (effectCat !== 'All' && effectCat !== 'Favorites' && ef.category !== effectCat) return false;
-                    if (effectQuery.trim() && !ef.label.toLowerCase().includes(effectQuery.trim().toLowerCase())) return false;
-                    return true;
-                  }).map((ef) => {
-                    const active = stageEffectId === ef.id;
-                    const isFav = creativeFavs.includes(`effect:${ef.id}`);
-                    return (
-                      <div
-                        key={ef.id}
-                        style={{
-                          position: 'relative',
-                          borderRadius: 11,
-                          padding: 5,
-                          background: active ? 'rgba(154, 242, 193, 0.14)' : 'rgba(255,255,255,0.03)',
-                          border: active ? '1.5px solid var(--accent)' : '1px solid var(--border)',
-                        }}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => handleToggleFav(`effect:${ef.id}`)}
-                          title={isFav ? 'Unfavorite effect' : 'Favorite effect'}
-                          style={{
-                            position: 'absolute',
-                            top: 8,
-                            right: 8,
-                            zIndex: 3,
-                            width: 20,
-                            height: 20,
-                            borderRadius: 999,
-                            border: 'none',
-                            background: 'rgba(6, 10, 18, 0.68)',
-                            color: isFav ? '#FACC15' : '#CBD5E1',
-                            display: 'grid',
-                            placeItems: 'center',
-                            cursor: 'pointer',
-                            padding: 0,
-                          }}
-                        >
-                          <Star size={10} fill={isFav ? '#FACC15' : 'none'} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setStageEffectId(ef.id);
-                            flashCutNotice(`Video Effect: ${ef.label}`);
-                          }}
-                          style={{
-                            width: '100%',
-                            border: 'none',
-                            background: 'transparent',
-                            padding: 0,
-                            cursor: 'pointer',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 5,
-                            color: 'inherit',
-                          }}
-                        >
-                          <div
-                            style={{
-                              width: '100%',
-                              height: 54,
-                              borderRadius: 8,
-                              background: ef.previewGradient,
-                              display: 'grid',
-                              placeItems: 'center',
-                              border: ef.overlayStyle === 'star-frame'
-                                ? '2px dashed #FDE68A'
-                                : ef.overlayStyle === 'neon-border'
-                                  ? '2px solid #9AF2C1'
-                                  : '1px solid rgba(255,255,255,0.12)',
-                            }}
-                          >
-                            <Sparkles size={16} color={ef.accentColor} />
-                          </div>
-                          <span style={{ fontSize: 10.5, fontWeight: 700, textAlign: 'center' }}>
-                            {ef.label}
-                          </span>
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </>
-            ) : leftDockTab === 'filters' ? (
-              <>
-                {/* CapCut-Style Color Grading Filters Grid */}
-                <div style={{ position: 'relative' }}>
-                  <Search
-                    size={12}
-                    style={{
-                      position: 'absolute',
-                      left: 9,
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      color: 'var(--text-muted)',
-                    }}
-                  />
-                  <input
-                    className="input"
-                    value={filterQuery}
-                    onChange={(e) => setFilterQuery(e.target.value)}
-                    placeholder="Search color filters (Warm, Cinema)…"
-                    style={{ paddingLeft: 28, fontSize: 11.5, paddingTop: 6, paddingBottom: 6 }}
-                  />
-                </div>
-
-                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                  {(['All', 'Favorites', 'Featured', 'Cinema', 'Warm', 'Cool', 'Retro', 'Mono'] as FilterCategory[]).map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      className={`aurora-chip${filterCat === c ? ' active' : ''}`}
-                      style={{ fontSize: 10, padding: '3px 8px' }}
-                      onClick={() => setFilterCat(c)}
-                    >
-                      {c === 'Favorites' ? '★ Favs' : c}
-                    </button>
-                  ))}
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 7 }}>
-                  {VIDEO_FILTER_PRESETS.filter((f) => {
-                    if (filterCat === 'Favorites' && !creativeFavs.includes(`filter:${f.id}`)) return false;
-                    if (filterCat !== 'All' && filterCat !== 'Favorites' && f.category !== filterCat) return false;
-                    if (filterQuery.trim() && !f.label.toLowerCase().includes(filterQuery.trim().toLowerCase())) return false;
-                    return true;
-                  }).map((f) => {
-                    const active = stageFilterId === f.id;
-                    const isFav = creativeFavs.includes(`filter:${f.id}`);
-                    return (
-                      <div
-                        key={f.id}
-                        style={{
-                          position: 'relative',
-                          borderRadius: 11,
-                          padding: 5,
-                          background: active ? 'rgba(154, 242, 193, 0.14)' : 'rgba(255,255,255,0.03)',
-                          border: active ? '1.5px solid var(--accent)' : '1px solid var(--border)',
-                        }}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => handleToggleFav(`filter:${f.id}`)}
-                          title={isFav ? 'Unfavorite filter' : 'Favorite filter'}
-                          style={{
-                            position: 'absolute',
-                            top: 8,
-                            right: 8,
-                            zIndex: 3,
-                            width: 20,
-                            height: 20,
-                            borderRadius: 999,
-                            border: 'none',
-                            background: 'rgba(6, 10, 18, 0.68)',
-                            color: isFav ? '#FACC15' : '#CBD5E1',
-                            display: 'grid',
-                            placeItems: 'center',
-                            cursor: 'pointer',
-                            padding: 0,
-                          }}
-                        >
-                          <Star size={10} fill={isFav ? '#FACC15' : 'none'} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setStageFilterId(f.id);
-                            flashCutNotice(`Color Filter: ${f.label}`);
-                          }}
-                          style={{
-                            width: '100%',
-                            border: 'none',
-                            background: 'transparent',
-                            padding: 0,
-                            cursor: 'pointer',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 5,
-                            color: 'inherit',
-                          }}
-                        >
-                          <div
-                            style={{
-                              width: '100%',
-                              height: 52,
-                              borderRadius: 8,
-                              background: f.previewGradient,
-                              filter: f.css !== 'none' ? f.css : undefined,
-                              border: '1px solid rgba(255,255,255,0.12)',
-                            }}
-                          />
-                          <span style={{ fontSize: 10.5, fontWeight: 700, textAlign: 'center' }}>
-                            {f.label}
-                          </span>
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="panel-section">
-                  <div className="panel-title">
-                    <span>Cut &amp; Scene Animations</span>
-                    <Sparkles size={12} color="var(--accent)" />
-                  </div>
-                  <div style={{ fontSize: 10.5, color: 'var(--text-muted)', lineHeight: 1.4 }}>
-                    Apply animated transitions when switching scenes or slices ({videoCutJunctions.length} cut
-                    {videoCutJunctions.length === 1 ? '' : 's'} detected).
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
-                    {TRANSITIONS.filter((t) => t.id !== 'none').map((tr) => {
-                      const targetVid =
-                        selectedClip?.track === 'video'
-                          ? selectedClip
-                          : activeVideoClip || clips.find((c) => c.track === 'video');
-                      const isActive = (targetVid?.transition || 'none') === tr.id;
-                      return (
-                        <button
-                          key={tr.id}
-                          type="button"
-                          className={isActive ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
-                          style={{ fontSize: 10.5, padding: '5px 4px' }}
-                          onClick={() => {
-                            if (!targetVid) {
-                              flashCutNotice('Add or select a video scene first.');
-                              return;
-                            }
-                            const nextDur = targetVid.transitionDurationSec ?? 0.65;
-                            const updated = { ...targetVid, transition: tr.id, transitionDurationSec: nextDur };
-                            commitClips(clips.map((c) => (c.id === targetVid.id ? updated : c)));
-                            handlePreviewClipAnimation(updated);
-                          }}
-                        >
-                          {tr.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div style={{ display: 'flex', gap: 5 }}>
-                    <button
-                      type="button"
-                      className="btn btn-ai btn-sm"
-                      style={{ flex: 1, fontSize: 10.5 }}
-                      onClick={handleAddCreditsRoll}
-                    >
-                      <Clapperboard size={12} color="var(--accent)" /> Credits Roll
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      style={{ flex: 1, fontSize: 10.5 }}
-                      onClick={() => {
-                        const targetVid =
-                          selectedClip?.track === 'video'
-                            ? selectedClip
-                            : activeVideoClip || clips.find((c) => c.track === 'video');
-                        if (!targetVid) return;
-                        handleApplyTransitionToAllCuts(targetVid);
-                      }}
-                    >
-                      All Cuts
-                    </button>
-                  </div>
-                </div>
-
-                <div className="panel-section">
-                  <div className="panel-title">1-Click Sound Effects</div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                    {SFX_PRESETS.map((sfx) => (
-                      <button
-                        key={sfx.name}
-                        className="btn btn-secondary btn-sm"
-                        style={{ justifyContent: 'space-between', fontSize: 11.5 }}
-                        onClick={() => {
-                          audioEngine.unlock();
-                          audioEngine.triggerSfx(sfx.name, 0.75);
-                          handleAddClip('sfx', sfx.name, sfx.dur, sfx.color);
-                        }}
-                      >
-                        <span>+ {sfx.name}</span>
-                        <span style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--text-muted)' }}>
-                          {sfx.dur}s
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
-        </aside>
+          <CapCutMediaHub
+            initialTab={focusMode === 'audio' ? 'audio' : 'media'}
+            previewThumbSrc={activeVideoClip?.thumbnailSrc || clips.find((c) => c.track === 'video' && c.thumbnailSrc)?.thumbnailSrc}
+            stageFilterId={stageFilterId}
+            stageEffectId={stageEffectId}
+            activeTransitionId={
+              (selectedClip?.track === 'video'
+                ? selectedClip.transition
+                : activeVideoClip?.transition) || 'none'
+            }
+            cutJunctionCount={videoCutJunctions.length}
+            isRecordingMic={isRecordingMic}
+            micRecordSec={micRecordSec}
+            canUndoHistory={canUndo}
+            canRedoHistory={canRedo}
+            historyCount={history.past.length}
+            isDraftModified={isDraftModifiedSinceExport}
+            latestExportVersion={latestExport?.version}
+            hasInsertCanvasScene={Boolean(onInsertCanvasScene)}
+            onSelectFilter={(id, label) => {
+              setStageFilterId(id);
+              flashCutNotice(`Color Filter: ${label}`);
+            }}
+            onSelectEffect={(id, label) => {
+              setStageEffectId(id);
+              flashCutNotice(`Video Effect: ${label}`);
+            }}
+            onApplyTransition={(trId) => {
+              const targetVid =
+                selectedClip?.track === 'video'
+                  ? selectedClip
+                  : activeVideoClip || clips.find((c) => c.track === 'video');
+              if (!targetVid) {
+                flashCutNotice('Add or select a video scene first.');
+                return;
+              }
+              const updated = {
+                ...targetVid,
+                transition: trId,
+                transitionDurationSec: targetVid.transitionDurationSec ?? 0.65,
+              };
+              commitClips(clips.map((c) => (c.id === targetVid.id ? updated : c)));
+              handlePreviewClipAnimation(updated);
+            }}
+            onApplyTransitionAllCuts={() => {
+              const targetVid =
+                selectedClip?.track === 'video'
+                  ? selectedClip
+                  : activeVideoClip || clips.find((c) => c.track === 'video');
+              if (targetVid) handleApplyTransitionToAllCuts(targetVid);
+            }}
+            onUploadFiles={handleUploadTimelineMedia}
+            onToggleMicRecord={() => void handleToggleMicRecord()}
+            onInsertCanvasScene={onInsertCanvasScene}
+            onQuickAddClip={handleAddClip}
+            onAddCreditsRoll={handleAddCreditsRoll}
+            onAddStyledText={handleAddStyledText}
+            onAddStickerOverlay={handleAddOverlaySticker}
+            onAddQrOverlay={handleAddVideoQrOverlay}
+            onAddSongToTimeline={handleAddStudioSongToTimeline}
+            onPlaySynthSfx={(name, dur, color) => {
+              audioEngine.unlock();
+              audioEngine.triggerSfx(name, 0.75);
+              handleAddClip('sfx', name, dur, color);
+            }}
+            onUndoHistory={undo}
+            onRedoHistory={redo}
+            onResetToLastExport={resetToLastExport}
+            onNotice={flashCutNotice}
+          />
         )}
 
         {/* Center Cinematic Video Preview Stage */}
