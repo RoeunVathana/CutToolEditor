@@ -300,3 +300,32 @@ export function runDramaQaGate(params: {
     items,
   };
 }
+
+/**
+ * Multi-Episode Combined Story Recap Merger:
+ * Merges multiple Chinese drama episodes into one chronological continuous timeline
+ * with offset timestamps and preserved episode attribution.
+ */
+export function mergeMultiEpisodeSegments(
+  episodes: Array<{ episodeLabel: string; durationMs: number; segments: DramaSubtitleSegment[] }>
+): { combinedSegments: DramaSubtitleSegment[]; totalDurationMs: number } {
+  const combinedSegments: DramaSubtitleSegment[] = [];
+  let offsetMs = 0;
+  let nextId = 1;
+
+  for (const ep of episodes) {
+    for (const seg of ep.segments) {
+      combinedSegments.push({
+        ...seg,
+        id: nextId++,
+        start_ms: seg.start_ms + offsetMs,
+        end_ms: seg.end_ms + offsetMs,
+        speaker: seg.speaker ? `[${ep.episodeLabel}] ${seg.speaker}` : ep.episodeLabel,
+      });
+    }
+    const epMax = ep.segments.reduce((m, s) => Math.max(m, s.end_ms), 0);
+    offsetMs += Math.max(ep.durationMs, epMax + 1000);
+  }
+
+  return { combinedSegments, totalDurationMs: offsetMs };
+}

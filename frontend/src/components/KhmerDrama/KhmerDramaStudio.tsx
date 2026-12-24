@@ -57,6 +57,7 @@ import {
   buildNarrationDirectorPlan,
   buildTriTextRepresentation,
   DEFAULT_PRONUNCIATION_RULES,
+  mergeMultiEpisodeSegments,
   runDramaQaGate,
 } from '../../utils/khmerDramaV2Engine';
 import { CutToolLogo } from '../Brand/CutToolLogo';
@@ -102,17 +103,51 @@ const DURATION_OPTIONS = [
   { label: '15 minutes', sec: 900 },
 ];
 
+const DRAMA_DRAFT_KEY = 'cuttool_khmer_drama_draft_v2';
+
+interface SavedDramaDraft {
+  projectTitle?: string;
+  seriesName?: string;
+  narrationStyle?: DramaNarrationStyle;
+  selectedVoice?: string;
+  targetDurationSec?: number;
+  aspectRatio?: DramaAspectRatio;
+  segments?: DramaSubtitleSegment[];
+  recapSegments?: DramaRecapSegment[];
+  mediaDurationMs?: number;
+}
+
+function loadSavedDramaDraft(): SavedDramaDraft | null {
+  try {
+    const raw = localStorage.getItem(DRAMA_DRAFT_KEY);
+    return raw ? (JSON.parse(raw) as SavedDramaDraft) : null;
+  } catch {
+    return null;
+  }
+}
+
 export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   onBack,
   onSendToVideoEditor,
 }) => {
+  const [initialDraft] = useState<SavedDramaDraft | null>(loadSavedDramaDraft);
   const [section, setSection] = useState<DramaSectionId>('recap');
-  const [projectTitle, setProjectTitle] = useState('The Hidden Heir · 隐藏继承人 Ep.01');
-  const [seriesName, setSeriesName] = useState('The Hidden Heir');
-  const [narrationStyle, setNarrationStyle] = useState<DramaNarrationStyle>('Cinematic');
-  const [selectedVoice, setSelectedVoice] = useState<string>('km-KH-PisethNeural');
-  const [targetDurationSec, setTargetDurationSec] = useState<number>(480);
-  const [aspectRatio, setAspectRatio] = useState<DramaAspectRatio>('9:16');
+  const [projectTitle, setProjectTitle] = useState(
+    initialDraft?.projectTitle || 'The Hidden Heir · 隐藏继承人 Ep.01'
+  );
+  const [seriesName, setSeriesName] = useState(initialDraft?.seriesName || 'The Hidden Heir');
+  const [narrationStyle, setNarrationStyle] = useState<DramaNarrationStyle>(
+    initialDraft?.narrationStyle || 'Cinematic'
+  );
+  const [selectedVoice, setSelectedVoice] = useState<string>(
+    initialDraft?.selectedVoice || 'km-KH-PisethNeural'
+  );
+  const [targetDurationSec, setTargetDurationSec] = useState<number>(
+    initialDraft?.targetDurationSec || 480
+  );
+  const [aspectRatio, setAspectRatio] = useState<DramaAspectRatio>(
+    initialDraft?.aspectRatio || '9:16'
+  );
   const [bgmDuckPercent, setBgmDuckPercent] = useState<number>(18);
   const [asrMode, setAsrMode] = useState<'local-first' | 'cloud-groq' | 'local-only'>('local-first');
   const [cloudConsent, setCloudConsent] = useState<boolean>(false);
@@ -120,10 +155,20 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
 
   const [videoFileUrl, setVideoFileUrl] = useState<string>('');
   const [videoFileName, setVideoFileName] = useState<string>('hidden_heir_ep01_sample.mp4');
-  const [mediaDurationMs, setMediaDurationMs] = useState<number>(22000);
+  const [mediaDurationMs, setMediaDurationMs] = useState<number>(
+    initialDraft?.mediaDurationMs || 22000
+  );
 
-  const [segments, setSegments] = useState<DramaSubtitleSegment[]>(SAMPLE_DRAMA_SEGMENTS);
-  const [recapSegments, setRecapSegments] = useState<DramaRecapSegment[]>(SAMPLE_DRAMA_RECAP);
+  const [segments, setSegments] = useState<DramaSubtitleSegment[]>(
+    initialDraft?.segments && initialDraft.segments.length > 0
+      ? initialDraft.segments
+      : SAMPLE_DRAMA_SEGMENTS
+  );
+  const [recapSegments, setRecapSegments] = useState<DramaRecapSegment[]>(
+    initialDraft?.recapSegments && initialDraft.recapSegments.length > 0
+      ? initialDraft.recapSegments
+      : SAMPLE_DRAMA_RECAP
+  );
   const [glossary, setGlossary] = useState<DramaGlossaryEntry[]>([]);
   const [capabilities, setCapabilities] = useState<DramaCapabilities | null>(null);
 
@@ -163,6 +208,41 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       }),
     [segments, recapSegments, mediaDurationMs]
   );
+
+  // Auto-save unfinished KhmerDrama project so reloading resumes right where the user left off
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem(
+          DRAMA_DRAFT_KEY,
+          JSON.stringify({
+            projectTitle,
+            seriesName,
+            narrationStyle,
+            selectedVoice,
+            targetDurationSec,
+            aspectRatio,
+            segments,
+            recapSegments,
+            mediaDurationMs,
+          })
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [
+    projectTitle,
+    seriesName,
+    narrationStyle,
+    selectedVoice,
+    targetDurationSec,
+    aspectRatio,
+    segments,
+    recapSegments,
+    mediaDurationMs,
+  ]);
 
   // Batch queue state
   const [batchJobs, setBatchJobs] = useState<DramaBatchJob[]>([
@@ -1630,6 +1710,28 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                         }
                       >
                         <Plus size={14} /> Add Episode
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => {
+                          const merged = mergeMultiEpisodeSegments(
+                            batchJobs.slice(0, 4).map((_job, idx) => ({
+                              episodeLabel: `Ep.0${idx + 1}`,
+                              durationMs: 22000,
+                              segments: SAMPLE_DRAMA_SEGMENTS,
+                            }))
+                          );
+                          setProjectTitle(`${seriesName} · Combined ${Math.min(4, batchJobs.length)}-Ep Recap`);
+                          setSegments(merged.combinedSegments);
+                          setMediaDurationMs(merged.totalDurationMs);
+                          setSection('recap');
+                          flashToast(
+                            `Merged ${Math.min(4, batchJobs.length)} episodes (${merged.combinedSegments.length} lines) into Combined Story Recap!`
+                          );
+                        }}
+                      >
+                        <Sparkles size={14} /> Combine Episodes Recap
                       </button>
                       <button
                         type="button"

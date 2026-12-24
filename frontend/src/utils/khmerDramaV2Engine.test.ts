@@ -6,6 +6,7 @@ import {
   buildTriTextRepresentation,
   computeRetryBackoffMs,
   matchRecapBeatsToScenes,
+  mergeMultiEpisodeSegments,
   runDramaQaGate,
 } from './khmerDramaV2Engine';
 
@@ -53,5 +54,13 @@ describe('khmerDramaV2Engine', () => {
     });
     expect(failReport.canExport).toBe(false);
     expect(failReport.overall).toBe('FAILED');
+
+    const merged = mergeMultiEpisodeSegments([
+      { episodeLabel: 'Ep.01', durationMs: 20000, segments: SAMPLE_DRAMA_SEGMENTS.slice(0, 2) },
+      { episodeLabel: 'Ep.02', durationMs: 20000, segments: SAMPLE_DRAMA_SEGMENTS.slice(2, 4) },
+    ]);
+    expect(merged.combinedSegments).toHaveLength(4);
+    expect(merged.combinedSegments[2].start_ms).toBeGreaterThanOrEqual(20000);
+    expect(merged.totalDurationMs).toBe(40000);
   });
 });
