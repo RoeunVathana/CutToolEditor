@@ -564,22 +564,49 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
 
             {liveDraft.captionsEnabled && (
               <div
+                className="subtitle-stage-pill"
                 style={{
                   position: 'absolute',
                   left: 16,
                   right: 16,
                   ...captionPositionStyle,
-                  textAlign: 'center',
-                  background: liveDraft.captionBackground,
-                  color: liveDraft.captionColor,
-                  fontFamily: liveDraft.captionFontFamily,
-                  padding: '6px 10px',
-                  borderRadius: 8,
-                  fontSize: Math.max(12, Math.min(28, liveDraft.captionFontSize * 0.65)),
-                  fontWeight: 600,
+                  display: 'flex',
+                  justifyContent: 'center',
+                  pointerEvents: 'none',
                 }}
               >
-                {activeCaption?.label || liveDraft.captionText}
+                <span
+                  style={{
+                    display: 'inline-block',
+                    maxWidth: '100%',
+                    textAlign: 'center',
+                    background: liveDraft.captionBackground,
+                    color: liveDraft.captionColor,
+                    fontFamily: liveDraft.captionFontFamily,
+                    padding:
+                      liveDraft.captionBackground === 'transparent'
+                        ? '4px 8px'
+                        : '7px 14px',
+                    borderRadius: 12,
+                    border:
+                      liveDraft.captionBackground === 'transparent'
+                        ? 'none'
+                        : '1px solid rgba(255,255,255,0.14)',
+                    boxShadow:
+                      liveDraft.captionBackground === 'transparent'
+                        ? 'none'
+                        : '0 8px 24px rgba(0,0,0,0.42)',
+                    textShadow:
+                      liveDraft.captionBackground === 'transparent'
+                        ? '0 2px 10px rgba(0,0,0,0.92), 0 0 2px rgba(0,0,0,0.95)'
+                        : '0 1px 3px rgba(0,0,0,0.28)',
+                    fontSize: Math.max(12, Math.min(28, liveDraft.captionFontSize * 0.65)),
+                    fontWeight: 600,
+                    lineHeight: 1.4,
+                  }}
+                >
+                  {activeCaption?.label || liveDraft.captionText}
+                </span>
               </div>
             )}
           </div>
@@ -785,6 +812,84 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                     onBlur={() => commitPatch({ captionText: liveDraft.captionText })}
                     style={{ marginBottom: 10 }}
                   />
+
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 6 }}>
+                    Clean Subtitle Presets (1-Click)
+                  </div>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(3, 1fr)',
+                      gap: 5,
+                      marginBottom: 12,
+                    }}
+                  >
+                    {[
+                      {
+                        label: 'Clean Glass',
+                        patch: {
+                          captionColor: '#FFFFFF',
+                          captionBackground: 'rgba(10, 14, 22, 0.72)',
+                          captionFontFamily: 'Plus Jakarta Sans, Outfit, sans-serif',
+                          captionFontSize: 24,
+                        },
+                      },
+                      {
+                        label: 'Cinema',
+                        patch: {
+                          captionColor: '#FFFFFF',
+                          captionBackground: 'transparent',
+                          captionFontFamily: 'Outfit, Plus Jakarta Sans, sans-serif',
+                          captionFontSize: 26,
+                        },
+                      },
+                      {
+                        label: 'Soft White',
+                        patch: {
+                          captionColor: '#0F172A',
+                          captionBackground: 'rgba(248, 250, 252, 0.94)',
+                          captionFontFamily: 'Plus Jakarta Sans, sans-serif',
+                          captionFontSize: 23,
+                        },
+                      },
+                      {
+                        label: 'Mint Glow',
+                        patch: {
+                          captionColor: '#9AF2C1',
+                          captionBackground: 'rgba(9, 13, 21, 0.78)',
+                          captionFontFamily: 'Space Grotesk, sans-serif',
+                          captionFontSize: 25,
+                        },
+                      },
+                      {
+                        label: 'Creator Pop',
+                        patch: {
+                          captionColor: '#FACC15',
+                          captionBackground: 'rgba(10, 14, 22, 0.76)',
+                          captionFontFamily: 'Poppins, sans-serif',
+                          captionFontSize: 27,
+                        },
+                      },
+                      {
+                        label: 'ខ្មែរ Clean',
+                        patch: {
+                          captionColor: '#FFFFFF',
+                          captionBackground: 'rgba(10, 14, 22, 0.74)',
+                          captionFontFamily: 'Kantumruy Pro, Noto Sans Khmer, sans-serif',
+                          captionFontSize: 24,
+                        },
+                      },
+                    ].map((preset) => (
+                      <button
+                        key={preset.label}
+                        className="btn btn-secondary btn-sm"
+                        style={{ padding: '5px 4px', fontSize: 10.5 }}
+                        onClick={() => commitPatch(preset.patch)}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
 
                   <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>
                     Caption Color

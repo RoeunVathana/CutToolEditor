@@ -190,8 +190,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 STUDIO
               </span>
             </div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-              Design • AI Cutout • Video
+            <div className="subtext-meta" style={{ fontSize: 11, marginTop: 2 }}>
+              Design · AI Cutout · Video
             </div>
           </div>
         </div>
@@ -577,15 +577,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     Create anything.{' '}
                     <span className="gradient-text">Edit everything.</span>
                   </h1>
-                  <p
-                    style={{
-                      margin: '9px 0 0',
-                      color: 'var(--text-secondary)',
-                      fontSize: 14,
-                      lineHeight: 1.55,
-                    }}
-                  >
-                    Craft product cards, AI background cutouts, short videos, audio mixes, and reusable templates in one sleek workspace.
+                  <p className="subtext-hero" style={{ margin: '10px 0 0', maxWidth: 560 }}>
+                    Craft product cards, AI cutouts, short videos, audio mixes, and reusable templates in one calm, focused studio.
                   </p>
                 </div>
 
@@ -688,7 +681,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                       >
                         {task.title}
                       </div>
-                      <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+                      <div className="subtext-card" style={{ marginTop: 3 }}>
                         {task.desc}
                       </div>
                     </div>
@@ -1001,9 +994,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                               {project.name}
                             </div>
                             <div
+                              className="subtext-meta"
                               style={{
-                                fontSize: 11.5,
-                                color: 'var(--text-muted)',
                                 marginTop: 4,
                                 display: 'flex',
                                 alignItems: 'center',
@@ -1011,11 +1003,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                               }}
                             >
                               <span>{formatRelativeTime(project.updatedAt)}</span>
-                              <span>•</span>
+                              <span style={{ opacity: 0.45 }}>·</span>
                               <span style={{ fontFamily: 'var(--mono)', fontSize: 10.5 }}>
                                 {project.width}×{project.height}
                               </span>
-                              <span>•</span>
+                              <span style={{ opacity: 0.45 }}>·</span>
                               <span>
                                 {project.pages.length}{' '}
                                 {project.pages.length === 1 ? 'page' : 'pages'}
@@ -1255,14 +1247,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                           </div>
                           <span className="badge">{tpl.category}</span>
                         </div>
-                        <div
-                          style={{
-                            fontSize: 12,
-                            color: 'var(--text-secondary)',
-                            lineHeight: 1.5,
-                            flex: 1,
-                          }}
-                        >
+                        <div className="subtext-card" style={{ flex: 1 }}>
                           {tpl.description}
                         </div>
                         <div

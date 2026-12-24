@@ -10,8 +10,8 @@
   --border-strong: rgba(255, 255, 255, 0.14);
   --border-glow: rgba(154, 242, 193, 0.38);
   --text-primary: #F8FAFC;
-  --text-secondary: #9BA8BC;
-  --text-muted: #66758D;
+  --text-secondary: #B6C3D8;
+  --text-muted: #8494AE;
   --accent: #9AF2C1;
   --accent-hover: #C0FCE0;
   --accent-secondary: #BCA6FF;
@@ -70,6 +70,40 @@ h3,
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
+}
+
+/* Clean & Readable Subtext Hierarchy */
+.subtext-hero {
+  color: #B8C6DC;
+  font-size: 14.5px;
+  font-weight: 450;
+  line-height: 1.62;
+  letter-spacing: -0.005em;
+  text-wrap: pretty;
+}
+
+.subtext-card {
+  color: #A7B6CE;
+  font-size: 12.25px;
+  font-weight: 450;
+  line-height: 1.52;
+  letter-spacing: 0.002em;
+}
+
+.subtext-meta {
+  color: #8797B2;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.subtitle-stage-pill {
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  line-height: 1.42;
+  letter-spacing: 0.01em;
+  text-wrap: balance;
+  transition: all 0.18s ease;
 }
 
 button,
