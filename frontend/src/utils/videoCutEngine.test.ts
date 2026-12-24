@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { VideoClip } from '../types/studio';
 import {
+  applyTransitionEasing,
   clampVideoDurationSec,
+  computeClipAnimationFrame,
+  computeOverlayAnimationFrame,
   computeRulerStepSec,
   computeSourcePlaybackTime,
   computeTransitionVisual,
   findCutTargetClip,
+  findVideoCutJunctions,
   formatRulerMark,
   minutesSecondsToSec,
   rippleDeleteClip,
@@ -113,5 +117,51 @@ describe('videoCutEngine — CapCut-style splitting, trimming, ripple delete & p
     expect(computeRulerStepSec(54)).toEqual({ majorSec: 2, minorSec: 1 });
     expect(computeRulerStepSec(10)).toEqual({ majorSec: 10, minorSec: 5 });
     expect(computeRulerStepSec(2)).toEqual({ majorSec: 60, minorSec: 15 });
+  });
+
+  it('computes cinematic In/Out clip animations, easing curves, credits-roll scroll, and cut junctions', () => {
+    expect(applyTransitionEasing(0, 'smooth')).toBe(0);
+    expect(applyTransitionEasing(1, 'smooth')).toBe(1);
+    expect(applyTransitionEasing(0.5, 'linear')).toBe(0.5);
+    expect(applyTransitionEasing(0.6, 'bounce')).toBeGreaterThan(0.6);
+
+    const flashMid = computeClipAnimationFrame(
+      { transition: 'flash', transitionDurationSec: 0.8, transitionEasing: 'smooth' },
+      0.1,
+      5
+    );
+    expect(flashMid.flashOpacity).toBeGreaterThan(0.3);
+
+    const wipeStart = computeClipAnimationFrame(
+      { transition: 'wipe', transitionDurationSec: 1.0, transitionEasing: 'linear' },
+      0.25,
+      5
+    );
+    expect(wipeStart.wipeRevealPercent).toBeCloseTo(25, 0);
+
+    const blurStart = computeClipAnimationFrame(
+      { transition: 'blur', transitionDurationSec: 1.0, transitionEasing: 'linear' },
+      0,
+      5
+    );
+    expect(blurStart.blurPx).toBeGreaterThan(10);
+
+    const exitFade = computeClipAnimationFrame(
+      { transition: 'none', outTransition: 'fade', transitionDurationSec: 1.0, transitionEasing: 'linear' },
+      4.5,
+      5
+    );
+    expect(exitFade.opacity).toBeCloseTo(0.5, 1);
+
+    const creditsStart = computeOverlayAnimationFrame('credits-roll', 0, 8);
+    const creditsMid = computeOverlayAnimationFrame('credits-roll', 4, 8);
+    const creditsEnd = computeOverlayAnimationFrame('credits-roll', 8, 8);
+    expect(creditsStart.translateYPercent).toBe(100);
+    expect(creditsMid.translateYPercent).toBe(0);
+    expect(creditsEnd.translateYPercent).toBe(-100);
+
+    const junctions = findVideoCutJunctions(sampleClips);
+    expect(junctions).toHaveLength(1);
+    expect(junctions[0]).toMatchObject({ cutSec: 10, prevClipId: 'v1', nextClipId: 'v2' });
   });
 });

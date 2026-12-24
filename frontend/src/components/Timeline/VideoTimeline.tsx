@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeftRight,
   ArrowLeftToLine,
   ArrowRightToLine,
   Captions,
+  Clapperboard,
   Clock,
   Copy,
   Download,
@@ -37,7 +39,15 @@ import {
   VolumeX,
   Wand2,
 } from 'lucide-react';
-import type { ClipMotion, ClipTransition, OverlayPlacement, VideoClip } from '../../types/studio';
+import type {
+  ClipMotion,
+  ClipTransition,
+  OverlayAnimation,
+  OverlayPlacement,
+  TransitionEasing,
+  VideoAspectRatio,
+  VideoClip,
+} from '../../types/studio';
 import {
   DEFAULT_SCHOOL_PROMO_EDITOR_STATE,
   type CaptionPosition,
@@ -50,10 +60,12 @@ import { apiPost, searchStudioAssets, type StudioLibraryAsset } from '../../serv
 import { buildWavMixBuffer, parseSubtitles } from '../../utils/subtitleParser';
 import { isTextInputTarget } from '../../utils/keyboardHelpers';
 import {
+  computeClipAnimationFrame,
+  computeOverlayAnimationFrame,
   computeRulerStepSec,
   computeSourcePlaybackTime,
-  computeTransitionVisual,
   findCutTargetClip,
+  findVideoCutJunctions,
   formatRulerMark,
   minutesSecondsToSec,
   rippleDeleteClip,
@@ -106,11 +118,66 @@ const SFX_PRESETS = [
 ];
 
 const TRANSITIONS: Array<{ id: ClipTransition; label: string }> = [
-  { id: 'none', label: 'None' },
+  { id: 'none', label: 'Cut' },
   { id: 'fade', label: 'Fade' },
   { id: 'dissolve', label: 'Dissolve' },
-  { id: 'zoom', label: 'Zoom' },
-  { id: 'slide', label: 'Slide' },
+  { id: 'zoom', label: 'Zoom In' },
+  { id: 'zoom-out', label: 'Zoom Out' },
+  { id: 'slide', label: 'Slide L' },
+  { id: 'slide-right', label: 'Slide R' },
+  { id: 'slide-up', label: 'Slide Up' },
+  { id: 'slide-down', label: 'Slide Dn' },
+  { id: 'wipe', label: 'Wipe' },
+  { id: 'spin', label: 'Spin' },
+  { id: 'blur', label: 'Blur Whip' },
+  { id: 'flash', label: 'Flash' },
+  { id: 'glitch', label: 'Glitch' },
+];
+
+const OUT_TRANSITIONS: Array<{ id: ClipTransition; label: string }> = [
+  { id: 'none', label: 'None' },
+  { id: 'fade', label: 'Fade Out' },
+  { id: 'zoom-out', label: 'Zoom Out' },
+  { id: 'slide', label: 'Slide Out' },
+  { id: 'slide-up', label: 'Push Up' },
+  { id: 'blur', label: 'Blur Out' },
+  { id: 'flash', label: 'Flash' },
+];
+
+const TRANSITION_EASINGS: Array<{ id: TransitionEasing; label: string }> = [
+  { id: 'smooth', label: 'Smooth' },
+  { id: 'bounce', label: 'Bounce' },
+  { id: 'snappy', label: 'Snappy' },
+  { id: 'linear', label: 'Linear' },
+];
+
+const OVERLAY_ANIMATIONS: Array<{ id: OverlayAnimation; label: string }> = [
+  { id: 'none', label: 'Static' },
+  { id: 'fade', label: 'Fade' },
+  { id: 'pop', label: 'Pop' },
+  { id: 'slide-up', label: 'Slide Up' },
+  { id: 'slide-left', label: 'Slide L' },
+  { id: 'credits-roll', label: 'Credits Roll' },
+];
+
+const ASPECT_RATIO_META: Record<VideoAspectRatio, { label: string; pixels: string; ratio: number }> = {
+  '9:16': { label: '9:16', pixels: '1080×1920 Reels / TikTok', ratio: 9 / 16 },
+  '16:9': { label: '16:9', pixels: '1920×1080 YouTube / HD', ratio: 16 / 9 },
+  '1:1': { label: '1:1', pixels: '1080×1080 Square Post', ratio: 1 },
+  '4:5': { label: '4:5', pixels: '1080×1350 Portrait Feed', ratio: 4 / 5 },
+};
+
+const DEFAULT_CREDITS_LINES = [
+  'DIRECTED & PRODUCED BY',
+  'Creative Studio CutTool',
+  '',
+  'VIDEO EDITING & MOTION',
+  'Your Studio Name',
+  '',
+  'MUSIC & SOUND DESIGN',
+  'CutTool Audio Studio',
+  '',
+  'THANK YOU FOR WATCHING',
 ];
 
 const MOTIONS: Array<{ id: ClipMotion; label: string }> = [
@@ -278,7 +345,9 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   const [playhead, setPlayhead] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
-  const [aspectRatio, setAspectRatio] = useState<'9:16' | '16:9' | '1:1'>('16:9');
+  const [aspectRatio, setAspectRatio] = useState<VideoAspectRatio>('16:9');
+  const [isMorphingSize, setIsMorphingSize] = useState(false);
+  const sizeMorphTimerRef = useRef<number | null>(null);
   const [theaterMode, setTheaterMode] = useState(false);
   const monitorWrapRef = useRef<HTMLDivElement | null>(null);
   const [monitorBounds, setMonitorBounds] = useState({ w: 860, h: 480 });
@@ -1158,6 +1227,92 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
+  const handleAddCreditsRoll = () => {
+    const endOfVideo = clips
+      .filter((c) => c.track === 'video')
+      .reduce((max, c) => Math.max(max, c.startSec + c.durationSec), 0);
+    const startSec = Number(Math.max(0, endOfVideo > 0 ? endOfVideo - 0.5 : playhead).toFixed(1));
+    const creditsDur = 8;
+
+    const backdropClip: VideoClip = {
+      id: `clip-cred-bg-${Date.now()}`,
+      name: 'Credits Backdrop',
+      track: 'video',
+      startSec,
+      durationSec: creditsDur,
+      transition: 'fade',
+      outTransition: 'fade',
+      transitionDurationSec: 0.9,
+      transitionEasing: 'smooth',
+      color: '#1e1b4b',
+      label: 'End Credits Scene',
+    };
+    const creditsClip: VideoClip = {
+      id: `clip-credits-${Date.now() + 1}`,
+      name: 'End Credits Roll',
+      track: 'text',
+      startSec,
+      durationSec: creditsDur,
+      color: '#a855f7',
+      label: 'End Credits Roll',
+      overlayPlacement: 'center',
+      overlayScale: 1,
+      overlayColor: '#F8FAFC',
+      overlayFontFamily: "'Space Grotesk', 'Khmer OS Siemreap', sans-serif",
+      overlayAnimation: 'credits-roll',
+      creditsLines: [...DEFAULT_CREDITS_LINES],
+    };
+
+    commitClips([...clips, backdropClip, creditsClip]);
+    setSelectedClipId(creditsClip.id);
+    setInspectorTab('clip');
+    setPlayhead(startSec);
+    flashCutNotice('Added animated End Credits Roll! Edit credits lines on the right.');
+  };
+
+  const handlePreviewClipAnimation = (clip: VideoClip) => {
+    const previewStart = Math.max(0, Number((clip.startSec - 0.35).toFixed(2)));
+    audioEngine.unlock();
+    setSelectedClipId(clip.id);
+    setPlayhead(previewStart);
+    setIsPlaying(true);
+    flashCutNotice(`Previewing "${clip.transition || clip.overlayAnimation || 'cut'}" animation ▶`);
+  };
+
+  const handleApplyTransitionToAllCuts = (sourceClip: VideoClip) => {
+    const tr = sourceClip.transition || 'fade';
+    const dur = sourceClip.transitionDurationSec ?? 0.6;
+    const easing = sourceClip.transitionEasing ?? 'smooth';
+    const outTr = sourceClip.outTransition ?? 'none';
+    const sortedVideos = clips
+      .filter((c) => c.track === 'video')
+      .sort((a, b) => a.startSec - b.startSec);
+    const firstId = sortedVideos[0]?.id;
+
+    commitClips(
+      clips.map((c) => {
+        if (c.track !== 'video') return c;
+        return {
+          ...c,
+          transition: c.id === firstId ? (c.transition || 'fade') : tr,
+          outTransition: outTr,
+          transitionDurationSec: dur,
+          transitionEasing: easing,
+        };
+      })
+    );
+    flashCutNotice(`Applied "${tr}" animation (${dur.toFixed(1)}s) to all video cuts!`);
+  };
+
+  const handleChangeAspectRatio = (nextRatio: VideoAspectRatio) => {
+    if (nextRatio === aspectRatio) return;
+    setAspectRatio(nextRatio);
+    setIsMorphingSize(true);
+    if (sizeMorphTimerRef.current) window.clearTimeout(sizeMorphTimerRef.current);
+    sizeMorphTimerRef.current = window.setTimeout(() => setIsMorphingSize(false), 460);
+    flashCutNotice(`Animated video size → ${ASPECT_RATIO_META[nextRatio].pixels}`);
+  };
+
   const handleAddClip = (
     track: VideoClip['track'],
     customLabel?: string,
@@ -1412,9 +1567,24 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   const activeStageFilterCss =
     STAGE_FILTERS.find((f) => f.id === stageFilterId)?.css || 'none';
 
-  const activeTransitionVisual = activeVideoClip
-    ? computeTransitionVisual(activeVideoClip.transition, playhead - activeVideoClip.startSec)
-    : { opacity: 1, scale: 1, translateXPercent: 0 };
+  const activeAnimationVisual = activeVideoClip
+    ? computeClipAnimationFrame(
+        activeVideoClip,
+        playhead - activeVideoClip.startSec,
+        activeVideoClip.durationSec
+      )
+    : {
+        opacity: 1,
+        scale: 1,
+        translateXPercent: 0,
+        translateYPercent: 0,
+        rotateDeg: 0,
+        blurPx: 0,
+        flashOpacity: 0,
+        wipeRevealPercent: 100,
+      };
+
+  const videoCutJunctions = findVideoCutJunctions(clips);
 
   const activeMotionVisual = activeVideoClip
     ? computeKenBurnsTransform(
@@ -1423,7 +1593,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
       )
     : { scale: 1, translateXPercent: 0, translateYPercent: 0 };
 
-  const ratioNum = aspectRatio === '16:9' ? 16 / 9 : aspectRatio === '1:1' ? 1 : 9 / 16;
+  const ratioNum = ASPECT_RATIO_META[aspectRatio].ratio;
   const availW = Math.max(240, monitorBounds.w - 12);
   const availH = Math.max(180, monitorBounds.h - 8);
   let fittedW = availW;
@@ -1527,7 +1697,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                 style={{ flex: 1, fontSize: 10.5, padding: '5px 2px' }}
                 onClick={() => setLeftDockTab('fx')}
               >
-                <Wand2 size={11} /> FX
+                <Wand2 size={11} /> Animate
               </button>
             </div>
           </div>
@@ -1591,6 +1761,15 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                       <Music size={12} color="#34d399" /> Music
                     </button>
                   </div>
+                  <button
+                    type="button"
+                    className="btn btn-ai btn-sm"
+                    style={{ width: '100%', fontSize: 11, marginTop: 4 }}
+                    onClick={handleAddCreditsRoll}
+                    title="Add animated scrolling Cinema End Credits onto the timeline"
+                  >
+                    <Clapperboard size={12} color="var(--accent)" /> + Add Credits Roll Animation
+                  </button>
                 </div>
 
                 <div className="panel-section">
@@ -1766,6 +1945,71 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             ) : (
               <>
                 <div className="panel-section">
+                  <div className="panel-title">
+                    <span>Cut &amp; Scene Animations</span>
+                    <Sparkles size={12} color="var(--accent)" />
+                  </div>
+                  <div style={{ fontSize: 10.5, color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                    Apply animated transitions when switching scenes or slices ({videoCutJunctions.length} cut
+                    {videoCutJunctions.length === 1 ? '' : 's'} detected).
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+                    {TRANSITIONS.filter((t) => t.id !== 'none').map((tr) => {
+                      const targetVid =
+                        selectedClip?.track === 'video'
+                          ? selectedClip
+                          : activeVideoClip || clips.find((c) => c.track === 'video');
+                      const isActive = (targetVid?.transition || 'none') === tr.id;
+                      return (
+                        <button
+                          key={tr.id}
+                          type="button"
+                          className={isActive ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                          style={{ fontSize: 10.5, padding: '5px 4px' }}
+                          onClick={() => {
+                            if (!targetVid) {
+                              flashCutNotice('Add or select a video scene first.');
+                              return;
+                            }
+                            const nextDur = targetVid.transitionDurationSec ?? 0.65;
+                            const updated = { ...targetVid, transition: tr.id, transitionDurationSec: nextDur };
+                            commitClips(clips.map((c) => (c.id === targetVid.id ? updated : c)));
+                            handlePreviewClipAnimation(updated);
+                          }}
+                        >
+                          {tr.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div style={{ display: 'flex', gap: 5 }}>
+                    <button
+                      type="button"
+                      className="btn btn-ai btn-sm"
+                      style={{ flex: 1, fontSize: 10.5 }}
+                      onClick={handleAddCreditsRoll}
+                    >
+                      <Clapperboard size={12} color="var(--accent)" /> Credits Roll
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ flex: 1, fontSize: 10.5 }}
+                      onClick={() => {
+                        const targetVid =
+                          selectedClip?.track === 'video'
+                            ? selectedClip
+                            : activeVideoClip || clips.find((c) => c.track === 'video');
+                        if (!targetVid) return;
+                        handleApplyTransitionToAllCuts(targetVid);
+                      }}
+                    >
+                      All Cuts
+                    </button>
+                  </div>
+                </div>
+
+                <div className="panel-section">
                   <div className="panel-title">Video Color Grade</div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
                     {STAGE_FILTERS.map((f) => (
@@ -1838,13 +2082,13 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <div className="pill-tabs" style={{ padding: 2 }}>
-                {(['9:16', '16:9', '1:1'] as const).map((ratio) => (
+              <div className="pill-tabs" style={{ padding: 2 }} title="Switch video size & aspect ratio with smooth animation">
+                {(['9:16', '16:9', '1:1', '4:5'] as VideoAspectRatio[]).map((ratio) => (
                   <button
                     key={ratio}
                     className={`pill-tab${aspectRatio === ratio ? ' active' : ''}`}
-                    style={{ padding: '4px 9px', fontSize: 11, fontFamily: 'var(--mono)' }}
-                    onClick={() => setAspectRatio(ratio)}
+                    style={{ padding: '4px 8px', fontSize: 11, fontFamily: 'var(--mono)' }}
+                    onClick={() => handleChangeAspectRatio(ratio)}
                   >
                     {ratio}
                   </button>
@@ -2059,9 +2303,12 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                boxShadow:
-                  '0 28px 70px rgba(0,0,0,0.75), 0 0 0 1px rgba(154,242,193,0.14), 0 0 36px rgba(188,166,255,0.08)',
-                transition: 'width 0.18s ease, height 0.18s ease',
+                boxShadow: isMorphingSize
+                  ? '0 28px 70px rgba(0,0,0,0.8), 0 0 0 2px rgba(154,242,193,0.65), 0 0 48px rgba(154,242,193,0.28)'
+                  : '0 28px 70px rgba(0,0,0,0.75), 0 0 0 1px rgba(154,242,193,0.14), 0 0 36px rgba(188,166,255,0.08)',
+                transform: isMorphingSize ? 'scale(0.965)' : 'scale(1)',
+                transition:
+                  'width 0.36s cubic-bezier(0.22, 1, 0.36, 1), height 0.36s cubic-bezier(0.22, 1, 0.36, 1), transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.34s ease',
               }}
             >
               {activeAudioClip?.mediaUrl && (
@@ -2088,8 +2335,16 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  opacity: activeTransitionVisual.opacity,
-                  transform: `translateX(${activeTransitionVisual.translateXPercent + activeMotionVisual.translateXPercent}%) scale(${Number((activeTransitionVisual.scale * activeMotionVisual.scale).toFixed(4))})`,
+                  opacity: activeAnimationVisual.opacity,
+                  filter:
+                    activeAnimationVisual.blurPx > 0.05
+                      ? `blur(${activeAnimationVisual.blurPx}px)`
+                      : undefined,
+                  clipPath:
+                    activeAnimationVisual.wipeRevealPercent < 99.5
+                      ? `inset(0 ${Math.max(0, 100 - activeAnimationVisual.wipeRevealPercent)}% 0 0)`
+                      : undefined,
+                  transform: `translate(${activeAnimationVisual.translateXPercent + activeMotionVisual.translateXPercent}%, ${activeAnimationVisual.translateYPercent + activeMotionVisual.translateYPercent}%) scale(${Number((activeAnimationVisual.scale * activeMotionVisual.scale).toFixed(4))}) rotate(${activeAnimationVisual.rotateDeg}deg)`,
                 }}
               >
                 {activeVideoClip?.mediaUrl && !activeVideoClip.isFrozen && !expiredClipIds.includes(activeVideoClip.id) ? (
@@ -2179,6 +2434,20 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                 )}
               </div>
 
+              {activeAnimationVisual.flashOpacity > 0.01 && (
+                <div
+                  aria-hidden="true"
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    background: '#FFFFFF',
+                    opacity: activeAnimationVisual.flashOpacity,
+                    pointerEvents: 'none',
+                    zIndex: 6,
+                  }}
+                />
+              )}
+
               {activeVideoClip?.isFrozen && (
                 <span
                   className="glass-pill"
@@ -2195,22 +2464,87 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
               )}
 
               {activeOverlayClips.map((ov) => {
+                const ovAnim = computeOverlayAnimationFrame(
+                  ov.overlayAnimation,
+                  playhead - ov.startSec,
+                  ov.durationSec
+                );
                 const place = ov.overlayPlacement || (ov.overlaySrc ? 'top-right' : 'top');
                 const scaleFactor = ov.overlayScale || 1;
+
+                // Scrolling Cinema Credits Roll Animation
+                if (ov.overlayAnimation === 'credits-roll') {
+                  const lines =
+                    ov.creditsLines && ov.creditsLines.length > 0
+                      ? ov.creditsLines
+                      : ov.label.split('\n');
+                  return (
+                    <div
+                      key={ov.id}
+                      style={{
+                        position: 'absolute',
+                        inset: 0,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: Math.max(4, Math.round(stageDims.height * 0.02)),
+                        padding: '0 24px',
+                        textAlign: 'center',
+                        opacity: ovAnim.opacity,
+                        transform: `translateY(${ovAnim.translateYPercent}%)`,
+                        fontFamily:
+                          ov.overlayFontFamily ||
+                          "'Space Grotesk', 'Khmer OS Siemreap', sans-serif",
+                        color: ov.overlayColor || '#F8FAFC',
+                        pointerEvents: 'none',
+                        zIndex: 5,
+                      }}
+                    >
+                      {lines.map((line, i) => {
+                        const trimmed = line.trim();
+                        if (!trimmed) return <div key={i} style={{ height: 10 }} />;
+                        const isHeading = trimmed === trimmed.toUpperCase() && trimmed.length <= 36;
+                        return (
+                          <div
+                            key={i}
+                            style={{
+                              fontSize: isHeading
+                                ? Math.max(11, Math.round(stageDims.height * 0.03 * scaleFactor))
+                                : Math.max(15, Math.round(stageDims.height * 0.048 * scaleFactor)),
+                              fontWeight: isHeading ? 700 : 800,
+                              letterSpacing: isHeading ? '0.16em' : '0.02em',
+                              color: isHeading ? 'var(--accent)' : ov.overlayColor || '#FFFFFF',
+                              textShadow: '0 2px 14px rgba(0,0,0,0.9)',
+                            }}
+                          >
+                            {trimmed}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                }
+
+                const animTransform = `translate(${ovAnim.translateXPercent}%, ${ovAnim.translateYPercent}%) scale(${ovAnim.scale})`;
                 const posStyle: React.CSSProperties =
                   place === 'top-left'
-                    ? { top: 14, left: 14 }
+                    ? { top: 14, left: 14, transform: animTransform }
                     : place === 'top-right'
-                      ? { top: 14, right: 14 }
+                      ? { top: 14, right: 14, transform: animTransform }
                       : place === 'bottom-left'
-                        ? { bottom: 52, left: 14 }
+                        ? { bottom: 52, left: 14, transform: animTransform }
                         : place === 'bottom-right'
-                          ? { bottom: 52, right: 14 }
+                          ? { bottom: 52, right: 14, transform: animTransform }
                           : place === 'center'
-                            ? { top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }
+                            ? {
+                                top: '50%',
+                                left: '50%',
+                                transform: `translate(-50%, -50%) ${animTransform}`,
+                              }
                             : place === 'bottom'
-                              ? { bottom: 56, left: 16, right: 16, textAlign: 'center' }
-                              : { top: 20, left: 16, right: 16, textAlign: 'center' };
+                              ? { bottom: 56, left: 16, right: 16, textAlign: 'center', transform: animTransform }
+                              : { top: 20, left: 16, right: 16, textAlign: 'center', transform: animTransform };
 
                 if (ov.overlaySrc) {
                   const baseSize = Math.round(Math.min(stageDims.width, stageDims.height) * 0.24 * scaleFactor);
@@ -2222,6 +2556,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                       style={{
                         position: 'absolute',
                         ...posStyle,
+                        opacity: ovAnim.opacity,
                         width: baseSize,
                         height: baseSize,
                         objectFit: 'contain',
@@ -2238,6 +2573,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                     style={{
                       position: 'absolute',
                       ...posStyle,
+                      opacity: ovAnim.opacity,
                       fontFamily:
                         ov.overlayFontFamily ||
                         "'Space Grotesk', 'Khmer OS Siemreap', sans-serif",
@@ -3052,8 +3388,18 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                         </div>
 
                         <div>
-                          <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>In Transition</label>
-                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5, marginTop: 4 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Cut / In Animation</label>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              style={{ fontSize: 10, padding: '2px 6px', color: 'var(--accent)' }}
+                              onClick={() => handlePreviewClipAnimation(selectedClip)}
+                            >
+                              ▶ Preview
+                            </button>
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4, marginTop: 4 }}>
                             {TRANSITIONS.map((tr) => (
                               <button
                                 key={tr.id}
@@ -3062,11 +3408,38 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                                     ? 'btn btn-primary btn-sm'
                                     : 'btn btn-secondary btn-sm'
                                 }
-                                style={{ fontSize: 10.5, padding: '4px 3px' }}
+                                style={{ fontSize: 10, padding: '4px 2px' }}
+                                onClick={() => {
+                                  const next = {
+                                    ...selectedClip,
+                                    transition: tr.id,
+                                    transitionDurationSec: selectedClip.transitionDurationSec ?? 0.6,
+                                  };
+                                  commitClips(clips.map((c) => (c.id === selectedClip.id ? next : c)));
+                                }}
+                              >
+                                {tr.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div>
+                          <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Out / Exit Animation</label>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4, marginTop: 4 }}>
+                            {OUT_TRANSITIONS.map((tr) => (
+                              <button
+                                key={tr.id}
+                                className={
+                                  (selectedClip.outTransition || 'none') === tr.id
+                                    ? 'btn btn-primary btn-sm'
+                                    : 'btn btn-secondary btn-sm'
+                                }
+                                style={{ fontSize: 10, padding: '4px 2px' }}
                                 onClick={() =>
                                   commitClips(
                                     clips.map((c) =>
-                                      c.id === selectedClip.id ? { ...c, transition: tr.id } : c
+                                      c.id === selectedClip.id ? { ...c, outTransition: tr.id } : c
                                     )
                                   )
                                 }
@@ -3076,11 +3449,138 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                             ))}
                           </div>
                         </div>
+
+                        <div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                              Animation Speed ({(selectedClip.transitionDurationSec ?? 0.6).toFixed(1)}s)
+                            </label>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              style={{ fontSize: 10, padding: '2px 6px' }}
+                              onClick={() => handleApplyTransitionToAllCuts(selectedClip)}
+                            >
+                              Apply All Cuts
+                            </button>
+                          </div>
+                          <input
+                            type="range"
+                            min={0.2}
+                            max={2.5}
+                            step={0.1}
+                            value={selectedClip.transitionDurationSec ?? 0.6}
+                            onChange={(e) =>
+                              onChangeClips(
+                                clips.map((c) =>
+                                  c.id === selectedClip.id
+                                    ? { ...c, transitionDurationSec: Number(e.target.value) }
+                                    : c
+                                )
+                              )
+                            }
+                            style={{ width: '100%' }}
+                          />
+                        </div>
+
+                        <div>
+                          <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Animation Easing</label>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4, marginTop: 4 }}>
+                            {TRANSITION_EASINGS.map((es) => (
+                              <button
+                                key={es.id}
+                                className={
+                                  (selectedClip.transitionEasing || 'smooth') === es.id
+                                    ? 'btn btn-primary btn-sm'
+                                    : 'btn btn-secondary btn-sm'
+                                }
+                                style={{ fontSize: 10, padding: '4px 2px' }}
+                                onClick={() =>
+                                  commitClips(
+                                    clips.map((c) =>
+                                      c.id === selectedClip.id ? { ...c, transitionEasing: es.id } : c
+                                    )
+                                  )
+                                }
+                              >
+                                {es.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
                       </>
                     )}
 
                     {(selectedClip.track === 'text' || selectedClip.track === 'overlay') && (
                       <>
+                        <div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Overlay / Credits Animation</label>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              style={{ fontSize: 10, padding: '2px 6px', color: 'var(--accent)' }}
+                              onClick={() => handlePreviewClipAnimation(selectedClip)}
+                            >
+                              ▶ Preview
+                            </button>
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4, marginTop: 4 }}>
+                            {OVERLAY_ANIMATIONS.map((an) => (
+                              <button
+                                key={an.id}
+                                className={
+                                  (selectedClip.overlayAnimation || 'none') === an.id
+                                    ? 'btn btn-primary btn-sm'
+                                    : 'btn btn-secondary btn-sm'
+                                }
+                                style={{ fontSize: 10, padding: '4px 2px' }}
+                                onClick={() =>
+                                  commitClips(
+                                    clips.map((c) =>
+                                      c.id === selectedClip.id
+                                        ? {
+                                            ...c,
+                                            overlayAnimation: an.id,
+                                            creditsLines:
+                                              an.id === 'credits-roll' && !c.creditsLines
+                                                ? [...DEFAULT_CREDITS_LINES]
+                                                : c.creditsLines,
+                                          }
+                                        : c
+                                    )
+                                  )
+                                }
+                              >
+                                {an.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {selectedClip.overlayAnimation === 'credits-roll' && (
+                          <div>
+                            <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                              Scrolling Credits Lines (1 per line · ALL CAPS = heading)
+                            </label>
+                            <textarea
+                              className="input"
+                              rows={6}
+                              value={(selectedClip.creditsLines || DEFAULT_CREDITS_LINES).join('\n')}
+                              onChange={(e) =>
+                                onChangeClips(
+                                  clips.map((c) =>
+                                    c.id === selectedClip.id
+                                      ? { ...c, creditsLines: e.target.value.split('\n') }
+                                      : c
+                                  )
+                                )
+                              }
+                              style={{ fontSize: 11, lineHeight: 1.45, marginTop: 4, resize: 'vertical' }}
+                            />
+                          </div>
+                        )}
+
                         <div>
                           <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Overlay Position</label>
                           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4, marginTop: 4 }}>
@@ -3962,6 +4462,60 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                         </div>
                       );
                     })}
+
+                    {/* CapCut Clickable Transition Junction Diamonds `[⇄]` between adjacent Video Slices */}
+                    {tr.id === 'video' &&
+                      videoCutJunctions.map((j) => {
+                        const hasAnim = j.transition !== 'none';
+                        return (
+                          <button
+                            key={`junc-${j.prevClipId}-${j.nextClipId}`}
+                            type="button"
+                            title={
+                              hasAnim
+                                ? `Cut Animation: ${j.transition.toUpperCase()} (${j.transitionDurationSec}s) — Click to change`
+                                : 'Add Cut / Scene Animation between clips'
+                            }
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedClipId(j.nextClipId);
+                              setInspectorTab('clip');
+                              setPlayhead(Math.max(0, Number((j.cutSec - 0.3).toFixed(2))));
+                              flashCutNotice(
+                                hasAnim
+                                  ? `Editing "${j.transition}" cut animation at ${formatRulerMark(j.cutSec)}`
+                                  : `Select a Cut Animation on the right for cut at ${formatRulerMark(j.cutSec)}`
+                              );
+                            }}
+                            style={{
+                              position: 'absolute',
+                              left: Math.max(0, j.cutSec * pxPerSec - 10),
+                              top: 3,
+                              width: 20,
+                              height: 20,
+                              borderRadius: 6,
+                              border: hasAnim
+                                ? '1.5px solid #9AF2C1'
+                                : '1px solid rgba(255,255,255,0.42)',
+                              background: hasAnim
+                                ? 'linear-gradient(135deg, #10B981, #0EA5E9)'
+                                : 'rgba(13, 18, 28, 0.92)',
+                              color: '#FFFFFF',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              cursor: 'pointer',
+                              zIndex: 8,
+                              padding: 0,
+                              boxShadow: hasAnim
+                                ? '0 0 12px rgba(154, 242, 193, 0.7)'
+                                : '0 2px 8px rgba(0,0,0,0.55)',
+                            }}
+                          >
+                            <ArrowLeftRight size={11} />
+                          </button>
+                        );
+                      })}
                   </div>
                 </div>
               );

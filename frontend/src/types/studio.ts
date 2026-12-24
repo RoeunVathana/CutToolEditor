@@ -144,7 +144,25 @@ export interface DesignPage {
   layers: CanvasLayer[];
 }
 
-export type ClipTransition = 'none' | 'fade' | 'dissolve' | 'zoom' | 'slide';
+export type ClipTransition =
+  | 'none'
+  | 'fade'
+  | 'dissolve'
+  | 'zoom'
+  | 'zoom-out'
+  | 'slide'
+  | 'slide-right'
+  | 'slide-up'
+  | 'slide-down'
+  | 'wipe'
+  | 'spin'
+  | 'blur'
+  | 'flash'
+  | 'glitch';
+
+export type TransitionEasing = 'smooth' | 'bounce' | 'snappy' | 'linear';
+export type OverlayAnimation = 'none' | 'fade' | 'pop' | 'slide-up' | 'slide-left' | 'credits-roll';
+export type VideoAspectRatio = '9:16' | '16:9' | '1:1' | '4:5';
 export type ClipMotion = 'none' | 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right';
 
 export type OverlayPlacement =
@@ -165,6 +183,9 @@ export interface VideoClip {
   sourceStartSec?: number;
   sourceDurationSec?: number;
   transition?: ClipTransition;
+  outTransition?: ClipTransition;
+  transitionDurationSec?: number;
+  transitionEasing?: TransitionEasing;
   motion?: ClipMotion;
   isFrozen?: boolean;
   isReversed?: boolean;
@@ -186,6 +207,10 @@ export interface VideoClip {
   overlayScale?: number;
   overlayFontFamily?: string;
   overlayColor?: string;
+  /** Animation style for Text, Sticker, QR, or Scrolling Cinema Credits overlays */
+  overlayAnimation?: OverlayAnimation;
+  /** Multi-line Credits roll content when overlayAnimation === 'credits-roll' */
+  creditsLines?: string[];
 }
 
 export interface MediaAsset {

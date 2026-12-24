@@ -1,12 +1,16 @@
 import type { EditorState } from '../types/editor';
-import type { VideoClip } from '../types/studio';
-import { computeSourcePlaybackTime, computeTransitionVisual } from './videoCutEngine';
+import type { VideoAspectRatio, VideoClip } from '../types/studio';
+import {
+  computeClipAnimationFrame,
+  computeOverlayAnimationFrame,
+  computeSourcePlaybackTime,
+} from './videoCutEngine';
 import { computeKenBurnsTransform } from './designerToolkit';
 
 export interface ExportCutVideoOptions {
   clips: VideoClip[];
   editorState: EditorState;
-  aspectRatio: '9:16' | '16:9' | '1:1';
+  aspectRatio: VideoAspectRatio;
   filterCss: string;
   projectTitle: string;
   targetDurationSec?: number;
@@ -73,8 +77,10 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
     throw new Error('WebM MediaRecorder is not supported in this browser.');
   }
 
-  const width = aspectRatio === '16:9' ? 960 : aspectRatio === '1:1' ? 720 : 540;
-  const height = aspectRatio === '16:9' ? 540 : aspectRatio === '1:1' ? 720 : 960;
+  const width =
+    aspectRatio === '16:9' ? 960 : aspectRatio === '1:1' ? 720 : aspectRatio === '4:5' ? 600 : 540;
+  const height =
+    aspectRatio === '16:9' ? 540 : aspectRatio === '1:1' ? 720 : aspectRatio === '4:5' ? 750 : 960;
 
   const contentEnd = clips.reduce((max, c) => Math.max(max, c.startSec + c.durationSec), 0);
   const desiredSec = targetDurationSec && targetDurationSec >= 5 ? targetDurationSec : contentEnd || 6;
@@ -226,18 +232,37 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
     );
 
     if (activeVideo) {
-      const tr = computeTransitionVisual(activeVideo.transition, t - activeVideo.startSec);
+      const anim = computeClipAnimationFrame(
+        activeVideo,
+        t - activeVideo.startSec,
+        activeVideo.durationSec
+      );
       const kb = computeKenBurnsTransform(
         activeVideo.motion,
         (t - activeVideo.startSec) / Math.max(0.1, activeVideo.durationSec)
       );
       const userZoom = activeVideo.videoScale || 1;
-      const totalScale = tr.scale * kb.scale * userZoom;
-      const totalShiftX = ((tr.translateXPercent + kb.translateXPercent) / 100) * width;
+      const totalScale = anim.scale * kb.scale * userZoom;
+      const totalShiftX = ((anim.translateXPercent + kb.translateXPercent) / 100) * width;
+      const totalShiftY = ((anim.translateYPercent + kb.translateYPercent) / 100) * height;
       ctx.save();
-      ctx.globalAlpha = tr.opacity;
-      ctx.filter = filterCss && filterCss !== 'none' ? filterCss : 'none';
-      ctx.translate(width / 2 + totalShiftX, height / 2);
+      if (anim.wipeRevealPercent < 99.5) {
+        ctx.beginPath();
+        ctx.rect(0, 0, (width * anim.wipeRevealPercent) / 100, height);
+        ctx.clip();
+      }
+      ctx.globalAlpha = anim.opacity;
+      const combinedFilters = [
+        filterCss && filterCss !== 'none' ? filterCss : '',
+        anim.blurPx > 0.05 ? `blur(${anim.blurPx}px)` : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+      ctx.filter = combinedFilters || 'none';
+      ctx.translate(width / 2 + totalShiftX, height / 2 + totalShiftY);
+      if (Math.abs(anim.rotateDeg) > 0.01) {
+        ctx.rotate((anim.rotateDeg * Math.PI) / 180);
+      }
       ctx.scale(totalScale, totalScale);
       ctx.translate(-width / 2, -height / 2);
 
@@ -263,28 +288,67 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
         ctx.fillText(activeVideo.label, width / 2, height / 2);
       }
       ctx.restore();
+
+      if (anim.flashOpacity > 0.01) {
+        ctx.save();
+        ctx.fillStyle = `rgba(255, 255, 255, ${anim.flashOpacity})`;
+        ctx.fillRect(0, 0, width, height);
+        ctx.restore();
+      }
     }
 
     for (const ov of activeOverlays) {
+      const ovAnim = computeOverlayAnimationFrame(ov.overlayAnimation, t - ov.startSec, ov.durationSec);
       const place = ov.overlayPlacement || (ov.overlaySrc ? 'top-right' : 'top');
       const sc = ov.overlayScale || 1;
+
+      if (ov.overlayAnimation === 'credits-roll') {
+        const lines =
+          ov.creditsLines && ov.creditsLines.length > 0 ? ov.creditsLines : ov.label.split('\n');
+        ctx.save();
+        ctx.globalAlpha = ovAnim.opacity;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.shadowColor = 'rgba(0,0,0,0.88)';
+        ctx.shadowBlur = 12;
+        const lineStep = Math.max(26, Math.round(height * 0.065 * sc));
+        const blockH = lines.length * lineStep;
+        const baseY = height / 2 + (ovAnim.translateYPercent / 100) * height - blockH / 2;
+        lines.forEach((line, idx) => {
+          const trimmed = line.trim();
+          if (!trimmed) return;
+          const isHeading = trimmed === trimmed.toUpperCase() && trimmed.length <= 36;
+          const fontPx = isHeading
+            ? Math.max(15, Math.round(height * 0.032 * sc))
+            : Math.max(22, Math.round(height * 0.05 * sc));
+          ctx.font = `${isHeading ? 700 : 800} ${fontPx}px ${ov.overlayFontFamily || '"Space Grotesk", "Khmer OS Siemreap", sans-serif'}`;
+          ctx.fillStyle = isHeading ? '#9AF2C1' : ov.overlayColor || '#FFFFFF';
+          ctx.fillText(trimmed, width / 2, baseY + idx * lineStep, width - 64);
+        });
+        ctx.restore();
+        continue;
+      }
+
+      const animShiftX = (ovAnim.translateXPercent / 100) * width;
+      const animShiftY = (ovAnim.translateYPercent / 100) * height;
       if (ov.overlaySrc) {
         const imgEl = imageMap.get(ov.overlaySrc);
         if (imgEl) {
-          const box = Math.round(Math.min(width, height) * 0.24 * sc);
+          const box = Math.round(Math.min(width, height) * 0.24 * sc * ovAnim.scale);
           const ox =
-            place === 'top-left' || place === 'bottom-left'
+            (place === 'top-left' || place === 'bottom-left'
               ? 20
               : place === 'top-right' || place === 'bottom-right'
                 ? width - box - 20
-                : (width - box) / 2;
+                : (width - box) / 2) + animShiftX;
           const oy =
-            place === 'bottom-left' || place === 'bottom-right' || place === 'bottom'
+            (place === 'bottom-left' || place === 'bottom-right' || place === 'bottom'
               ? height - box - 76
               : place === 'center'
                 ? (height - box) / 2
-                : 20;
+                : 20) + animShiftY;
           ctx.save();
+          ctx.globalAlpha = ovAnim.opacity;
           ctx.shadowColor = 'rgba(0,0,0,0.55)';
           ctx.shadowBlur = 14;
           ctx.drawImage(imgEl, ox, oy, box, box);
@@ -292,7 +356,8 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
         }
       } else {
         ctx.save();
-        const fontPx = Math.max(22, Math.round(height * 0.052 * sc));
+        ctx.globalAlpha = ovAnim.opacity;
+        const fontPx = Math.max(22, Math.round(height * 0.052 * sc * ovAnim.scale));
         ctx.fillStyle = ov.overlayColor || '#FFFFFF';
         ctx.font = `800 ${fontPx}px ${ov.overlayFontFamily || '"Space Grotesk", "Khmer OS Siemreap", sans-serif'}`;
         ctx.textAlign =
@@ -304,17 +369,17 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
         ctx.shadowColor = 'rgba(0,0,0,0.85)';
         ctx.shadowBlur = 12;
         const tx =
-          place === 'top-left' || place === 'bottom-left'
+          (place === 'top-left' || place === 'bottom-left'
             ? 24
             : place === 'top-right' || place === 'bottom-right'
               ? width - 24
-              : width / 2;
+              : width / 2) + animShiftX;
         const ty =
-          place === 'bottom-left' || place === 'bottom-right' || place === 'bottom'
+          (place === 'bottom-left' || place === 'bottom-right' || place === 'bottom'
             ? height - 120
             : place === 'center'
               ? height / 2
-              : 74;
+              : 74) + animShiftY;
         ctx.fillText(ov.label, tx, ty, width - 48);
         ctx.restore();
       }

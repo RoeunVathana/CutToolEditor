@@ -1,4 +1,4 @@
-import type { ClipTransition, VideoClip } from '../types/studio';
+import type { ClipTransition, OverlayAnimation, TransitionEasing, VideoClip } from '../types/studio';
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
@@ -279,8 +279,177 @@ export function computeSourcePlaybackTime(clip: VideoClip, playheadSec: number):
   return round2(sourceStart + elapsed * speed);
 }
 
+export interface ClipAnimationVisual {
+  opacity: number;
+  scale: number;
+  translateXPercent: number;
+  translateYPercent: number;
+  rotateDeg: number;
+  blurPx: number;
+  flashOpacity: number;
+  /** 0..100 visible percentage from left (100 = fully visible, used for 'wipe' curtain) */
+  wipeRevealPercent: number;
+}
+
+export interface OverlayAnimationVisual {
+  opacity: number;
+  scale: number;
+  translateXPercent: number;
+  translateYPercent: number;
+}
+
+export interface VideoCutJunction {
+  cutSec: number;
+  prevClipId: string;
+  nextClipId: string;
+  transition: ClipTransition;
+  transitionDurationSec: number;
+}
+
+const IDENTITY_ANIM: ClipAnimationVisual = {
+  opacity: 1,
+  scale: 1,
+  translateXPercent: 0,
+  translateYPercent: 0,
+  rotateDeg: 0,
+  blurPx: 0,
+  flashOpacity: 0,
+  wipeRevealPercent: 100,
+};
+
+export function applyTransitionEasing(p: number, easing: TransitionEasing = 'smooth'): number {
+  const t = Math.max(0, Math.min(1, p));
+  switch (easing) {
+    case 'linear':
+      return t;
+    case 'snappy':
+      return 1 - Math.pow(1 - t, 4);
+    case 'bounce': {
+      const c1 = 1.70158;
+      const c3 = c1 + 1;
+      return Math.min(1.12, 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2));
+    }
+    case 'smooth':
+    default:
+      return 1 - Math.pow(1 - t, 3);
+  }
+}
+
+function evaluateSingleTransition(
+  transition: ClipTransition | undefined,
+  rawP: number,
+  easing: TransitionEasing
+): ClipAnimationVisual {
+  if (!transition || transition === 'none' || rawP >= 1) {
+    return { ...IDENTITY_ANIM };
+  }
+  const p = Math.max(0, Math.min(1, rawP));
+  const ease = applyTransitionEasing(p, easing);
+  const clamped = Math.max(0, Math.min(1, ease));
+
+  switch (transition) {
+    case 'fade':
+      return { ...IDENTITY_ANIM, opacity: clamped };
+    case 'dissolve':
+      return { ...IDENTITY_ANIM, opacity: 0.2 + 0.8 * clamped, scale: 1.05 - 0.05 * clamped };
+    case 'zoom':
+      return { ...IDENTITY_ANIM, opacity: Math.min(1, clamped * 1.3), scale: 0.78 + 0.22 * ease };
+    case 'zoom-out':
+      return { ...IDENTITY_ANIM, opacity: Math.min(1, clamped * 1.3), scale: 1.32 - 0.32 * ease };
+    case 'slide':
+      return { ...IDENTITY_ANIM, opacity: Math.min(1, clamped * 1.35), translateXPercent: (1 - ease) * 26 };
+    case 'slide-right':
+      return { ...IDENTITY_ANIM, opacity: Math.min(1, clamped * 1.35), translateXPercent: -(1 - ease) * 26 };
+    case 'slide-up':
+      return { ...IDENTITY_ANIM, opacity: Math.min(1, clamped * 1.35), translateYPercent: (1 - ease) * 26 };
+    case 'slide-down':
+      return { ...IDENTITY_ANIM, opacity: Math.min(1, clamped * 1.35), translateYPercent: -(1 - ease) * 26 };
+    case 'wipe':
+      return { ...IDENTITY_ANIM, wipeRevealPercent: Math.max(0, Math.min(100, clamped * 100)) };
+    case 'spin':
+      return {
+        ...IDENTITY_ANIM,
+        opacity: Math.min(1, clamped * 1.3),
+        scale: 0.84 + 0.16 * ease,
+        rotateDeg: -(1 - ease) * 14,
+      };
+    case 'blur':
+      return {
+        ...IDENTITY_ANIM,
+        opacity: 0.35 + 0.65 * clamped,
+        scale: 1.08 - 0.08 * clamped,
+        blurPx: Number(((1 - clamped) * 14).toFixed(2)),
+      };
+    case 'flash':
+      return {
+        ...IDENTITY_ANIM,
+        opacity: Math.min(1, 0.65 + 0.35 * clamped),
+        flashOpacity: Number(((1 - clamped) * 0.92).toFixed(3)),
+      };
+    case 'glitch': {
+      const intensity = 1 - clamped;
+      const jitterX = Math.sin(p * 38) * intensity * 5.5;
+      const jitterY = Math.cos(p * 29) * intensity * 2.4;
+      return {
+        ...IDENTITY_ANIM,
+        opacity: Math.min(1, 0.72 + 0.28 * clamped),
+        scale: 1 + intensity * 0.045,
+        translateXPercent: Number(jitterX.toFixed(2)),
+        translateYPercent: Number(jitterY.toFixed(2)),
+        flashOpacity: Number((Math.abs(Math.sin(p * 24)) * intensity * 0.35).toFixed(3)),
+      };
+    }
+    default:
+      return { ...IDENTITY_ANIM };
+  }
+}
+
+/**
+ * Compute full live animation visual state for a video clip combining its In Transition,
+ * Out Transition, custom duration, and easing curve. Drives both live monitor & WebM export.
+ */
+export function computeClipAnimationFrame(
+  clip: Pick<VideoClip, 'transition' | 'outTransition' | 'transitionDurationSec' | 'transitionEasing'>,
+  elapsedSec: number,
+  clipDurationSec: number
+): ClipAnimationVisual {
+  const safeDur = Math.max(0.1, clipDurationSec);
+  if (elapsedSec < 0 || elapsedSec > safeDur) {
+    return { ...IDENTITY_ANIM };
+  }
+  const requestedSec = Math.max(0.15, Math.min(3.0, clip.transitionDurationSec ?? 0.6));
+  const effectiveSec = Math.min(requestedSec, safeDur * 0.48);
+  const easing = clip.transitionEasing ?? 'smooth';
+
+  let visual: ClipAnimationVisual = { ...IDENTITY_ANIM };
+
+  // In Animation at start of clip / cut boundary
+  if (clip.transition && clip.transition !== 'none' && elapsedSec < effectiveSec) {
+    visual = evaluateSingleTransition(clip.transition, elapsedSec / effectiveSec, easing);
+  }
+
+  // Out Animation at end of clip
+  const remainingSec = safeDur - elapsedSec;
+  if (clip.outTransition && clip.outTransition !== 'none' && remainingSec < effectiveSec) {
+    const outV = evaluateSingleTransition(clip.outTransition, remainingSec / effectiveSec, easing);
+    visual = {
+      opacity: Number((visual.opacity * outV.opacity).toFixed(4)),
+      scale: Number((visual.scale * outV.scale).toFixed(4)),
+      translateXPercent: Number((visual.translateXPercent - outV.translateXPercent).toFixed(2)),
+      translateYPercent: Number((visual.translateYPercent - outV.translateYPercent).toFixed(2)),
+      rotateDeg: Number((visual.rotateDeg - outV.rotateDeg).toFixed(2)),
+      blurPx: Number((visual.blurPx + outV.blurPx).toFixed(2)),
+      flashOpacity: Math.min(1, Number((visual.flashOpacity + outV.flashOpacity).toFixed(3))),
+      wipeRevealPercent: Math.min(visual.wipeRevealPercent, outV.wipeRevealPercent),
+    };
+  }
+
+  return visual;
+}
+
 /**
  * Compute live transition visual state (opacity & CSS transform) for the first `transitionSec` of a clip.
+ * Kept backwards-compatible for existing callers & unit tests.
  */
 export function computeTransitionVisual(
   transition: ClipTransition | undefined,
@@ -290,22 +459,107 @@ export function computeTransitionVisual(
   if (!transition || transition === 'none' || elapsedSec >= transitionSec || elapsedSec < 0) {
     return { opacity: 1, scale: 1, translateXPercent: 0 };
   }
-  const p = Math.max(0, Math.min(1, elapsedSec / transitionSec));
-  // Smooth ease-out curve
-  const ease = 1 - (1 - p) * (1 - p);
+  const v = evaluateSingleTransition(transition, elapsedSec / Math.max(0.05, transitionSec), 'smooth');
+  return {
+    opacity: v.opacity,
+    scale: v.scale,
+    translateXPercent: v.translateXPercent,
+  };
+}
 
-  switch (transition) {
-    case 'fade':
-      return { opacity: ease, scale: 1, translateXPercent: 0 };
-    case 'dissolve':
-      return { opacity: 0.25 + 0.75 * ease, scale: 1.04 - 0.04 * ease, translateXPercent: 0 };
-    case 'zoom':
-      return { opacity: Math.min(1, ease * 1.25), scale: 0.86 + 0.14 * ease, translateXPercent: 0 };
-    case 'slide':
-      return { opacity: Math.min(1, ease * 1.3), scale: 1, translateXPercent: (1 - ease) * 18 };
-    default:
-      return { opacity: 1, scale: 1, translateXPercent: 0 };
+/**
+ * Compute animation frame for Text, Sticker, QR, and Cinema Credits Roll overlays.
+ */
+export function computeOverlayAnimationFrame(
+  animation: OverlayAnimation | undefined,
+  elapsedSec: number,
+  clipDurationSec: number,
+  inSec = 0.5
+): OverlayAnimationVisual {
+  const safeDur = Math.max(0.2, clipDurationSec);
+  if (!animation || animation === 'none') {
+    return { opacity: 1, scale: 1, translateXPercent: 0, translateYPercent: 0 };
   }
+
+  if (animation === 'credits-roll') {
+    const p = Math.max(0, Math.min(1, elapsedSec / safeDur));
+    const fadeEdge = p < 0.08 ? p / 0.08 : p > 0.92 ? (1 - p) / 0.08 : 1;
+    // Scroll cleanly from bottom (+100%) all the way past top (-100%)
+    const translateYPercent = Number((100 - p * 200).toFixed(2));
+    return {
+      opacity: Math.max(0, Math.min(1, Number(fadeEdge.toFixed(3)))),
+      scale: 1,
+      translateXPercent: 0,
+      translateYPercent,
+    };
+  }
+
+  const effIn = Math.min(inSec, safeDur * 0.4);
+  const remaining = safeDur - elapsedSec;
+  const outFade = remaining < Math.min(0.28, safeDur * 0.2) ? Math.max(0, remaining / Math.min(0.28, safeDur * 0.2)) : 1;
+
+  if (elapsedSec >= effIn) {
+    return { opacity: Number(outFade.toFixed(3)), scale: 1, translateXPercent: 0, translateYPercent: 0 };
+  }
+
+  const p = Math.max(0, Math.min(1, elapsedSec / Math.max(0.05, effIn)));
+  const ease = applyTransitionEasing(p, animation === 'pop' ? 'bounce' : 'smooth');
+  const clamped = Math.max(0, Math.min(1, ease));
+
+  switch (animation) {
+    case 'fade':
+      return { opacity: Number((clamped * outFade).toFixed(3)), scale: 1, translateXPercent: 0, translateYPercent: 0 };
+    case 'pop':
+      return {
+        opacity: Number((Math.min(1, clamped * 1.3) * outFade).toFixed(3)),
+        scale: Number((0.64 + 0.36 * ease).toFixed(3)),
+        translateXPercent: 0,
+        translateYPercent: 0,
+      };
+    case 'slide-up':
+      return {
+        opacity: Number((Math.min(1, clamped * 1.25) * outFade).toFixed(3)),
+        scale: 1,
+        translateXPercent: 0,
+        translateYPercent: Number(((1 - ease) * 32).toFixed(2)),
+      };
+    case 'slide-left':
+      return {
+        opacity: Number((Math.min(1, clamped * 1.25) * outFade).toFixed(3)),
+        scale: 1,
+        translateXPercent: Number(((1 - ease) * 32).toFixed(2)),
+        translateYPercent: 0,
+      };
+    default:
+      return { opacity: 1, scale: 1, translateXPercent: 0, translateYPercent: 0 };
+  }
+}
+
+/**
+ * Find every adjacent cut boundary between sequential Video clips on the timeline
+ * so the UI can display interactive CapCut-style transition junction buttons `[⇄]`.
+ */
+export function findVideoCutJunctions(clips: VideoClip[]): VideoCutJunction[] {
+  const videoClips = clips
+    .filter((c) => c.track === 'video')
+    .sort((a, b) => a.startSec - b.startSec);
+
+  const junctions: VideoCutJunction[] = [];
+  for (let i = 0; i < videoClips.length - 1; i += 1) {
+    const prev = videoClips[i];
+    const next = videoClips[i + 1];
+    const gap = Math.abs(prev.startSec + prev.durationSec - next.startSec);
+    if (gap <= 0.35) {
+      junctions.push({
+        cutSec: round2(next.startSec),
+        prevClipId: prev.id,
+        nextClipId: next.id,
+        transition: next.transition ?? 'none',
+        transitionDurationSec: next.transitionDurationSec ?? 0.6,
+      });
+    }
+  }
+  return junctions;
 }
 
 export const VIDEO_DURATION_PRESETS: Array<{ label: string; sec: number }> = [
