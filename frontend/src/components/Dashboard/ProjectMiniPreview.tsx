@@ -5,24 +5,26 @@ interface ProjectMiniPreviewProps {
   width: number;
   height: number;
   page?: DesignPage;
+  maxWidth?: number;
+  maxHeight?: number;
 }
 
 /**
  * Renders a crisp, scaled live miniature preview of any CutTool document,
- * flyer, presentation, business card, or social design inside a Dashboard card.
+ * flyer, presentation, business card, or social design inside a Dashboard or Slide Filmstrip card.
  */
 export const ProjectMiniPreview: React.FC<ProjectMiniPreviewProps> = ({
   width,
   height,
   page,
+  maxWidth = 168,
+  maxHeight = 122,
 }) => {
   const safeW = Math.max(100, width || 800);
   const safeH = Math.max(100, height || 800);
-  const maxBoxW = 168;
-  const maxBoxH = 122;
-  const scale = Math.min(maxBoxW / safeW, maxBoxH / safeH);
-  const renderW = Math.max(64, Math.round(safeW * scale));
-  const renderH = Math.max(54, Math.round(safeH * scale));
+  const scale = Math.min(maxWidth / safeW, maxHeight / safeH);
+  const renderW = Math.max(48, Math.round(safeW * scale));
+  const renderH = Math.max(40, Math.round(safeH * scale));
   const layers = (page?.layers || []).filter((l) => l.visible !== false);
 
   const renderMiniLayer = (layer: CanvasLayer) => {

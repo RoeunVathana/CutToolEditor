@@ -4698,10 +4698,6 @@ select option {
   border-radius: 7px;
   background: rgba(7, 10, 18, 0.55);
 }
-.slide-thumb-preview-box > div {
-  transform: scale(0.56);
-  transform-origin: center center;
-}
 
 .slide-thumb-num {
   position: absolute;
