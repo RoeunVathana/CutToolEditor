@@ -182,8 +182,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [timelineZoom, setTimelineZoom] = useState<number>(1);
+  const [subtitleFontSize, setSubtitleFontSize] = useState<number>(12);
+  const [subtitlePos, setSubtitlePos] = useState<'top' | 'center' | 'bottom'>('bottom');
   const [mutedTracks, setMutedTracks] = useState<Record<string, boolean>>({});
   const [activePipelineStage, setActivePipelineStage] = useState<number>(-1);
+  const [pipelineMessage, setPipelineMessage] = useState<string>('');
   const [isRunningPipeline, setIsRunningPipeline] = useState<boolean>(false);
   const [logs, setLogs] = useState<string[]>([
     '[Studio] KhmerDrama AI Studio V2.0 ready.',
@@ -232,7 +235,20 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const stagePreviewRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lastPlayedBeatRef = useRef<string | null>(null);
+
+  const seekToMs = (targetMs: number) => {
+    const clamped = Math.max(0, Math.min(mediaDurationMs, Math.round(targetMs)));
+    setPlayheadMs(clamped);
+    if (videoRef.current && Number.isFinite(videoRef.current.duration)) {
+      videoRef.current.currentTime = Math.min(
+        Math.max(0, videoRef.current.duration - 0.05),
+        clamped / 1000
+      );
+    }
+    lastPlayedBeatRef.current = null;
+  };
 
   const directorPlan = useMemo(() => buildNarrationDirectorPlan(narrationStyle), [narrationStyle]);
   const qaReport = useMemo(
@@ -459,9 +475,14 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     setIsRunningPipeline(true);
     try {
       setActivePipelineStage(0);
-      await new Promise((r) => setTimeout(r, 100));
+      setPipelineMessage('Stage 01/06 · Analyzing video scenes & duration…');
+      await new Promise((r) => setTimeout(r, 120));
+
       setActivePipelineStage(1);
+      setPipelineMessage('Stage 02/06 · Checking dialogue transcript segments…');
+
       setActivePipelineStage(2);
+      setPipelineMessage('Stage 03/06 · Translating & building Khmer Story Recap…');
 
       const hasPendingSubs = segments.some((s) => s.status === 'pending' || !s.translated_text.trim());
       if (hasPendingSubs && segments.length > 0) {
@@ -494,6 +515,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       });
 
       setActivePipelineStage(3);
+      setPipelineMessage(`Stage 04/06 · Synthesizing Khmer voice (${selectedVoice})…`);
       const withAudio: DramaRecapSegment[] = [...nextRecap];
       const CONCURRENCY = 3;
       for (let i = 0; i < nextRecap.length; i += CONCURRENCY) {
@@ -524,7 +546,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         });
       }
       setRecapSegments(withAudio);
+      setActivePipelineStage(4);
+      setPipelineMessage(`Stage 05/06 · Mixing audio with ${bgmDuckPercent}% BGM ducking…`);
+      await new Promise((r) => setTimeout(r, 120));
       setActivePipelineStage(5);
+      setPipelineMessage('Stage 06/06 · Khmer Story Recap ready to preview & export!');
       appendLog(`Generated ${withAudio.length}-scene Khmer Recap (${aspectRatio}).`);
       flashToast(`Generated ${withAudio.length}-scene Khmer Story Recap!`);
     } catch {
@@ -532,6 +558,32 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     } finally {
       setIsRunningPipeline(false);
     }
+  };
+
+  const handleAddRecapBeat = () => {
+    const idx = recapSegments.length + 1;
+    const startMs = Math.min(Math.max(0, mediaDurationMs - 3000), playheadMs);
+    const endMs = Math.min(mediaDurationMs, startMs + 4000);
+    const newBeat: DramaRecapSegment = {
+      segment_id: `recap_${String(idx).padStart(3, '0')}`,
+      narration_km: 'ឈុតឆាកថ្មីនេះបង្ហាញពីការផ្លាស់ប្ដូរដ៏សំខាន់ក្នុងសាច់រឿង។',
+      source_clips: [{ start_ms: startMs, end_ms: Math.max(startMs + 1000, endMs) }],
+      emotion: narrationStyle.toLowerCase(),
+      estimated_duration_ms: 4500,
+      evidence_ids: activeSubtitle ? [activeSubtitle.id] : [],
+    };
+    setRecapSegments((prev) => [...prev, newBeat]);
+    setRightTab('script');
+    flashToast(`Added Scene ${idx} beat`);
+  };
+
+  const handleDeleteActiveBeat = () => {
+    if (!activeRecapBeat || recapSegments.length <= 1) {
+      flashToast('Keep at least 1 recap scene.');
+      return;
+    }
+    setRecapSegments((prev) => prev.filter((r) => r.segment_id !== activeRecapBeat.segment_id));
+    flashToast(`Deleted ${activeRecapBeat.segment_id}`);
   };
 
   const handleSynthesizePreview = async (id: string, text: string, voice: string) => {
@@ -764,6 +816,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     }}
                   >
                     <input
+                      ref={fileInputRef}
                       type="file"
                       multiple
                       hidden
@@ -791,24 +844,41 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     </div>
                   </div>
 
-                  <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', marginTop: 4 }}>10-STEP WORKFLOW</div>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', marginTop: 4 }}>10-STEP WORKFLOW (CLICK ANY STEP)</div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                    {DRAMA_10_STEP_WORKFLOW.slice(0, 6).map((s) => (
-                      <div
+                    {DRAMA_10_STEP_WORKFLOW.map((s) => (
+                      <button
                         key={s.step}
+                        type="button"
+                        onClick={() => {
+                          if (s.step === 1) fileInputRef.current?.click();
+                          else if (s.step === 2) {
+                            setLeftTab('subtitles');
+                            void handleTranslateAllSubtitles();
+                          } else if (s.step === 3) setLeftTab('chars');
+                          else if (s.step === 4) void handleRunFullRecapPipeline();
+                          else if (s.step === 5) setRightTab('script');
+                          else if (s.step === 6) setLeftTab('voice');
+                          else if (s.step === 7) setRightTab('settings');
+                          else if (s.step === 8) setWorkMode('dubbing');
+                          else if (s.step === 9) setIsPlaying(true);
+                          else if (s.step === 10) setShowExportModal(true);
+                        }}
                         style={{
+                          textAlign: 'left',
                           padding: '6px 9px',
                           borderRadius: 8,
                           background: 'rgba(255,255,255,0.03)',
-                          border: '1px solid rgba(255,255,255,0.06)',
+                          border: '1px solid rgba(255,255,255,0.08)',
                           fontSize: 11,
+                          cursor: 'pointer',
                         }}
                       >
                         <span style={{ color: '#9AF2C1', fontWeight: 700 }}>{s.step}. {s.title}</span>
                         <div style={{ color: 'var(--text-muted)', fontSize: 10.5, fontFamily: "'Noto Sans Khmer', var(--sans)" }}>
                           {s.khmerDesc}
                         </div>
-                      </div>
+                      </button>
                     ))}
                   </div>
                 </>
@@ -1146,6 +1216,29 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             </div>
           </div>
 
+          {/* Live Processing Progress Banner */}
+          {isRunningPipeline && (
+            <div
+              style={{
+                width: '100%',
+                padding: '6px 14px',
+                background: 'rgba(13, 20, 34, 0.96)',
+                borderBottom: '1px solid rgba(154, 242, 193, 0.28)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                fontSize: 11.5,
+                color: '#9AF2C1',
+              }}
+            >
+              <Loader2 size={13} className="spin" />
+              <span style={{ flex: 1 }}>{pipelineMessage || 'Processing AI pipeline…'}</span>
+              <span style={{ fontFamily: 'var(--mono)', fontSize: 11 }}>
+                {Math.min(100, Math.max(12, Math.round(((activePipelineStage + 1) / 6) * 100)))}%
+              </span>
+            </div>
+          )}
+
           {/* Centered Preview Frame */}
           <div ref={stagePreviewRef} style={{ flex: 1, width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 14, gap: 12, overflow: 'hidden' }}>
             <div
@@ -1192,19 +1285,23 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 <div
                   style={{
                     position: 'absolute',
-                    left: 16,
-                    right: 16,
-                    bottom: 16,
-                    padding: '8px 14px',
+                    left: aspectRatio === '9:16' ? 10 : 16,
+                    right: aspectRatio === '9:16' ? 10 : 16,
+                    ...(subtitlePos === 'top'
+                      ? { top: 14 }
+                      : subtitlePos === 'center'
+                        ? { top: '50%', transform: 'translateY(-50%)' }
+                        : { bottom: 14 }),
+                    padding: aspectRatio === '9:16' ? '6px 9px' : '8px 14px',
                     borderRadius: 9,
-                    background: 'rgba(6, 10, 18, 0.84)',
+                    background: 'rgba(6, 10, 18, 0.82)',
                     backdropFilter: 'blur(8px)',
                     border: '1px solid rgba(154, 242, 193, 0.28)',
                     color: '#FFFFFF',
-                    fontSize: 13.5,
+                    fontSize: aspectRatio === '9:16' ? Math.max(10, subtitleFontSize - 1) : subtitleFontSize,
                     fontWeight: 600,
                     textAlign: 'center',
-                    lineHeight: 1.48,
+                    lineHeight: 1.44,
                     fontFamily: "'Noto Sans Khmer', var(--sans)",
                   }}
                 >
@@ -1217,7 +1314,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
 
             {/* Clean Transport Pill Bar (Matches Video Editor Screenshot!) */}
             <div className="kd-transport-capsule">
-              <button type="button" className="icon-btn" style={{ width: 26, height: 26 }} onClick={() => setPlayheadMs(0)} title="Jump to start">
+              <button type="button" className="icon-btn" style={{ width: 26, height: 26 }} onClick={() => seekToMs(0)} title="Jump to start">
                 <SkipBack size={13} />
               </button>
               <button type="button" className="btn btn-primary btn-sm" style={{ borderRadius: 999, padding: '5px 14px' }} onClick={() => setIsPlaying((p) => !p)}>
@@ -1293,6 +1390,27 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                         <span style={{ fontFamily: 'var(--mono)', color: '#9AF2C1' }}>{bgmDuckPercent}%</span>
                       </label>
                       <input type="range" min={0} max={60} value={bgmDuckPercent} onChange={(e) => setBgmDuckPercent(Number(e.target.value))} />
+                    </div>
+                  </div>
+
+                  <div className="panel-section">
+                    <div className="panel-title">
+                      <span>SUBTITLE STYLE</span>
+                      <span style={{ fontFamily: 'var(--mono)', fontSize: 10, color: '#9AF2C1' }}>{subtitleFontSize}px</span>
+                    </div>
+                    <input type="range" min={10} max={20} value={subtitleFontSize} onChange={(e) => setSubtitleFontSize(Number(e.target.value))} />
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
+                      {(['top', 'center', 'bottom'] as const).map((pos) => (
+                        <button
+                          key={pos}
+                          type="button"
+                          className={subtitlePos === pos ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                          style={{ padding: '4px 6px', fontSize: 10.5, textTransform: 'capitalize' }}
+                          onClick={() => setSubtitlePos(pos)}
+                        >
+                          {pos}
+                        </button>
+                      ))}
                     </div>
                   </div>
 
@@ -1444,6 +1562,12 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => void handleTranslateAllSubtitles()} disabled={isRunningPipeline}>
               <Languages size={12} color="#BCA6FF" /> Translate Subs
             </button>
+            <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={handleAddRecapBeat}>
+              <Plus size={12} color="#9AF2C1" /> + Scene Beat
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11, color: '#FCA5A5' }} onClick={handleDeleteActiveBeat}>
+              <Trash2 size={12} /> Del Beat
+            </button>
             <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => setRightTab('script')}>
               <Subtitles size={12} color="#F4C56B" /> Edit Beat
             </button>
@@ -1486,14 +1610,27 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           </div>
         </div>
 
-        {/* Tracks */}
+        {/* Tracks (Unified 120fps Pointer Scrubbing + Exact Video Seeking) */}
         <div
-          style={{ flex: 1, overflow: 'auto', position: 'relative', padding: '6px 12px', display: 'flex', flexDirection: 'column', gap: 6 }}
-          onClick={(e) => {
-            const rect = e.currentTarget.getBoundingClientRect();
-            const x = Math.max(0, e.clientX - rect.left - 134);
-            const w = Math.max(260, (rect.width - 146) * timelineZoom);
-            setPlayheadMs(Math.round(Math.max(0, Math.min(1, x / w)) * mediaDurationMs));
+          style={{ flex: 1, overflow: 'auto', position: 'relative', padding: '6px 12px', display: 'flex', flexDirection: 'column', gap: 6, touchAction: 'none' }}
+          onPointerDown={(e) => {
+            const container = e.currentTarget;
+            const updateFromClientX = (clientX: number) => {
+              const rect = container.getBoundingClientRect();
+              const x = Math.max(0, clientX - rect.left - 134);
+              const w = Math.max(260, (rect.width - 146) * timelineZoom);
+              seekToMs(Math.round(Math.max(0, Math.min(1, x / w)) * mediaDurationMs));
+            };
+            updateFromClientX(e.clientX);
+            const onMove = (ev: PointerEvent) => updateFromClientX(ev.clientX);
+            const onUp = () => {
+              window.removeEventListener('pointermove', onMove);
+              window.removeEventListener('pointerup', onUp);
+              window.removeEventListener('pointercancel', onUp);
+            };
+            window.addEventListener('pointermove', onMove);
+            window.addEventListener('pointerup', onUp);
+            window.addEventListener('pointercancel', onUp);
           }}
         >
           {[
@@ -1536,7 +1673,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       className={`kd-clip-bar${activeRecapBeat?.segment_id === r.segment_id ? ' is-active' : ''}`}
                       onClick={(ev) => {
                         ev.stopPropagation();
-                        setPlayheadMs(r.source_clips[0]?.start_ms ?? i * 4000);
+                        seekToMs(r.source_clips[0]?.start_ms ?? i * 4000);
                       }}
                       style={{ flex: 1, background: 'linear-gradient(90deg, #4F46E5, #3B82F6)', color: '#FFFFFF' }}
                     >
@@ -1571,7 +1708,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       className={`kd-clip-bar${activeSubtitle?.id === s.id ? ' is-active' : ''}`}
                       onClick={(ev) => {
                         ev.stopPropagation();
-                        setPlayheadMs(s.start_ms);
+                        seekToMs(s.start_ms);
                       }}
                       style={{ flex: 1, height: 26, background: 'linear-gradient(90deg, #B45309, #92400E)', color: '#FEF3C7' }}
                     >
