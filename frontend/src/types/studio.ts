@@ -147,6 +147,15 @@ export interface DesignPage {
 export type ClipTransition = 'none' | 'fade' | 'dissolve' | 'zoom' | 'slide';
 export type ClipMotion = 'none' | 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right';
 
+export type OverlayPlacement =
+  | 'top'
+  | 'center'
+  | 'bottom'
+  | 'top-left'
+  | 'top-right'
+  | 'bottom-left'
+  | 'bottom-right';
+
 export interface VideoClip {
   id: string;
   name: string;
@@ -171,6 +180,12 @@ export interface VideoClip {
   mediaUrl?: string;
   videoFit?: 'contain' | 'cover';
   videoScale?: number;
+  /** Image/Sticker/QR Picture-in-Picture overlay source on the text/overlay track */
+  overlaySrc?: string;
+  overlayPlacement?: OverlayPlacement;
+  overlayScale?: number;
+  overlayFontFamily?: string;
+  overlayColor?: string;
 }
 
 export interface MediaAsset {

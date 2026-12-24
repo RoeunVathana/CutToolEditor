@@ -73,6 +73,7 @@ interface StudioCanvasProps {
   onCanvasToolClick: (x: number, y: number) => void;
   onClickCommentPin?: (commentId: string) => void;
   onDropExternalImageFile?: (file: File, x: number, y: number) => void;
+  onDropExternalFiles?: (files: File[], x: number, y: number) => void;
   onLayerContextAction?: (layerId: string, action: LayerContextAction) => void;
   onLockedNotice?: (layerName: string) => void;
   onQuickAdd?: (kind: 'text' | 'image' | 'shape') => void;
@@ -122,6 +123,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   onCanvasToolClick,
   onClickCommentPin,
   onDropExternalImageFile,
+  onDropExternalFiles,
   onLayerContextAction,
   onLockedNotice,
   onQuickAdd,
@@ -645,24 +647,26 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       className="studio-stage"
       onMouseDown={startPan}
       onDragOver={(e) => {
-        if (!onDropExternalImageFile || !e.dataTransfer?.types?.includes('Files')) return;
+        if ((!onDropExternalFiles && !onDropExternalImageFile) || !e.dataTransfer?.types?.includes('Files')) return;
         e.preventDefault();
         setIsDragFileOver(true);
       }}
       onDragLeave={() => setIsDragFileOver(false)}
       onDrop={(e) => {
         setIsDragFileOver(false);
-        if (!onDropExternalImageFile) return;
-        const file = e.dataTransfer?.files?.[0];
-        if (!file || !file.type.startsWith('image/')) return;
+        if (!onDropExternalFiles && !onDropExternalImageFile) return;
+        const droppedFiles = Array.from(e.dataTransfer?.files || []);
+        if (droppedFiles.length === 0) return;
         e.preventDefault();
-        if (boardRef.current) {
-          const rect = boardRef.current.getBoundingClientRect();
-          const dropX = Math.round((e.clientX - rect.left) / zoom);
-          const dropY = Math.round((e.clientY - rect.top) / zoom);
-          onDropExternalImageFile(file, dropX, dropY);
-        } else {
-          onDropExternalImageFile(file, Math.round(width / 2), Math.round(height / 2));
+        const rect = boardRef.current?.getBoundingClientRect();
+        const baseX = rect ? Math.round((e.clientX - rect.left) / zoom) : Math.round(width / 2);
+        const baseY = rect ? Math.round((e.clientY - rect.top) / zoom) : Math.round(height / 2);
+        if (onDropExternalFiles) {
+          onDropExternalFiles(droppedFiles, baseX, baseY);
+        } else if (onDropExternalImageFile) {
+          droppedFiles.forEach((file, idx) => {
+            onDropExternalImageFile(file, baseX + idx * 24, baseY + idx * 24);
+          });
         }
       }}
       style={{
@@ -1538,7 +1542,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
           }}
         >
           <div className="glass-pill" style={{ padding: '12px 22px', fontSize: 14, color: '#9AF2C1', borderColor: '#9AF2C1' }}>
-            Drop image file here to add onto canvas
+            Drop Photos, Videos, or Audio here to add to your project
           </div>
         </div>
       )}

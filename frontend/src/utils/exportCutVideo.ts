@@ -84,6 +84,7 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
   const videoMap = new Map<string, HTMLVideoElement>();
   const imageMap = new Map<string, HTMLImageElement>();
   const videoTrackClips = clips.filter((c) => c.track === 'video');
+  const overlayClipsAll = clips.filter((c) => (c.track === 'text' || c.track === 'overlay') && c.overlaySrc);
 
   for (const c of videoTrackClips) {
     if (c.mediaUrl && !videoMap.has(c.mediaUrl)) {
@@ -93,6 +94,12 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
     if (c.thumbnailSrc && !imageMap.has(c.thumbnailSrc)) {
       const img = await loadImage(c.thumbnailSrc);
       if (img) imageMap.set(c.thumbnailSrc, img);
+    }
+  }
+  for (const ov of overlayClipsAll) {
+    if (ov.overlaySrc && !imageMap.has(ov.overlaySrc)) {
+      const img = await loadImage(ov.overlaySrc);
+      if (img) imageMap.set(ov.overlaySrc, img);
     }
   }
 
@@ -211,8 +218,8 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
     const activeVideo = clips.find(
       (c) => c.track === 'video' && t >= c.startSec && t < c.startSec + c.durationSec
     );
-    const activeText = clips.find(
-      (c) => c.track === 'text' && t >= c.startSec && t < c.startSec + c.durationSec
+    const activeOverlays = clips.filter(
+      (c) => (c.track === 'text' || c.track === 'overlay') && t >= c.startSec && t < c.startSec + c.durationSec
     );
     const activeCaption = clips.find(
       (c) => c.track === 'caption' && t >= c.startSec && t < c.startSec + c.durationSec
@@ -258,15 +265,59 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
       ctx.restore();
     }
 
-    if (activeText) {
-      ctx.save();
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '800 32px "Space Grotesk", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.shadowColor = 'rgba(0,0,0,0.85)';
-      ctx.shadowBlur = 12;
-      ctx.fillText(activeText.label, width / 2, 72, width - 48);
-      ctx.restore();
+    for (const ov of activeOverlays) {
+      const place = ov.overlayPlacement || (ov.overlaySrc ? 'top-right' : 'top');
+      const sc = ov.overlayScale || 1;
+      if (ov.overlaySrc) {
+        const imgEl = imageMap.get(ov.overlaySrc);
+        if (imgEl) {
+          const box = Math.round(Math.min(width, height) * 0.24 * sc);
+          const ox =
+            place === 'top-left' || place === 'bottom-left'
+              ? 20
+              : place === 'top-right' || place === 'bottom-right'
+                ? width - box - 20
+                : (width - box) / 2;
+          const oy =
+            place === 'bottom-left' || place === 'bottom-right' || place === 'bottom'
+              ? height - box - 76
+              : place === 'center'
+                ? (height - box) / 2
+                : 20;
+          ctx.save();
+          ctx.shadowColor = 'rgba(0,0,0,0.55)';
+          ctx.shadowBlur = 14;
+          ctx.drawImage(imgEl, ox, oy, box, box);
+          ctx.restore();
+        }
+      } else {
+        ctx.save();
+        const fontPx = Math.max(22, Math.round(height * 0.052 * sc));
+        ctx.fillStyle = ov.overlayColor || '#FFFFFF';
+        ctx.font = `800 ${fontPx}px ${ov.overlayFontFamily || '"Space Grotesk", "Khmer OS Siemreap", sans-serif'}`;
+        ctx.textAlign =
+          place === 'top-left' || place === 'bottom-left'
+            ? 'left'
+            : place === 'top-right' || place === 'bottom-right'
+              ? 'right'
+              : 'center';
+        ctx.shadowColor = 'rgba(0,0,0,0.85)';
+        ctx.shadowBlur = 12;
+        const tx =
+          place === 'top-left' || place === 'bottom-left'
+            ? 24
+            : place === 'top-right' || place === 'bottom-right'
+              ? width - 24
+              : width / 2;
+        const ty =
+          place === 'bottom-left' || place === 'bottom-right' || place === 'bottom'
+            ? height - 120
+            : place === 'center'
+              ? height / 2
+              : 74;
+        ctx.fillText(ov.label, tx, ty, width - 48);
+        ctx.restore();
+      }
     }
 
     if (editorState.captionsEnabled) {

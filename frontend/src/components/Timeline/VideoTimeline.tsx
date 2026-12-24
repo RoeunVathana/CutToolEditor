@@ -18,13 +18,16 @@ import {
   Pause,
   Play,
   Plus,
+  QrCode,
   Redo2,
   RotateCcw,
   Scissors,
+  Search,
   SkipBack,
   Snowflake,
   Sparkles,
   Square,
+  Sticker,
   Trash2,
   Type,
   Undo2,
@@ -34,7 +37,7 @@ import {
   VolumeX,
   Wand2,
 } from 'lucide-react';
-import type { ClipMotion, ClipTransition, VideoClip } from '../../types/studio';
+import type { ClipMotion, ClipTransition, OverlayPlacement, VideoClip } from '../../types/studio';
 import {
   DEFAULT_SCHOOL_PROMO_EDITOR_STATE,
   type CaptionPosition,
@@ -43,7 +46,7 @@ import {
 } from '../../types/editor';
 import { useEditorHistory } from '../../hooks/useEditorHistory';
 import { createImmutableExportSnapshot } from '../../services/exportService';
-import { apiPost } from '../../services/apiClient';
+import { apiPost, searchStudioAssets, type StudioLibraryAsset } from '../../services/apiClient';
 import { buildWavMixBuffer, parseSubtitles } from '../../utils/subtitleParser';
 import { isTextInputTarget } from '../../utils/keyboardHelpers';
 import {
@@ -64,7 +67,7 @@ import {
   VIDEO_DURATION_PRESETS,
 } from '../../utils/videoCutEngine';
 import { exportCutTimelineToWebm } from '../../utils/exportCutVideo';
-import { computeKenBurnsTransform } from '../../utils/designerToolkit';
+import { computeKenBurnsTransform, generateScannableQrDataUrl } from '../../utils/designerToolkit';
 import {
   computeEffectiveAudioVolume,
   computeFadeEnvelopeGain,
@@ -296,7 +299,27 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     return () => ro.disconnect();
   }, [theaterMode]);
   const [stageFilterId, setStageFilterId] = useState('none');
-  const [leftDockTab, setLeftDockTab] = useState<'media' | 'fx'>('media');
+  const [leftDockTab, setLeftDockTab] = useState<'media' | 'stickers' | 'fx'>('media');
+  const [studioStickers, setStudioStickers] = useState<StudioLibraryAsset[]>([]);
+  const [stickerQuery, setStickerQuery] = useState('');
+  const [videoQrInput, setVideoQrInput] = useState('https://cuttool.studio');
+  const [isDraggingMedia, setIsDraggingMedia] = useState(false);
+
+  useEffect(() => {
+    if (leftDockTab !== 'stickers') return;
+    let active = true;
+    const t = setTimeout(() => {
+      void searchStudioAssets(stickerQuery, 'all')
+        .then((res) => {
+          if (active) setStudioStickers(res.assets || []);
+        })
+        .catch(() => {});
+    }, 150);
+    return () => {
+      active = false;
+      clearTimeout(t);
+    };
+  }, [leftDockTab, stickerQuery]);
   const [selectedClipId, setSelectedClipId] = useState<string | null>(clips[0]?.id || null);
   const [pxPerSec, setPxPerSec] = useState(54);
   const [showDurationMenu, setShowDurationMenu] = useState(false);
@@ -461,8 +484,11 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   const activeCaption = clips.find(
     (c) => c.track === 'caption' && playhead >= c.startSec && playhead < c.startSec + c.durationSec
   );
-  const activeText = clips.find(
-    (c) => c.track === 'text' && playhead >= c.startSec && playhead < c.startSec + c.durationSec
+  const activeOverlayClips = clips.filter(
+    (c) =>
+      (c.track === 'text' || c.track === 'overlay') &&
+      playhead >= c.startSec &&
+      playhead < c.startSec + c.durationSec
   );
   const activeAudioTrackClip = clips.find(
     (c) =>
@@ -872,71 +898,126 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     e.target.value = '';
   };
 
-  const handleUploadTimelineMedia = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    const url = URL.createObjectURL(file);
-    const isVideo = file.type.startsWith('video/');
-    const isAudio = file.type.startsWith('audio/');
-    const isImage = file.type.startsWith('image/');
-    if (!isVideo && !isAudio && !isImage) {
-      flashCutNotice('Choose an MP4, WebM, MP3, WAV, PNG, or JPG file.');
-      return;
-    }
-
-    const track: VideoClip['track'] = isAudio ? 'audio' : 'video';
-    const existingEnd = clips
-      .filter((c) => c.track === track)
-      .reduce((max, c) => Math.max(max, c.startSec + c.durationSec), 0);
-
-    let durationSec = 5;
-    let sourceDurationSec: number | undefined;
-    let thumbnailSrc: string | undefined = isImage ? url : undefined;
-    let finalMediaUrl: string | undefined = isVideo || isAudio ? url : undefined;
-
-    if (isVideo) {
-      flashCutNotice(`Loading "${file.name}" metadata…`);
-      const probed = await probeVideoFile(url);
-      durationSec = probed.durationSec;
-      sourceDurationSec = probed.durationSec;
-      thumbnailSrc = probed.thumbnailSrc;
-    } else if (isAudio) {
-      const dur = await probeAudioFile(url);
-      durationSec = dur;
-      sourceDurationSec = dur;
-      // Persist uploaded audio < 4MB as data URL so sound survives refresh!
-      if (file.size < 4 * 1024 * 1024) {
-        finalMediaUrl = await new Promise<string>((resolve) => {
-          const r = new FileReader();
-          r.onload = () => resolve(String(r.result || url));
-          r.onerror = () => resolve(url);
-          r.readAsDataURL(file);
-        });
-      }
-    }
-
+  const handleAddOverlaySticker = (name: string, src: string, placement: OverlayPlacement = 'top-right') => {
     const newClip: VideoClip = {
-      id: `clip-up-${Date.now()}`,
-      name: file.name,
-      track,
-      startSec: Number(existingEnd.toFixed(1)),
-      durationSec,
-      sourceStartSec: 0,
-      sourceDurationSec,
-      transition: 'none',
-      color: isAudio ? '#10b981' : '#6366f1',
-      label: file.name.replace(/\.[^.]+$/, ''),
-      mediaUrl: finalMediaUrl,
-      thumbnailSrc,
-      speed: 1,
-      volume: 100,
+      id: `clip-stk-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      name,
+      track: 'text',
+      startSec: Number(playhead.toFixed(1)),
+      durationSec: 4.0,
+      color: '#ec4899',
+      label: name,
+      overlaySrc: src,
+      overlayPlacement: placement,
+      overlayScale: 1,
     };
     commitClips([...clipsRef.current, newClip]);
     setSelectedClipId(newClip.id);
-    setPlayhead(newClip.startSec);
     setInspectorTab('clip');
-    flashCutNotice(`Added "${file.name}" (${durationSec}s) — ready to Split, Trim, or Cut!`);
+    flashCutNotice(`Added "${name}" sticker overlay onto video at ${formatTimecode(playhead)}.`);
+  };
+
+  const handleAddVideoQrOverlay = async () => {
+    try {
+      const qrDataUrl = await generateScannableQrDataUrl(videoQrInput, '#0F172A', '#FFFFFF');
+      handleAddOverlaySticker(
+        `QR: ${videoQrInput.replace(/^https?:\/\//, '').slice(0, 18) || 'Scan'}`,
+        qrDataUrl,
+        'bottom-right'
+      );
+    } catch {
+      flashCutNotice('Could not generate QR overlay.');
+    }
+  };
+
+  const ingestTimelineMediaFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+
+    let currentClips = [...clipsRef.current];
+    let addedCount = 0;
+    let firstAdded: VideoClip | null = null;
+
+    for (const file of files) {
+      const isVideo = file.type.startsWith('video/');
+      const isAudio = file.type.startsWith('audio/');
+      const isImage = file.type.startsWith('image/');
+      if (!isVideo && !isAudio && !isImage) continue;
+
+      const url = URL.createObjectURL(file);
+      const track: VideoClip['track'] = isAudio ? 'audio' : 'video';
+      const existingEnd = currentClips
+        .filter((c) => c.track === track)
+        .reduce((max, c) => Math.max(max, c.startSec + c.durationSec), 0);
+
+      let durationSec = 5;
+      let sourceDurationSec: number | undefined;
+      let thumbnailSrc: string | undefined = isImage ? url : undefined;
+      let finalMediaUrl: string | undefined = isVideo || isAudio ? url : undefined;
+
+      if (isVideo) {
+        const probed = await probeVideoFile(url);
+        durationSec = probed.durationSec;
+        sourceDurationSec = probed.durationSec;
+        thumbnailSrc = probed.thumbnailSrc;
+      } else if (isAudio) {
+        const dur = await probeAudioFile(url);
+        durationSec = dur;
+        sourceDurationSec = dur;
+        if (file.size < 4 * 1024 * 1024) {
+          finalMediaUrl = await new Promise<string>((resolve) => {
+            const r = new FileReader();
+            r.onload = () => resolve(String(r.result || url));
+            r.onerror = () => resolve(url);
+            r.readAsDataURL(file);
+          });
+        }
+      }
+
+      const newClip: VideoClip = {
+        id: `clip-up-${Date.now()}-${addedCount}`,
+        name: file.name,
+        track,
+        startSec: Number(existingEnd.toFixed(1)),
+        durationSec,
+        sourceStartSec: 0,
+        sourceDurationSec,
+        transition: 'none',
+        color: isAudio ? '#10b981' : '#6366f1',
+        label: file.name.replace(/\.[^.]+$/, ''),
+        mediaUrl: finalMediaUrl,
+        thumbnailSrc,
+        speed: 1,
+        volume: 100,
+      };
+      currentClips = [...currentClips, newClip];
+      if (!firstAdded) firstAdded = newClip;
+      addedCount += 1;
+    }
+
+    if (addedCount === 0) {
+      flashCutNotice('Choose MP4, WebM, MP3, WAV, PNG, or JPG files.');
+      return;
+    }
+    commitClips(currentClips);
+    if (firstAdded) {
+      setSelectedClipId(firstAdded.id);
+      setPlayhead(firstAdded.startSec);
+    }
+    setInspectorTab('clip');
+    flashCutNotice(
+      addedCount === 1 && firstAdded
+        ? `Added "${firstAdded.name}" (${firstAdded.durationSec}s) — ready to Cut, Trim & Play!`
+        : `Added ${addedCount} media files to timeline!`
+    );
+  };
+
+  const handleUploadTimelineMedia = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (files && files.length > 0) {
+      await ingestTimelineMediaFiles(files);
+    }
+    e.target.value = '';
   };
 
   const handleDownloadWavMix = () => {
@@ -1357,10 +1438,61 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden', background: 'var(--bg-app)' }}>
-      {/* Upper 3-Column Studio Workspace: Media/FX Dock | Cinematic Monitor | Inspector */}
+    <div
+      onDragOver={(e) => {
+        if (!e.dataTransfer?.types?.includes('Files')) return;
+        e.preventDefault();
+        setIsDraggingMedia(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setIsDraggingMedia(false);
+      }}
+      onDrop={(e) => {
+        setIsDraggingMedia(false);
+        const files = e.dataTransfer?.files;
+        if (!files || files.length === 0) return;
+        e.preventDefault();
+        void ingestTimelineMediaFiles(files);
+      }}
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        flex: 1,
+        overflow: 'hidden',
+        background: 'var(--bg-app)',
+        position: 'relative',
+      }}
+    >
+      {isDraggingMedia && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 10,
+            zIndex: 80,
+            borderRadius: 18,
+            border: '2px dashed var(--accent)',
+            background: 'rgba(7, 11, 20, 0.86)',
+            backdropFilter: 'blur(10px)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 10,
+            pointerEvents: 'none',
+          }}
+        >
+          <Upload size={34} color="var(--accent)" />
+          <div className="display-title" style={{ fontSize: 18, fontWeight: 800, color: '#FFFFFF' }}>
+            Drop Videos, Photos or Audio Here
+          </div>
+          <div className="subtext-meta">
+            MP4 · WebM · MP3 · WAV · PNG · JPG — added automatically onto your tracks
+          </div>
+        </div>
+      )}
+      {/* Upper 3-Column Studio Workspace: Media/Stickers/FX Dock | Cinematic Monitor | Inspector */}
       <div style={{ display: 'flex', flex: 1, overflow: 'hidden', minHeight: 0 }}>
-        {/* Left Media & FX Dock */}
+        {/* Left Media, Stickers & FX Dock */}
         {!theaterMode && (
         <aside
           className="video-left-dock"
@@ -1374,21 +1506,28 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             flexShrink: 0,
           }}
         >
-          <div style={{ padding: '10px 10px 8px', borderBottom: '1px solid var(--border)' }}>
+          <div style={{ padding: '10px 8px 8px', borderBottom: '1px solid var(--border)' }}>
             <div className="pill-tabs" style={{ width: '100%' }}>
               <button
                 className={`pill-tab${leftDockTab === 'media' ? ' active' : ''}`}
-                style={{ flex: 1, fontSize: 11.5, padding: '5px 4px' }}
+                style={{ flex: 1, fontSize: 10.5, padding: '5px 2px' }}
                 onClick={() => setLeftDockTab('media')}
               >
-                <Film size={12} /> Media
+                <Film size={11} /> Media
+              </button>
+              <button
+                className={`pill-tab${leftDockTab === 'stickers' ? ' active' : ''}`}
+                style={{ flex: 1, fontSize: 10.5, padding: '5px 2px' }}
+                onClick={() => setLeftDockTab('stickers')}
+              >
+                <Sticker size={11} /> Stickers
               </button>
               <button
                 className={`pill-tab${leftDockTab === 'fx' ? ' active' : ''}`}
-                style={{ flex: 1, fontSize: 11.5, padding: '5px 4px' }}
+                style={{ flex: 1, fontSize: 10.5, padding: '5px 2px' }}
                 onClick={() => setLeftDockTab('fx')}
               >
-                <Wand2 size={12} /> FX &amp; SFX
+                <Wand2 size={11} /> FX
               </button>
             </div>
           </div>
@@ -1397,9 +1536,10 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             {leftDockTab === 'media' ? (
               <>
                 <label className="btn btn-primary btn-sm" style={{ width: '100%', cursor: 'pointer', padding: '8px 10px' }}>
-                  <Upload size={13} /> Import Video / Audio / Photo
+                  <Upload size={13} /> Import Videos / Audio / Photos
                   <input
                     type="file"
+                    multiple
                     accept="video/*,audio/*,image/*"
                     hidden
                     onChange={handleUploadTimelineMedia}
@@ -1518,6 +1658,108 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                       : latestExport
                         ? `Synced with Export v${latestExport.version}`
                         : 'Initial Draft'}
+                  </div>
+                </div>
+              </>
+            ) : leftDockTab === 'stickers' ? (
+              <>
+                <label className="btn btn-primary btn-sm" style={{ width: '100%', cursor: 'pointer' }}>
+                  <Upload size={12} /> Add Logo / PIP Photo Overlay
+                  <input
+                    type="file"
+                    accept="image/*"
+                    hidden
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!f) return;
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        handleAddOverlaySticker(
+                          f.name.replace(/\.[^.]+$/, ''),
+                          String(reader.result || ''),
+                          'center'
+                        );
+                      };
+                      reader.readAsDataURL(f);
+                    }}
+                  />
+                </label>
+
+                <div className="panel-section">
+                  <div className="panel-title">
+                    <span>Scannable Video QR</span>
+                    <QrCode size={12} color="var(--accent)" />
+                  </div>
+                  <input
+                    className="input"
+                    value={videoQrInput}
+                    onChange={(e) => setVideoQrInput(e.target.value)}
+                    placeholder="https://t.me/yourshop"
+                    style={{ fontSize: 11.5, padding: '6px 8px' }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-ai btn-sm"
+                    style={{ width: '100%', fontSize: 11 }}
+                    onClick={() => void handleAddVideoQrOverlay()}
+                  >
+                    <QrCode size={12} color="var(--accent)" /> Add QR onto Video
+                  </button>
+                </div>
+
+                <div className="panel-section" style={{ gap: 8 }}>
+                  <div className="panel-title">Studio Icons &amp; Badges</div>
+                  <div style={{ position: 'relative' }}>
+                    <Search
+                      size={12}
+                      style={{
+                        position: 'absolute',
+                        left: 8,
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        color: 'var(--text-muted)',
+                      }}
+                    />
+                    <input
+                      className="input"
+                      value={stickerQuery}
+                      onChange={(e) => setStickerQuery(e.target.value)}
+                      placeholder="Search stickers & logos..."
+                      style={{ paddingLeft: 26, fontSize: 11.5, paddingTop: 5, paddingBottom: 5 }}
+                    />
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 }}>
+                    {studioStickers.slice(0, 14).map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className="asset-tile"
+                        style={{ padding: 5, gap: 4 }}
+                        title={`Add "${item.name}" overlay onto video`}
+                        onClick={() => handleAddOverlaySticker(item.name, item.dataUrl, 'top-right')}
+                      >
+                        <div className="asset-preview-well" style={{ height: 46, padding: 5 }}>
+                          <img
+                            src={item.dataUrl}
+                            alt={item.name}
+                            style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
+                          />
+                        </div>
+                        <span
+                          style={{
+                            width: '100%',
+                            fontSize: 9.5,
+                            fontWeight: 600,
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {item.name}
+                        </span>
+                      </button>
+                    ))}
                   </div>
                 </div>
               </>
@@ -1952,25 +2194,65 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                 </span>
               )}
 
-              {activeText && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: 24,
-                    left: 18,
-                    right: 18,
-                    textAlign: 'center',
-                    fontFamily: 'var(--display)',
-                    fontWeight: 800,
-                    fontSize: Math.max(16, Math.round(stageDims.height * 0.055)),
-                    letterSpacing: '0.02em',
-                    color: '#FFFFFF',
-                    textShadow: '0 2px 14px rgba(0,0,0,0.88)',
-                  }}
-                >
-                  {activeText.label}
-                </div>
-              )}
+              {activeOverlayClips.map((ov) => {
+                const place = ov.overlayPlacement || (ov.overlaySrc ? 'top-right' : 'top');
+                const scaleFactor = ov.overlayScale || 1;
+                const posStyle: React.CSSProperties =
+                  place === 'top-left'
+                    ? { top: 14, left: 14 }
+                    : place === 'top-right'
+                      ? { top: 14, right: 14 }
+                      : place === 'bottom-left'
+                        ? { bottom: 52, left: 14 }
+                        : place === 'bottom-right'
+                          ? { bottom: 52, right: 14 }
+                          : place === 'center'
+                            ? { top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }
+                            : place === 'bottom'
+                              ? { bottom: 56, left: 16, right: 16, textAlign: 'center' }
+                              : { top: 20, left: 16, right: 16, textAlign: 'center' };
+
+                if (ov.overlaySrc) {
+                  const baseSize = Math.round(Math.min(stageDims.width, stageDims.height) * 0.24 * scaleFactor);
+                  return (
+                    <img
+                      key={ov.id}
+                      src={ov.overlaySrc}
+                      alt={ov.name}
+                      style={{
+                        position: 'absolute',
+                        ...posStyle,
+                        width: baseSize,
+                        height: baseSize,
+                        objectFit: 'contain',
+                        pointerEvents: 'none',
+                        filter: 'drop-shadow(0 6px 16px rgba(0,0,0,0.65))',
+                      }}
+                    />
+                  );
+                }
+
+                return (
+                  <div
+                    key={ov.id}
+                    style={{
+                      position: 'absolute',
+                      ...posStyle,
+                      fontFamily:
+                        ov.overlayFontFamily ||
+                        "'Space Grotesk', 'Khmer OS Siemreap', sans-serif",
+                      fontWeight: 800,
+                      fontSize: Math.max(15, Math.round(stageDims.height * 0.055 * scaleFactor)),
+                      letterSpacing: '0.02em',
+                      color: ov.overlayColor || '#FFFFFF',
+                      textShadow: '0 2px 14px rgba(0,0,0,0.88)',
+                      pointerEvents: 'none',
+                    }}
+                  >
+                    {ov.label}
+                  </div>
+                );
+              })}
 
               {liveDraft.captionsEnabled && (
                 <div
@@ -2794,6 +3076,133 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                             ))}
                           </div>
                         </div>
+                      </>
+                    )}
+
+                    {(selectedClip.track === 'text' || selectedClip.track === 'overlay') && (
+                      <>
+                        <div>
+                          <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Overlay Position</label>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4, marginTop: 4 }}>
+                            {(
+                              [
+                                ['top-left', 'Top-L'],
+                                ['top', 'Top'],
+                                ['top-right', 'Top-R'],
+                                ['center', 'Center'],
+                                ['bottom-left', 'Bot-L'],
+                                ['bottom-right', 'Bot-R'],
+                              ] as Array<[OverlayPlacement, string]>
+                            ).map(([pos, label]) => (
+                              <button
+                                key={pos}
+                                className={
+                                  (selectedClip.overlayPlacement || (selectedClip.overlaySrc ? 'top-right' : 'top')) === pos
+                                    ? 'btn btn-primary btn-sm'
+                                    : 'btn btn-secondary btn-sm'
+                                }
+                                style={{ fontSize: 10, padding: '4px 2px' }}
+                                onClick={() =>
+                                  commitClips(
+                                    clips.map((c) =>
+                                      c.id === selectedClip.id ? { ...c, overlayPlacement: pos } : c
+                                    )
+                                  )
+                                }
+                              >
+                                {label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div>
+                          <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                            Overlay Size ({Math.round((selectedClip.overlayScale || 1) * 100)}%)
+                          </label>
+                          <input
+                            type="range"
+                            min={0.4}
+                            max={1.8}
+                            step={0.1}
+                            value={selectedClip.overlayScale || 1}
+                            onChange={(e) =>
+                              onChangeClips(
+                                clips.map((c) =>
+                                  c.id === selectedClip.id
+                                    ? { ...c, overlayScale: Number(e.target.value) }
+                                    : c
+                                )
+                              )
+                            }
+                            style={{ width: '100%' }}
+                          />
+                        </div>
+
+                        {!selectedClip.overlaySrc && (
+                          <>
+                            <select
+                              className="input"
+                              value={selectedClip.overlayFontFamily || "'Space Grotesk', 'Khmer OS Siemreap', sans-serif"}
+                              onChange={(e) =>
+                                commitClips(
+                                  clips.map((c) =>
+                                    c.id === selectedClip.id
+                                      ? { ...c, overlayFontFamily: e.target.value }
+                                      : c
+                                  )
+                                )
+                              }
+                            >
+                              <option value="'Space Grotesk', 'Khmer OS Siemreap', sans-serif">Space Grotesk + Khmer</option>
+                              <option value="'Khmer OS Muol Light', 'Moul', serif">Khmer OS Muol Light (ខ្មែរ មូល)</option>
+                              <option value="'Khmer OS Koulen', 'Koulen', sans-serif">Khmer OS Koulen (ខ្មែរ Poster)</option>
+                              <option value="'Khmer OS Siemreap', 'Siemreap', sans-serif">Khmer OS Siemreap</option>
+                              <option value="'Bodoni Moda', Georgia, serif">Bodoni Moda (Vogue)</option>
+                              <option value="'Great Vibes', cursive">Great Vibes (Pretty Script)</option>
+                              <option value="'Anton', sans-serif">Anton (Viral Bold)</option>
+                            </select>
+                            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                              {['#FFFFFF', '#9AF2C1', '#FDE68A', '#F9A8D4', '#38BDF8'].map((hex) => (
+                                <button
+                                  key={hex}
+                                  type="button"
+                                  className="swatch-dot"
+                                  style={{
+                                    width: 20,
+                                    height: 20,
+                                    background: hex,
+                                    border:
+                                      (selectedClip.overlayColor || '#FFFFFF') === hex
+                                        ? '2px solid #FFFFFF'
+                                        : '1px solid rgba(255,255,255,0.2)',
+                                  }}
+                                  onClick={() =>
+                                    commitClips(
+                                      clips.map((c) =>
+                                        c.id === selectedClip.id ? { ...c, overlayColor: hex } : c
+                                      )
+                                    )
+                                  }
+                                />
+                              ))}
+                              <input
+                                type="color"
+                                value={selectedClip.overlayColor || '#FFFFFF'}
+                                onChange={(e) =>
+                                  commitClips(
+                                    clips.map((c) =>
+                                      c.id === selectedClip.id
+                                        ? { ...c, overlayColor: e.target.value }
+                                        : c
+                                    )
+                                  )
+                                }
+                                style={{ width: 24, height: 22, border: 'none', background: 'transparent' }}
+                              />
+                            </div>
+                          </>
+                        )}
                       </>
                     )}
 

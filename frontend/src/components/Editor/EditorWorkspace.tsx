@@ -48,12 +48,14 @@ import {
 import type {
   CanvasLayer,
   DesignPage,
+  MediaAsset,
   ObjectEditRecord,
   ProjectMode,
   StudioProject,
   TemplateItem,
   ToolId,
   UserRole,
+  VideoClip,
 } from '../../types/studio';
 import { DEFAULT_FILTERS, SAMPLE_SNEAKER_SVG, TEMPLATE_GALLERY } from '../../data/presets';
 import { runPreflight } from '../../utils/canvasHelpers';
@@ -392,6 +394,10 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   const preflightIssues = useMemo(() => runPreflight(project), [project]);
 
   const toastTimerRef = useRef<number | null>(null);
+  const projectRef = useRef(project);
+  useEffect(() => {
+    projectRef.current = project;
+  }, [project]);
   const showToastMsg = (msg: string) => {
     setToast(msg);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -1194,33 +1200,218 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
     }
   };
 
-  const handleDropExternalImageFile = (file: File, dropX: number, dropY: number) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const src = String(reader.result || '');
-      if (!src) return;
-      const w = 320;
-      const h = 260;
-      addLayerToPage({
-        id: `l-drop-${Date.now()}`,
-        name: file.name.replace(/\.[^.]+$/, '') || 'Dropped Image',
-        type: 'image',
-        x: Math.max(0, Math.min(project.width - 80, Math.round(dropX - w / 2))),
-        y: Math.max(0, Math.min(project.height - 80, Math.round(dropY - h / 2))),
-        width: w,
-        height: h,
-        rotation: 0,
-        opacity: 1,
-        visible: true,
-        locked: false,
-        src,
-        fit: 'contain',
-        cornerRadius: 12,
-        filters: { ...DEFAULT_FILTERS },
+  const readFileAsDataUrlSafe = (file: File): Promise<string> =>
+    new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => resolve('');
+      reader.readAsDataURL(file);
+    });
+
+  const probeMediaDurationSec = (url: string, kind: 'video' | 'audio'): Promise<number> =>
+    new Promise((resolve) => {
+      const el = document.createElement(kind);
+      let settled = false;
+      const done = (sec: number) => {
+        if (settled) return;
+        settled = true;
+        el.removeAttribute('src');
+        el.load();
+        resolve(sec);
+      };
+      const timer = window.setTimeout(() => done(6), 2500);
+      el.preload = 'metadata';
+      el.onloadedmetadata = () => {
+        window.clearTimeout(timer);
+        const dur = Number.isFinite(el.duration) && el.duration > 0.2 ? Math.min(3600, Number(el.duration.toFixed(1))) : 6;
+        done(dur);
+      };
+      el.onerror = () => {
+        window.clearTimeout(timer);
+        done(6);
+      };
+      el.src = url;
+    });
+
+  const probeImageNaturalBox = (src: string, maxW = 420, maxH = 340): Promise<{ width: number; height: number }> =>
+    new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const nw = img.naturalWidth || 320;
+        const nh = img.naturalHeight || 260;
+        const scale = Math.min(1, maxW / nw, maxH / nh);
+        resolve({
+          width: Math.max(80, Math.round(nw * scale)),
+          height: Math.max(80, Math.round(nh * scale)),
+        });
+      };
+      img.onerror = () => resolve({ width: 320, height: 260 });
+      img.src = src;
+    });
+
+  const handleDropExternalMediaFiles = async (files: File[], dropX: number, dropY: number) => {
+    if (!files.length) return;
+    const imageFiles: File[] = [];
+    const mediaFiles: Array<{ file: File; kind: 'video' | 'audio' }> = [];
+
+    files.forEach((file) => {
+      if (file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|svg|avif|bmp)$/i.test(file.name)) {
+        imageFiles.push(file);
+      } else if (file.type.startsWith('video/') || /\.(mp4|webm|mov|m4v|mkv)$/i.test(file.name)) {
+        mediaFiles.push({ file, kind: 'video' });
+      } else if (file.type.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac|flac)$/i.test(file.name)) {
+        mediaFiles.push({ file, kind: 'audio' });
+      }
+    });
+
+    if (imageFiles.length === 0 && mediaFiles.length === 0) {
+      showToastMsg('Unsupported file type. Drop PNG, JPG, WEBP, GIF, SVG, MP4, WEBM, MOV, MP3, or WAV.');
+      return;
+    }
+
+    const now = Date.now();
+    const addedImageLayers: CanvasLayer[] = [];
+    const addedAssets: MediaAsset[] = [];
+
+    if (imageFiles.length > 0) {
+      const loadedImages = await Promise.all(
+        imageFiles.map(async (file, idx) => {
+          const src = await readFileAsDataUrlSafe(file);
+          if (!src) return null;
+          const dims = await probeImageNaturalBox(src);
+          return { file, src, dims, idx };
+        })
+      );
+
+      const cur = projectRef.current;
+      loadedImages.forEach((entry) => {
+        if (!entry) return;
+        const { file, src, dims, idx } = entry;
+        const cx = dropX + idx * 28;
+        const cy = dropY + idx * 28;
+        addedImageLayers.push({
+          id: `l-drop-${now}-${idx}`,
+          name: file.name.replace(/\.[^.]+$/, '') || 'Dropped Image',
+          type: 'image',
+          x: Math.max(0, Math.min(Math.max(0, cur.width - 80), Math.round(cx - dims.width / 2))),
+          y: Math.max(0, Math.min(Math.max(0, cur.height - 80), Math.round(cy - dims.height / 2))),
+          width: dims.width,
+          height: dims.height,
+          rotation: 0,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          src,
+          fit: 'contain',
+          cornerRadius: 12,
+          filters: { ...DEFAULT_FILTERS },
+        });
+        addedAssets.push({
+          id: `asset-img-${now}-${idx}`,
+          kind: 'image',
+          name: file.name,
+          mimeType: file.type || 'image/*',
+          sizeBytes: file.size,
+          url: src,
+          uploadedAt: new Date().toISOString(),
+        });
       });
-      showToastMsg(`Added "${file.name}" onto canvas!`);
-    };
-    reader.readAsDataURL(file);
+    }
+
+    const addedClips: VideoClip[] = [];
+    if (mediaFiles.length > 0) {
+      const probed = await Promise.all(
+        mediaFiles.map(async ({ file, kind }, idx) => {
+          let mediaUrl = '';
+          if (kind === 'audio' && file.size <= 4 * 1024 * 1024) {
+            mediaUrl = (await readFileAsDataUrlSafe(file)) || URL.createObjectURL(file);
+          } else {
+            mediaUrl = URL.createObjectURL(file);
+          }
+          const durationSec = await probeMediaDurationSec(mediaUrl, kind);
+          return { file, kind, mediaUrl, durationSec, idx };
+        })
+      );
+
+      const cur = projectRef.current;
+      let videoEnd = cur.videoClips
+        .filter((c) => c.track === 'video')
+        .reduce((m, c) => Math.max(m, c.startSec + c.durationSec), 0);
+      let audioEnd = cur.videoClips
+        .filter((c) => c.track === 'audio')
+        .reduce((m, c) => Math.max(m, c.startSec + c.durationSec), 0);
+
+      probed.forEach(({ file, kind, mediaUrl, durationSec, idx }) => {
+        const cleanName = file.name.replace(/\.[^.]+$/, '') || (kind === 'video' ? 'Video Clip' : 'Audio Track');
+        const startSec = kind === 'video' ? Number(videoEnd.toFixed(1)) : Number(audioEnd.toFixed(1));
+        if (kind === 'video') videoEnd += durationSec;
+        else audioEnd += durationSec;
+
+        addedClips.push({
+          id: `clip-drop-${now}-${idx}`,
+          name: cleanName,
+          track: kind,
+          startSec,
+          durationSec,
+          sourceStartSec: 0,
+          sourceDurationSec: durationSec,
+          color: kind === 'video' ? '#6366f1' : '#10b981',
+          label: cleanName,
+          mediaUrl,
+          volume: 100,
+          muted: false,
+        });
+        addedAssets.push({
+          id: `asset-${kind}-${now}-${idx}`,
+          kind,
+          name: file.name,
+          mimeType: file.type || `${kind}/*`,
+          sizeBytes: file.size,
+          url: mediaUrl,
+          uploadedAt: new Date().toISOString(),
+        });
+      });
+    }
+
+    const latest = projectRef.current;
+    let nextPages = latest.pages;
+    if (addedImageLayers.length > 0) {
+      if (rolePerms.canEditDesign) {
+        setHistoryPast((prev) => [...prev.slice(-24), JSON.parse(JSON.stringify(latest.pages))]);
+        setHistoryFuture([]);
+        nextPages = latest.pages.map((p) =>
+          p.id === activePage.id ? { ...p, layers: [...p.layers, ...addedImageLayers] } : p
+        );
+        setSelectedLayerId(addedImageLayers[addedImageLayers.length - 1].id);
+        setActiveTool('select');
+      }
+    }
+
+    onUpdateProject({
+      ...latest,
+      mode: addedClips.length > 0 ? 'video' : latest.mode,
+      status: !latest.status || latest.status === 'draft' ? 'editing' : latest.status,
+      pages: nextPages,
+      videoClips: addedClips.length > 0 ? [...latest.videoClips, ...addedClips] : latest.videoClips,
+      mediaAssets: [...addedAssets, ...(latest.mediaAssets || [])],
+      updatedAt: new Date().toISOString(),
+    });
+
+    if (addedImageLayers.length > 0 && addedClips.length > 0) {
+      showToastMsg(
+        `Added ${addedImageLayers.length} photo(s) to Canvas and ${addedClips.length} clip(s) to Video Timeline!`
+      );
+    } else if (addedClips.length > 0) {
+      showToastMsg(`Added ${addedClips.length} video/audio clip(s) and switched to Video Mode!`);
+    } else if (addedImageLayers.length === 1) {
+      showToastMsg(`Added "${addedImageLayers[0].name}" onto canvas!`);
+    } else if (addedImageLayers.length > 1) {
+      showToastMsg(`Added ${addedImageLayers.length} photos onto canvas!`);
+    }
+  };
+
+  const handleDropExternalImageFile = (file: File, dropX: number, dropY: number) => {
+    void handleDropExternalMediaFiles([file], dropX, dropY);
   };
 
   const handleDuplicateLayer = (layerId: string) => {
@@ -2486,6 +2677,18 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                       });
                       showToastMsg(`Uploaded "${asset.name}".`);
                     }}
+                    onUploadAssets={(uploaded) => {
+                      onUpdateProject({
+                        ...project,
+                        mediaAssets: [...uploaded, ...(project.mediaAssets || [])],
+                        updatedAt: new Date().toISOString(),
+                      });
+                      showToastMsg(
+                        uploaded.length === 1
+                          ? `Uploaded "${uploaded[0].name}".`
+                          : `Uploaded ${uploaded.length} media files to Library!`
+                      );
+                    }}
                     onDeleteAsset={(assetId) => {
                       setEditorDialog({
                         kind: 'confirm',
@@ -2702,17 +2905,18 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
 
                 {activeTool === 'image' && (
                   <>
-                    <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--accent)' }}>Add Image</span>
+                    <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--accent)' }}>Add Media</span>
                     <label className="btn btn-primary btn-sm" style={{ borderRadius: 999, cursor: 'pointer' }}>
-                      Upload from PC
+                      Upload Photos / Video / Audio
                       <input
                         type="file"
-                        accept="image/*"
+                        accept="image/*,video/*,audio/*,.png,.jpg,.jpeg,.webp,.gif,.svg,.mp4,.webm,.mov,.mp3,.wav,.m4a"
+                        multiple
                         hidden
                         onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) {
-                            handleDropExternalImageFile(file, project.width / 2, project.height / 2);
+                          const picked = Array.from(e.target.files || []);
+                          if (picked.length > 0) {
+                            void handleDropExternalMediaFiles(picked, project.width / 2, project.height / 2);
                             setActiveTool('select');
                           }
                           e.target.value = '';
@@ -3035,6 +3239,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               onCanvasToolClick={handleCanvasToolClick}
               onClickCommentPin={() => setShowCommentsModal(true)}
               onDropExternalImageFile={handleDropExternalImageFile}
+              onDropExternalFiles={handleDropExternalMediaFiles}
               onLayerContextAction={(layerId, action) => {
                 const t = activePage.layers.find((l) => l.id === layerId);
                 if (action === 'duplicate') handleDuplicateLayer(layerId);

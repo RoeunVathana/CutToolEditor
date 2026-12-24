@@ -21,6 +21,7 @@ interface MediaLibraryPanelProps {
   assets: MediaAsset[];
   components?: ReusableComponentItem[];
   onUploadAsset: (asset: MediaAsset) => void;
+  onUploadAssets?: (assets: MediaAsset[]) => void;
   onDeleteAsset: (assetId: string) => void;
   onAddToProject: (asset: MediaAsset) => void;
   onAddStudioAsset?: (asset: StudioLibraryAsset) => void;
@@ -28,15 +29,33 @@ interface MediaLibraryPanelProps {
   onDeleteComponent?: (compId: string) => void;
 }
 
-const ALLOWED_IMAGE = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
-const ALLOWED_VIDEO = ['video/mp4', 'video/webm', 'video/quicktime'];
-const ALLOWED_AUDIO = ['audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/mp4', 'audio/x-wav'];
+const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|svg|avif|bmp)$/i;
+const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v|mkv)$/i;
+const AUDIO_EXT_RE = /\.(mp3|wav|ogg|m4a|aac|flac)$/i;
 const MAX_BYTES = 100 * 1024 * 1024; // 100MB
+const MAX_PERSIST_DATAURL_BYTES = 4 * 1024 * 1024; // 4MB
+
+function detectUploadKind(file: File): MediaAsset['kind'] | null {
+  if (file.type.startsWith('image/') || IMAGE_EXT_RE.test(file.name)) return 'image';
+  if (file.type.startsWith('video/') || VIDEO_EXT_RE.test(file.name)) return 'video';
+  if (file.type.startsWith('audio/') || AUDIO_EXT_RE.test(file.name)) return 'audio';
+  return null;
+}
+
+function readUploadAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Failed to read file'));
+    reader.readAsDataURL(file);
+  });
+}
 
 export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
   assets,
   components = [],
   onUploadAsset,
+  onUploadAssets,
   onDeleteAsset,
   onAddToProject,
   onAddStudioAsset,
@@ -100,37 +119,60 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
     };
   }, [sourceTab, studioQuery, studioCategory]);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setError('');
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (file.size > MAX_BYTES) {
-      setError('File exceeds 100MB limit. Choose a smaller file.');
-      return;
-    }
-
-    let kind: MediaAsset['kind'] | null = null;
-    if (ALLOWED_IMAGE.includes(file.type)) kind = 'image';
-    else if (ALLOWED_VIDEO.includes(file.type)) kind = 'video';
-    else if (ALLOWED_AUDIO.includes(file.type)) kind = 'audio';
-
-    if (!kind) {
-      setError('Unable to upload this file. Please use PNG, JPG, WEBP, SVG, MP4, WEBM, MP3, or WAV.');
-      return;
-    }
-
-    const url = URL.createObjectURL(file);
-    onUploadAsset({
-      id: `asset-${Date.now()}`,
-      kind,
-      name: file.name,
-      mimeType: file.type,
-      sizeBytes: file.size,
-      url,
-      uploadedAt: new Date().toISOString(),
-    });
+    const picked = Array.from(e.target.files || []);
     e.target.value = '';
+    if (picked.length === 0) return;
+
+    const added: MediaAsset[] = [];
+    const errors: string[] = [];
+    const now = Date.now();
+
+    for (let i = 0; i < picked.length; i += 1) {
+      const file = picked[i];
+      if (file.size > MAX_BYTES) {
+        errors.push(`"${file.name}" exceeds 100MB limit.`);
+        continue;
+      }
+      const kind = detectUploadKind(file);
+      if (!kind) {
+        errors.push(`"${file.name}" is unsupported (use PNG, JPG, WEBP, GIF, SVG, MP4, WEBM, MOV, MP3, WAV, M4A).`);
+        continue;
+      }
+
+      let url = '';
+      if (kind === 'image' || (kind === 'audio' && file.size <= MAX_PERSIST_DATAURL_BYTES)) {
+        try {
+          url = await readUploadAsDataUrl(file);
+        } catch {
+          url = URL.createObjectURL(file);
+        }
+      } else {
+        url = URL.createObjectURL(file);
+      }
+
+      added.push({
+        id: `asset-${now}-${i}`,
+        kind,
+        name: file.name,
+        mimeType: file.type || `${kind}/*`,
+        sizeBytes: file.size,
+        url,
+        uploadedAt: new Date().toISOString(),
+      });
+    }
+
+    if (errors.length > 0) {
+      setError(errors[0]);
+    }
+    if (added.length > 0) {
+      if (onUploadAssets) {
+        onUploadAssets(added);
+      } else {
+        added.forEach((asset) => onUploadAsset(asset));
+      }
+    }
   };
 
   const filteredLocal = assets.filter((a) => {
@@ -468,12 +510,15 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
             }}
           >
             <label className="btn btn-primary" style={{ width: '100%', cursor: 'pointer', fontSize: 12 }}>
-              <Upload size={13} /> Upload Image / Video / Audio
+              <Upload size={13} /> Upload Photos / Videos / Audio
               <input
                 type="file"
-                accept="image/png,image/jpeg,image/webp,image/svg+xml,video/mp4,video/webm,audio/mpeg,audio/wav"
+                accept="image/*,video/*,audio/*,.png,.jpg,.jpeg,.webp,.gif,.svg,.avif,.mp4,.webm,.mov,.mp3,.wav,.ogg,.m4a,.aac,.flac"
+                multiple
                 hidden
-                onChange={handleFileChange}
+                onChange={(e) => {
+                  void handleFileChange(e);
+                }}
               />
             </label>
 
