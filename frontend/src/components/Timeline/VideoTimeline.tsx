@@ -65,6 +65,11 @@ import {
 } from '../../utils/videoCutEngine';
 import { exportCutTimelineToWebm } from '../../utils/exportCutVideo';
 import { computeKenBurnsTransform } from '../../utils/designerToolkit';
+import {
+  computeEffectiveAudioVolume,
+  computeFadeEnvelopeGain,
+  StudioAudioPreviewEngine,
+} from '../../utils/audioPreviewEngine';
 import { StudioAlertToast } from '../Modals/StudioAlertToast';
 
 interface VideoTimelineProps {
@@ -303,10 +308,20 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   const [exportingVideoPct, setExportingVideoPct] = useState<number | null>(null);
   const [isRecordingMic, setIsRecordingMic] = useState(false);
   const [micRecordSec, setMicRecordSec] = useState(0);
+  const [masterMuted, setMasterMuted] = useState(false);
+  const [expiredClipIds, setExpiredClipIds] = useState<string[]>([]);
+  const [audioEngine] = useState(() => new StudioAudioPreviewEngine());
+  const triggeredSfxRef = useRef<Set<string>>(new Set());
   const micRecorderRef = useRef<MediaRecorder | null>(null);
   const micChunksRef = useRef<BlobPart[]>([]);
   const micTimerRef = useRef<number | null>(null);
   const micStartTimeRef = useRef<number>(0);
+
+  useEffect(() => {
+    return () => {
+      audioEngine.dispose();
+    };
+  }, [audioEngine]);
 
   const handleToggleMicRecord = async () => {
     if (isRecordingMic) {
@@ -330,29 +345,39 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
       recorder.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
         const blob = new Blob(micChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
-        const url = URL.createObjectURL(blob);
         const dur = Math.max(
           0.8,
           Number(((Date.now() - micStartTimeRef.current) / 1000).toFixed(1))
         );
-        const newClip: VideoClip = {
-          id: `clip-vo-${Date.now()}`,
-          name: `Voiceover (${dur}s)`,
-          track: 'audio',
-          startSec: Number(playhead.toFixed(1)),
-          durationSec: dur,
-          sourceStartSec: 0,
-          sourceDurationSec: dur,
-          color: '#10b981',
-          label: `Mic Voiceover (${dur}s)`,
-          mediaUrl: url,
-          volume: 100,
+        const addRecordedClip = (mediaUrl: string) => {
+          const newClip: VideoClip = {
+            id: `clip-vo-${Date.now()}`,
+            name: `Voiceover (${dur}s)`,
+            track: 'audio',
+            startSec: Number(playhead.toFixed(1)),
+            durationSec: dur,
+            sourceStartSec: 0,
+            sourceDurationSec: dur,
+            color: '#10b981',
+            label: `Mic Voiceover (${dur}s)`,
+            mediaUrl,
+            volume: 100,
+          };
+          commitClips([...clipsRef.current, newClip]);
+          setSelectedClipId(newClip.id);
+          setInspectorTab('clip');
+          setMicRecordSec(0);
+          flashCutNotice(`Recorded ${dur}s Voiceover onto Audio track!`);
         };
-        commitClips([...clipsRef.current, newClip]);
-        setSelectedClipId(newClip.id);
-        setInspectorTab('clip');
-        setMicRecordSec(0);
-        flashCutNotice(`Recorded ${dur}s Voiceover onto Audio track!`);
+        // Persist short mic voiceovers (< 4MB) as data URL so sound survives page refresh!
+        if (blob.size < 4 * 1024 * 1024) {
+          const reader = new FileReader();
+          reader.onload = () => addRecordedClip(String(reader.result || URL.createObjectURL(blob)));
+          reader.onerror = () => addRecordedClip(URL.createObjectURL(blob));
+          reader.readAsDataURL(blob);
+        } else {
+          addRecordedClip(URL.createObjectURL(blob));
+        }
       };
       micRecorderRef.current = recorder;
       recorder.start();
@@ -439,32 +464,96 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
   const activeText = clips.find(
     (c) => c.track === 'text' && playhead >= c.startSec && playhead < c.startSec + c.durationSec
   );
-  const activeAudioClip = clips.find(
+  const activeAudioTrackClip = clips.find(
     (c) =>
       c.track === 'audio' &&
-      c.mediaUrl &&
       playhead >= c.startSec &&
       playhead < c.startSec + c.durationSec
   );
+  const activeAudioClip = activeAudioTrackClip?.mediaUrl ? activeAudioTrackClip : undefined;
+  const activeSfxClips = clips.filter(
+    (c) => c.track === 'sfx' && playhead >= c.startSec && playhead < c.startSec + c.durationSec
+  );
 
-  // Frame-accurate real <video> sync with timeline playhead, sourceStartSec & clip speed!
+  // Unlock browser Web Audio & kick off <video>/<audio> inside user click gesture so Chrome NEVER blocks sound!
+  const handleTogglePlay = () => {
+    audioEngine.unlock();
+    const nextPlaying = !isPlaying;
+    setIsPlaying(nextPlaying);
+
+    if (nextPlaying) {
+      const vid = videoRef.current;
+      if (vid && activeVideoClip?.mediaUrl && !activeVideoClip.isFrozen) {
+        const videoMuted =
+          masterMuted ||
+          liveDraft.voiceoverMuted ||
+          mutedTracks.includes('video') ||
+          Boolean(activeVideoClip.muted) ||
+          Boolean(soloTrack && soloTrack !== 'video');
+        vid.muted = videoMuted;
+        vid.volume = computeEffectiveAudioVolume({
+          masterVolumePct: liveDraft.voiceoverVolume,
+          clipVolumePct: activeVideoClip.volume ?? 100,
+          muted: videoMuted,
+        });
+        vid.play().catch(() => {});
+      }
+      const aud = audioRef.current;
+      if (aud && activeAudioClip?.mediaUrl) {
+        const audMuted =
+          masterMuted ||
+          liveDraft.backgroundMusicMuted ||
+          mutedTracks.includes('audio') ||
+          Boolean(activeAudioClip.muted) ||
+          Boolean(soloTrack && soloTrack !== 'audio');
+        aud.muted = audMuted;
+        aud.volume = computeEffectiveAudioVolume({
+          masterVolumePct: liveDraft.backgroundMusicVolume,
+          clipVolumePct: activeAudioClip.volume ?? 100,
+          muted: audMuted,
+        });
+        aud.play().catch(() => {});
+      }
+    } else {
+      videoRef.current?.pause();
+      audioRef.current?.pause();
+      audioEngine.stopSynthBgm();
+    }
+  };
+
+  // Frame-accurate real <video> sync with timeline playhead, sourceStartSec, speed & smooth sound!
   useEffect(() => {
     const vid = videoRef.current;
     if (!vid || !activeVideoClip?.mediaUrl) return;
     const targetSrcTime = computeSourcePlaybackTime(activeVideoClip, playhead);
     const desiredRate = Math.max(0.25, Math.min(4, (activeVideoClip.speed ?? 1) * speed));
 
-    vid.muted =
+    const videoMuted =
+      masterMuted ||
       liveDraft.voiceoverMuted ||
       mutedTracks.includes('video') ||
       Boolean(activeVideoClip.muted) ||
       Boolean(soloTrack && soloTrack !== 'video');
-    vid.volume = Math.max(0, Math.min(1, (liveDraft.voiceoverVolume / 100) * ((activeVideoClip.volume ?? 100) / 100)));
+
+    const fadeGain = computeFadeEnvelopeGain(
+      playhead - activeVideoClip.startSec,
+      activeVideoClip.durationSec,
+      activeVideoClip.fadeInSec ?? 0,
+      activeVideoClip.fadeOutSec ?? 0
+    );
+
+    vid.muted = videoMuted;
+    vid.volume = computeEffectiveAudioVolume({
+      masterVolumePct: liveDraft.voiceoverVolume,
+      clipVolumePct: activeVideoClip.volume ?? 100,
+      muted: videoMuted,
+      fadeGain,
+    });
     vid.playbackRate = desiredRate;
 
     if (activeVideoClip.isFrozen) {
       vid.pause();
-      if (Math.abs(vid.currentTime - targetSrcTime) > 0.08) {
+      if (Math.abs(vid.currentTime - targetSrcTime) > 0.1) {
         try {
           vid.currentTime = targetSrcTime;
         } catch {
@@ -475,7 +564,8 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     }
 
     const drift = Math.abs(vid.currentTime - targetSrcTime);
-    if (!isPlaying || drift > 0.35 || activeVideoClip.isReversed) {
+    // Avoid micro-seeking every 80ms while playing so audio plays seamlessly without stutter!
+    if (!isPlaying || drift > 0.65 || activeVideoClip.isReversed) {
       try {
         vid.currentTime = targetSrcTime;
       } catch {
@@ -484,7 +574,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     }
 
     if (isPlaying && !activeVideoClip.isReversed) {
-      vid.play().catch(() => {});
+      if (vid.paused) vid.play().catch(() => {});
     } else {
       vid.pause();
     }
@@ -492,6 +582,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     playhead,
     isPlaying,
     speed,
+    masterMuted,
     activeVideoClip,
     liveDraft.voiceoverVolume,
     liveDraft.voiceoverMuted,
@@ -499,38 +590,97 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     soloTrack,
   ]);
 
-  // Synchronized real <audio> playback with sourceStartSec & volume
+  // Synchronized real <audio> playback + Built-in Studio Synth BGM (when starter clip has no MP3!)
   useEffect(() => {
-    const el = audioRef.current;
-    if (!el || !activeAudioClip?.mediaUrl) return;
-    const targetSrcTime = computeSourcePlaybackTime(activeAudioClip, playhead);
-    el.volume =
+    const audioMuted =
+      masterMuted ||
       liveDraft.backgroundMusicMuted ||
       mutedTracks.includes('audio') ||
-      Boolean(soloTrack && soloTrack !== 'audio')
-        ? 0
-        : Math.max(0, Math.min(1, liveDraft.backgroundMusicVolume / 100));
-    if (!isPlaying || Math.abs(el.currentTime - targetSrcTime) > 0.35) {
-      try {
-        el.currentTime = targetSrcTime;
-      } catch {
-        // ignore
+      Boolean(activeAudioTrackClip?.muted) ||
+      Boolean(soloTrack && soloTrack !== 'audio');
+
+    const fadeGain = activeAudioTrackClip
+      ? computeFadeEnvelopeGain(
+          playhead - activeAudioTrackClip.startSec,
+          activeAudioTrackClip.durationSec,
+          activeAudioTrackClip.fadeInSec ?? liveDraft.fadeInSec,
+          activeAudioTrackClip.fadeOutSec ?? liveDraft.fadeOutSec
+        )
+      : 0;
+
+    const effectiveVol = computeEffectiveAudioVolume({
+      masterVolumePct: liveDraft.backgroundMusicVolume,
+      clipVolumePct: activeAudioTrackClip?.volume ?? 100,
+      muted: audioMuted,
+      fadeGain,
+    });
+
+    // 1. Uploaded MP3 / WAV / Mic recording audio clip
+    const el = audioRef.current;
+    if (el && activeAudioClip?.mediaUrl) {
+      audioEngine.stopSynthBgm();
+      const targetSrcTime = computeSourcePlaybackTime(activeAudioClip, playhead);
+      el.muted = audioMuted;
+      el.volume = effectiveVol;
+      if (!isPlaying || Math.abs(el.currentTime - targetSrcTime) > 0.65) {
+        try {
+          el.currentTime = targetSrcTime;
+        } catch {
+          // ignore
+        }
       }
+      if (isPlaying) {
+        if (el.paused) el.play().catch(() => {});
+      } else {
+        el.pause();
+      }
+      return;
     }
-    if (isPlaying) {
-      el.play().catch(() => {});
+
+    // 2. Starter / built-in Background Music clip (no uploaded file yet) -> rich Web Audio studio synth!
+    if (isPlaying && activeAudioTrackClip && !activeAudioTrackClip.mediaUrl) {
+      audioEngine.syncSynthBgm(true, effectiveVol);
     } else {
-      el.pause();
+      audioEngine.stopSynthBgm();
     }
   }, [
     playhead,
     isPlaying,
+    masterMuted,
+    activeAudioTrackClip,
     activeAudioClip,
     liveDraft.backgroundMusicVolume,
     liveDraft.backgroundMusicMuted,
+    liveDraft.fadeInSec,
+    liveDraft.fadeOutSec,
     mutedTracks,
     soloTrack,
+    audioEngine,
   ]);
+
+  // Trigger crisp Web Audio Sound Effects on cue during playback!
+  useEffect(() => {
+    if (!isPlaying) {
+      triggeredSfxRef.current.clear();
+      return;
+    }
+    const sfxMuted =
+      masterMuted ||
+      mutedTracks.includes('sfx') ||
+      Boolean(soloTrack && soloTrack !== 'sfx');
+    if (sfxMuted) return;
+
+    const activeIds = new Set(activeSfxClips.map((c) => c.id));
+    for (const id of Array.from(triggeredSfxRef.current)) {
+      if (!activeIds.has(id)) triggeredSfxRef.current.delete(id);
+    }
+    for (const sfx of activeSfxClips) {
+      if (!triggeredSfxRef.current.has(sfx.id)) {
+        triggeredSfxRef.current.add(sfx.id);
+        audioEngine.triggerSfx(sfx.label, ((sfx.volume ?? 85) / 100) * 0.85);
+      }
+    }
+  }, [isPlaying, masterMuted, mutedTracks, soloTrack, activeSfxClips, audioEngine]);
 
   const commitPatch = (patch: Partial<EditorState>) => {
     const next = { ...liveDraft, ...patch };
@@ -743,6 +893,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
     let durationSec = 5;
     let sourceDurationSec: number | undefined;
     let thumbnailSrc: string | undefined = isImage ? url : undefined;
+    let finalMediaUrl: string | undefined = isVideo || isAudio ? url : undefined;
 
     if (isVideo) {
       flashCutNotice(`Loading "${file.name}" metadata…`);
@@ -754,6 +905,15 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
       const dur = await probeAudioFile(url);
       durationSec = dur;
       sourceDurationSec = dur;
+      // Persist uploaded audio < 4MB as data URL so sound survives refresh!
+      if (file.size < 4 * 1024 * 1024) {
+        finalMediaUrl = await new Promise<string>((resolve) => {
+          const r = new FileReader();
+          r.onload = () => resolve(String(r.result || url));
+          r.onerror = () => resolve(url);
+          r.readAsDataURL(file);
+        });
+      }
     }
 
     const newClip: VideoClip = {
@@ -767,7 +927,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
       transition: 'none',
       color: isAudio ? '#10b981' : '#6366f1',
       label: file.name.replace(/\.[^.]+$/, ''),
-      mediaUrl: isVideo || isAudio ? url : undefined,
+      mediaUrl: finalMediaUrl,
       thumbnailSrc,
       speed: 1,
       volume: 100,
@@ -845,7 +1005,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
         }
       } else if (e.code === 'Space' || (!mod && lower === 'k')) {
         e.preventDefault();
-        setIsPlaying((p) => !p);
+        handleTogglePlay();
       } else if (!mod && lower === 'v') {
         e.preventDefault();
         setTimelineTool('select');
@@ -1387,7 +1547,11 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                         key={sfx.name}
                         className="btn btn-secondary btn-sm"
                         style={{ justifyContent: 'space-between', fontSize: 11.5 }}
-                        onClick={() => handleAddClip('sfx', sfx.name, sfx.dur, sfx.color)}
+                        onClick={() => {
+                          audioEngine.unlock();
+                          audioEngine.triggerSfx(sfx.name, 0.75);
+                          handleAddClip('sfx', sfx.name, sfx.dur, sfx.color);
+                        }}
                       >
                         <span>+ {sfx.name}</span>
                         <span style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--text-muted)' }}>
@@ -1659,7 +1823,20 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
               }}
             >
               {activeAudioClip?.mediaUrl && (
-                <audio ref={audioRef} src={activeAudioClip.mediaUrl} hidden />
+                <audio
+                  ref={audioRef}
+                  src={activeAudioClip.mediaUrl}
+                  onLoadedData={(e) => {
+                    const el = e.currentTarget;
+                    try {
+                      el.currentTime = computeSourcePlaybackTime(activeAudioClip, playhead);
+                    } catch {
+                      // ignore
+                    }
+                    if (isPlaying) el.play().catch(() => {});
+                  }}
+                  hidden
+                />
               )}
 
               <div
@@ -1673,11 +1850,29 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                   transform: `translateX(${activeTransitionVisual.translateXPercent + activeMotionVisual.translateXPercent}%) scale(${Number((activeTransitionVisual.scale * activeMotionVisual.scale).toFixed(4))})`,
                 }}
               >
-                {activeVideoClip?.mediaUrl && !activeVideoClip.isFrozen ? (
+                {activeVideoClip?.mediaUrl && !activeVideoClip.isFrozen && !expiredClipIds.includes(activeVideoClip.id) ? (
                   <video
                     ref={videoRef}
                     src={activeVideoClip.mediaUrl}
                     playsInline
+                    onLoadedData={(e) => {
+                      const vid = e.currentTarget;
+                      try {
+                        vid.currentTime = computeSourcePlaybackTime(activeVideoClip, playhead);
+                      } catch {
+                        // ignore
+                      }
+                      if (isPlaying && !activeVideoClip.isReversed) {
+                        vid.play().catch(() => {});
+                      }
+                    }}
+                    onError={() => {
+                      if (activeVideoClip.mediaUrl?.startsWith('blob:')) {
+                        setExpiredClipIds((prev) =>
+                          prev.includes(activeVideoClip.id) ? prev : [...prev, activeVideoClip.id]
+                        );
+                      }
+                    }}
                     style={{
                       width: '100%',
                       height: '100%',
@@ -1689,6 +1884,33 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                       filter: activeStageFilterCss,
                     }}
                   />
+                ) : activeVideoClip && expiredClipIds.includes(activeVideoClip.id) ? (
+                  <div style={{ textAlign: 'center', padding: 20, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+                    <Film size={28} color="var(--warning)" />
+                    <div style={{ fontSize: 12.5, fontWeight: 700, color: '#F8FAFC' }}>
+                      Video file link expired after browser refresh
+                    </div>
+                    <label className="btn btn-primary btn-sm" style={{ cursor: 'pointer' }}>
+                      <Upload size={12} /> Re-link &ldquo;{activeVideoClip.name}&rdquo;
+                      <input
+                        type="file"
+                        accept="video/*"
+                        hidden
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (!f) return;
+                          const nextUrl = URL.createObjectURL(f);
+                          commitClips(
+                            clips.map((c) =>
+                              c.id === activeVideoClip.id ? { ...c, mediaUrl: nextUrl } : c
+                            )
+                          );
+                          setExpiredClipIds((prev) => prev.filter((id) => id !== activeVideoClip.id));
+                          flashCutNotice(`Re-linked "${f.name}" with full video & sound!`);
+                        }}
+                      />
+                    </label>
+                  </div>
                 ) : activeVideoClip?.thumbnailSrc ? (
                   <img
                     src={activeVideoClip.thumbnailSrc}
@@ -1818,10 +2040,25 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
             <button
               className="btn btn-primary btn-sm"
               style={{ borderRadius: 999, padding: '6px 15px' }}
-              onClick={() => setIsPlaying((p) => !p)}
+              onClick={handleTogglePlay}
             >
               {isPlaying ? <Pause size={14} /> : <Play size={14} />}
               {isPlaying ? 'Pause' : 'Play'}
+            </button>
+            <button
+              className="icon-btn"
+              style={{
+                width: 28,
+                height: 28,
+                color: masterMuted ? '#FCA5A5' : 'var(--accent)',
+              }}
+              onClick={() => {
+                audioEngine.unlock();
+                setMasterMuted((m) => !m);
+              }}
+              title={masterMuted ? 'Unmute Studio Sound' : 'Mute Studio Sound'}
+            >
+              {masterMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
             </button>
             <span
               style={{
@@ -2386,6 +2623,51 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                             ? ` / ${formatTimecode(selectedClip.sourceDurationSec)}`
                             : ''}
                         </span>
+                      </div>
+                    )}
+
+                    {(selectedClip.track === 'video' || selectedClip.track === 'audio' || selectedClip.track === 'sfx') && (
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                            Clip Sound ({selectedClip.muted ? 'Muted' : `${selectedClip.volume ?? 100}%`})
+                          </label>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            style={{ width: 24, height: 24 }}
+                            onClick={() =>
+                              commitClips(
+                                clips.map((c) =>
+                                  c.id === selectedClip.id ? { ...c, muted: !c.muted } : c
+                                )
+                              )
+                            }
+                            title="Mute / Unmute this clip"
+                          >
+                            {selectedClip.muted ? (
+                              <VolumeX size={13} color="#FCA5A5" />
+                            ) : (
+                              <Volume2 size={13} color="var(--accent)" />
+                            )}
+                          </button>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={selectedClip.volume ?? 100}
+                          onChange={(e) =>
+                            onChangeClips(
+                              clips.map((c) =>
+                                c.id === selectedClip.id
+                                  ? { ...c, volume: Number(e.target.value), muted: false }
+                                  : c
+                              )
+                            )
+                          }
+                          style={{ width: '100%' }}
+                        />
                       </div>
                     )}
 

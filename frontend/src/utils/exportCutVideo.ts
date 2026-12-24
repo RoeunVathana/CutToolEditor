@@ -104,12 +104,87 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
 
   const fps = 24;
   const frameIntervalMs = Math.round(1000 / fps);
-  const stream = canvas.captureStream(fps);
-  const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
-    ? 'video/webm;codecs=vp9'
-    : 'video/webm';
+  const canvasStream = canvas.captureStream(fps);
 
-  const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 3_500_000 });
+  // Mix real audio track into the WebM MediaRecorder stream so downloaded videos play WITH SOUND!
+  let exportAudioCtx: AudioContext | null = null;
+  let combinedStream: MediaStream = canvasStream;
+  const scheduledAudioSources: AudioScheduledSourceNode[] = [];
+
+  try {
+    const AudioCtor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (AudioCtor) {
+      exportAudioCtx = new AudioCtor();
+      const dest = exportAudioCtx.createMediaStreamDestination();
+      const masterGain = exportAudioCtx.createGain();
+      masterGain.gain.value = 0.9;
+      masterGain.connect(dest);
+
+      const audioClips = clips.filter((c) => c.track === 'audio' && !c.muted);
+      const uploadedAudioClips = audioClips.filter((c) => c.mediaUrl);
+      const now = exportAudioCtx.currentTime;
+
+      // Schedule any uploaded audio/voiceover clips into the WebM audio track
+      for (const ac of uploadedAudioClips) {
+        try {
+          const resp = await fetch(ac.mediaUrl!);
+          const arr = await resp.arrayBuffer();
+          const decoded = await exportAudioCtx.decodeAudioData(arr);
+          const src = exportAudioCtx.createBufferSource();
+          src.buffer = decoded;
+          const g = exportAudioCtx.createGain();
+          const vol = editorState.backgroundMusicMuted
+            ? 0
+            : (editorState.backgroundMusicVolume / 100) * ((ac.volume ?? 100) / 100);
+          g.gain.setValueAtTime(Math.max(0.0001, vol), now + ac.startSec);
+          src.connect(g);
+          g.connect(masterGain);
+          src.start(now + ac.startSec, ac.sourceStartSec ?? 0, ac.durationSec);
+          scheduledAudioSources.push(src);
+        } catch {
+          // Skip undecodable audio clip
+        }
+      }
+
+      // If no uploaded audio file was scheduled but starter audio track exists & BGM is unmuted, render ambient BGM!
+      if (scheduledAudioSources.length === 0 && audioClips.length > 0 && !editorState.backgroundMusicMuted && editorState.backgroundMusicVolume > 0) {
+        const bgmGain = exportAudioCtx.createGain();
+        const level = Math.min(0.2, (editorState.backgroundMusicVolume / 100) * 0.18);
+        bgmGain.gain.setValueAtTime(0.001, now);
+        bgmGain.gain.linearRampToValueAtTime(level, now + Math.max(0.1, editorState.fadeInSec));
+        bgmGain.gain.setValueAtTime(level, now + Math.max(0.2, totalSec - Math.max(0.2, editorState.fadeOutSec)));
+        bgmGain.gain.linearRampToValueAtTime(0.001, now + totalSec);
+        bgmGain.connect(masterGain);
+
+        [261.63, 329.63, 392.0].forEach((freq) => {
+          const osc = exportAudioCtx!.createOscillator();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now);
+          osc.connect(bgmGain);
+          osc.start(now);
+          osc.stop(now + totalSec + 0.1);
+          scheduledAudioSources.push(osc);
+        });
+      }
+
+      combinedStream = new MediaStream([
+        ...canvasStream.getVideoTracks(),
+        ...dest.stream.getAudioTracks(),
+      ]);
+    }
+  } catch {
+    combinedStream = canvasStream;
+  }
+
+  const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
+    ? 'video/webm;codecs=vp9,opus'
+    : MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+      ? 'video/webm;codecs=vp9'
+      : 'video/webm';
+
+  const recorder = new MediaRecorder(combinedStream, { mimeType, videoBitsPerSecond: 3_500_000 });
   const chunks: BlobPart[] = [];
   recorder.ondataavailable = (ev) => {
     if (ev.data.size > 0) chunks.push(ev.data);
@@ -230,6 +305,16 @@ export async function exportCutTimelineToWebm(opts: ExportCutVideoOptions): Prom
 
   recorder.stop();
   const blob = await stoppedPromise;
+  for (const s of scheduledAudioSources) {
+    try {
+      s.stop();
+    } catch {
+      // ignore
+    }
+  }
+  if (exportAudioCtx) {
+    void exportAudioCtx.close().catch(() => {});
+  }
   onProgress?.(100);
 
   const fileName = `${projectTitle.replace(/\s+/g, '-').toLowerCase()}-cut.webm`;
