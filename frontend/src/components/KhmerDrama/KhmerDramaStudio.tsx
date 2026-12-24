@@ -335,27 +335,39 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       .catch(() => {});
   }, []);
 
-  // Playback ticker
+  // Playback ticker (frame-locked to <video> when loaded!)
   useEffect(() => {
     if (!isPlaying) return;
     let last = performance.now();
     let rafId = 0;
     const tick = (now: number) => {
-      const dt = (now - last) * playbackRate;
-      last = now;
-      setPlayheadMs((prev) => {
-        const next = prev + dt;
-        if (next >= mediaDurationMs) {
+      const v = videoRef.current;
+      if (v && videoFileUrl && Number.isFinite(v.duration) && v.duration > 0) {
+        const ms = Math.round(v.currentTime * 1000);
+        if (v.ended || ms >= mediaDurationMs) {
           setIsPlaying(false);
-          return 0;
+          setPlayheadMs(0);
+          v.currentTime = 0;
+          return;
         }
-        return next;
-      });
+        setPlayheadMs(ms);
+      } else {
+        const dt = (now - last) * playbackRate;
+        last = now;
+        setPlayheadMs((prev) => {
+          const next = prev + dt;
+          if (next >= mediaDurationMs) {
+            setIsPlaying(false);
+            return 0;
+          }
+          return next;
+        });
+      }
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, mediaDurationMs, playbackRate]);
+  }, [isPlaying, mediaDurationMs, playbackRate, videoFileUrl]);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -390,14 +402,38 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     if (videoRef.current) {
       videoRef.current.volume = mutedTracks.bgm ? 0 : Math.max(0, Math.min(1, bgmDuckPercent / 100));
     }
-    if (workMode === 'recap' && activeRecapBeat?.audioUrl && lastPlayedBeatRef.current !== activeRecapBeat.segment_id) {
+    if (workMode === 'recap' && activeRecapBeat && lastPlayedBeatRef.current !== activeRecapBeat.segment_id) {
       lastPlayedBeatRef.current = activeRecapBeat.segment_id;
-      if (audioRef.current) {
+      if (activeRecapBeat.audioUrl && audioRef.current) {
         audioRef.current.src = activeRecapBeat.audioUrl;
         void audioRef.current.play().catch(() => {});
+      } else if (!activeRecapBeat.audioUrl) {
+        // Auto-synthesize on-the-fly if user pressed Play before running Generate Recap
+        const beatId = activeRecapBeat.segment_id;
+        const spoken = buildTriTextRepresentation(
+          activeRecapBeat.narration_km,
+          DEFAULT_PRONUNCIATION_RULES
+        ).ttsPronunciationText;
+        void apiPost<{ data: { audioUrl: string } }>('/api/drama/tts', {
+          text: spoken,
+          voice: selectedVoice,
+          rate: directorPlan.ratePercent,
+        })
+          .then((res) => {
+            if (!res.data?.audioUrl) return;
+            const fullUrl = `${API_BASE_URL}${res.data.audioUrl}`;
+            setRecapSegments((prev) =>
+              prev.map((r) => (r.segment_id === beatId ? { ...r, audioUrl: fullUrl } : r))
+            );
+            if (audioRef.current && lastPlayedBeatRef.current === beatId) {
+              audioRef.current.src = fullUrl;
+              void audioRef.current.play().catch(() => {});
+            }
+          })
+          .catch(() => {});
       }
     }
-  }, [isPlaying, workMode, activeRecapBeat, bgmDuckPercent, mutedTracks]);
+  }, [isPlaying, workMode, activeRecapBeat, bgmDuckPercent, mutedTracks, selectedVoice, directorPlan.ratePercent]);
 
   const handleImportMediaFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -431,8 +467,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     }
   };
 
-  const handleTranslateAllSubtitles = async () => {
-    setIsRunningPipeline(true);
+  const handleTranslateAllSubtitles = async (nested = false) => {
+    if (!nested) {
+      setIsRunningPipeline(true);
+      setPipelineMessage('Translating Chinese subtitles -> Khmer (Zero-Drift + Glossary)…');
+    }
     setActivePipelineStage(2);
     try {
       const res = await apiPost<{
@@ -462,12 +501,12 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           })
         );
         appendLog(`Translated ${res.data.translations.length} lines (${res.data.provider}).`);
-        flashToast('Translated all Chinese subtitles to Khmer!');
+        if (!nested) flashToast('Translated all Chinese subtitles to Khmer!');
       }
     } catch {
-      flashToast('Translation failed — check backend server.');
+      if (!nested) flashToast('Translation failed — check backend server.');
     } finally {
-      setIsRunningPipeline(false);
+      if (!nested) setIsRunningPipeline(false);
     }
   };
 
@@ -486,7 +525,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
 
       const hasPendingSubs = segments.some((s) => s.status === 'pending' || !s.translated_text.trim());
       if (hasPendingSubs && segments.length > 0) {
-        await handleTranslateAllSubtitles();
+        await handleTranslateAllSubtitles(true);
       }
 
       const recapRes = await apiPost<{
@@ -846,40 +885,57 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
 
                   <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', marginTop: 4 }}>10-STEP WORKFLOW (CLICK ANY STEP)</div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                    {DRAMA_10_STEP_WORKFLOW.map((s) => (
-                      <button
-                        key={s.step}
-                        type="button"
-                        onClick={() => {
-                          if (s.step === 1) fileInputRef.current?.click();
-                          else if (s.step === 2) {
-                            setLeftTab('subtitles');
-                            void handleTranslateAllSubtitles();
-                          } else if (s.step === 3) setLeftTab('chars');
-                          else if (s.step === 4) void handleRunFullRecapPipeline();
-                          else if (s.step === 5) setRightTab('script');
-                          else if (s.step === 6) setLeftTab('voice');
-                          else if (s.step === 7) setRightTab('settings');
-                          else if (s.step === 8) setWorkMode('dubbing');
-                          else if (s.step === 9) setIsPlaying(true);
-                          else if (s.step === 10) setShowExportModal(true);
-                        }}
-                        style={{
-                          textAlign: 'left',
-                          padding: '6px 9px',
-                          borderRadius: 8,
-                          background: 'rgba(255,255,255,0.03)',
-                          border: '1px solid rgba(255,255,255,0.08)',
-                          fontSize: 11,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <span style={{ color: '#9AF2C1', fontWeight: 700 }}>{s.step}. {s.title}</span>
-                        <div style={{ color: 'var(--text-muted)', fontSize: 10.5, fontFamily: "'Noto Sans Khmer', var(--sans)" }}>
-                          {s.khmerDesc}
-                        </div>
-                      </button>
-                    ))}
+                    {DRAMA_10_STEP_WORKFLOW.map((s) => {
+                      const isDone =
+                        (s.step === 1 && Boolean(videoFileUrl)) ||
+                        (s.step === 2 && segments.some((seg) => seg.status === 'valid')) ||
+                        (s.step === 3 && glossary.length > 0) ||
+                        (s.step === 4 && activePipelineStage >= 2) ||
+                        (s.step === 6 && recapSegments.some((r) => Boolean(r.audioUrl))) ||
+                        (s.step === 9 && isPlaying) ||
+                        (s.step === 10 && qaReport.canExport && activePipelineStage >= 5);
+                      return (
+                        <button
+                          key={s.step}
+                          type="button"
+                          onClick={() => {
+                            if (s.step === 1) fileInputRef.current?.click();
+                            else if (s.step === 2) {
+                              setLeftTab('subtitles');
+                              void handleTranslateAllSubtitles();
+                            } else if (s.step === 3) setLeftTab('chars');
+                            else if (s.step === 4) void handleRunFullRecapPipeline();
+                            else if (s.step === 5) setRightTab('script');
+                            else if (s.step === 6) setLeftTab('voice');
+                            else if (s.step === 7) setRightTab('settings');
+                            else if (s.step === 8) setWorkMode('dubbing');
+                            else if (s.step === 9) setIsPlaying((p) => !p);
+                            else if (s.step === 10) setShowExportModal(true);
+                          }}
+                          style={{
+                            textAlign: 'left',
+                            padding: '6px 9px',
+                            borderRadius: 8,
+                            background: isDone ? 'rgba(154, 242, 193, 0.08)' : 'rgba(255,255,255,0.03)',
+                            border: `1px solid ${isDone ? 'rgba(154, 242, 193, 0.35)' : 'rgba(255,255,255,0.08)'}`,
+                            fontSize: 11,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: 6,
+                          }}
+                        >
+                          <div>
+                            <span style={{ color: '#9AF2C1', fontWeight: 700 }}>{s.step}. {s.title}</span>
+                            <div style={{ color: 'var(--text-muted)', fontSize: 10.5, fontFamily: "'Noto Sans Khmer', var(--sans)" }}>
+                              {s.khmerDesc}
+                            </div>
+                          </div>
+                          {isDone && <CheckCircle2 size={13} color="#8DE9B8" style={{ flexShrink: 0 }} />}
+                        </button>
+                      );
+                    })}
                   </div>
                 </>
               )}
@@ -1647,6 +1703,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 </span>
                 <button
                   type="button"
+                  onPointerDown={(ev) => ev.stopPropagation()}
                   onClick={(ev) => {
                     ev.stopPropagation();
                     toggleTrackMute(track.key);
@@ -1671,9 +1728,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     <div
                       key={r.segment_id}
                       className={`kd-clip-bar${activeRecapBeat?.segment_id === r.segment_id ? ' is-active' : ''}`}
+                      onPointerDown={(ev) => ev.stopPropagation()}
                       onClick={(ev) => {
                         ev.stopPropagation();
                         seekToMs(r.source_clips[0]?.start_ms ?? i * 4000);
+                        setRightTab('script');
                       }}
                       style={{ flex: 1, background: 'linear-gradient(90deg, #4F46E5, #3B82F6)', color: '#FFFFFF' }}
                     >
@@ -1706,9 +1765,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     <div
                       key={s.id}
                       className={`kd-clip-bar${activeSubtitle?.id === s.id ? ' is-active' : ''}`}
+                      onPointerDown={(ev) => ev.stopPropagation()}
                       onClick={(ev) => {
                         ev.stopPropagation();
                         seekToMs(s.start_ms);
+                        setLeftTab('subtitles');
                       }}
                       style={{ flex: 1, height: 26, background: 'linear-gradient(90deg, #B45309, #92400E)', color: '#FEF3C7' }}
                     >
