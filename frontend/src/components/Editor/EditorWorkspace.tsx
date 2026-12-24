@@ -112,6 +112,13 @@ import { ObjectImageEditorModal } from './ObjectImageEditorModal';
 import { VideoTimeline } from '../Timeline/VideoTimeline';
 import { ExportShareModal, type VideoExportStageContext } from '../Modals/ExportShareModal';
 import { SlideDeckFilmstrip } from './SlideDeckFilmstrip';
+import {
+  STUDIO_TEMPLATES_UPDATED_EVENT,
+  fetchStudioTemplates,
+  type StudioAdminTemplate,
+} from '../../services/apiClient';
+import { adminTemplateToGalleryItem } from '../../utils/adminTemplateHelpers';
+import { ProjectMiniPreview } from '../Dashboard/ProjectMiniPreview';
 import { SlideTemplatesDrawer } from './SlideTemplatesDrawer';
 import { SlidePresenterModal } from '../Modals/SlidePresenterModal';
 import {
@@ -155,6 +162,7 @@ interface EditorWorkspaceProps {
   onSaveAsTemplate: (project: StudioProject) => void;
   onToggleFavoriteTemplate?: (templateId: string) => void;
   onUseTemplateInNewProject?: (template: TemplateItem) => void;
+  onOpenAdminTemplates?: () => void;
   onCreateBulkProjects: (newProjects: StudioProject[]) => void;
 }
 
@@ -173,11 +181,40 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   onSaveAsTemplate,
   onToggleFavoriteTemplate,
   onUseTemplateInNewProject,
+  onOpenAdminTemplates,
   onCreateBulkProjects,
 }) => {
   const rolePerms = getRolePermissions(userRole);
   const [templateSearch, setTemplateSearch] = useState('');
   const [templateCat, setTemplateCat] = useState<string>('All');
+  const [adminStudioTemplates, setAdminStudioTemplates] = useState<StudioAdminTemplate[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    const load = () => {
+      void fetchStudioTemplates('', 'all', 'all')
+        .then((res) => {
+          if (active) setAdminStudioTemplates(res.templates || []);
+        })
+        .catch(() => {});
+    };
+    load();
+    window.addEventListener(STUDIO_TEMPLATES_UPDATED_EVENT, load);
+    return () => {
+      active = false;
+      window.removeEventListener(STUDIO_TEMPLATES_UPDATED_EVENT, load);
+    };
+  }, []);
+
+  const allModeTemplates = useMemo<TemplateItem[]>(
+    () => [
+      ...adminStudioTemplates
+        .filter((t) => Array.isArray(t.pages) && t.pages.length > 0)
+        .map((t) => adminTemplateToGalleryItem(t)),
+      ...TEMPLATE_GALLERY,
+    ],
+    [adminStudioTemplates]
+  );
   const [activePageId, setActivePageId] = useState(() => {
     if (initialPageId && project.pages.some((p) => p.id === initialPageId)) {
       return initialPageId;
@@ -2456,6 +2493,14 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                 >
                   <Layers size={14} /> Back to Canvas
                 </button>
+                {onOpenAdminTemplates && (
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    onClick={onOpenAdminTemplates}
+                  >
+                    <LayoutTemplate size={14} /> Admin Add Template
+                  </button>
+                )}
                 <button
                   className="btn btn-primary btn-sm"
                   onClick={() => {
@@ -2482,7 +2527,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                   style={{ paddingLeft: 32 }}
                 />
               </div>
-              {['All', 'Favorites', 'Product Card', 'Social Post', 'Flyer', 'Ad Banner', 'Video Ad'].map((cat) => (
+              {['All', 'Favorites', 'Catalog', 'Product Card', 'Social Post', 'Flyer', 'Ad Banner', 'Video Ad'].map((cat) => (
                 <button
                   key={cat}
                   className={templateCat === cat ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
@@ -2494,7 +2539,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 16 }}>
-              {TEMPLATE_GALLERY.filter((tpl) => {
+              {allModeTemplates.filter((tpl) => {
                 if (templateCat === 'Favorites' && !favoriteTemplateIds.includes(tpl.id)) return false;
                 if (templateCat !== 'All' && templateCat !== 'Favorites' && tpl.category !== templateCat) return false;
                 const q = templateSearch.trim().toLowerCase();
@@ -2506,7 +2551,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                 );
               }).map((tpl) => {
                 const isFav = favoriteTemplateIds.includes(tpl.id);
-                const firstImg = tpl.pages[0]?.layers.find((l) => l.type === 'image' && l.src);
+                const isAdminTpl = tpl.id.startsWith('tpl-admin-');
                 const editableCount = tpl.pages.reduce(
                   (sum, p) => sum + p.layers.filter((l) => l.isTemplateField).length,
                   0
@@ -2515,17 +2560,26 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                   <div key={tpl.id} className="studio-card" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
                     <div
                       style={{
-                        height: 150,
-                        background: tpl.pages[0]?.background || '#1E2530',
+                        height: 152,
+                        background: 'rgba(8, 12, 22, 0.9)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
                         position: 'relative',
-                        padding: 14,
+                        padding: 10,
                       }}
                     >
-                      {firstImg?.src && (
-                        <img src={firstImg.src} alt={tpl.name} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
+                      {tpl.pages[0] && (
+                        <ProjectMiniPreview
+                          width={tpl.width}
+                          height={tpl.height}
+                          page={tpl.pages[0]}
+                          maxWidth={224}
+                          maxHeight={132}
+                        />
+                      )}
+                      {isAdminTpl && (
+                        <span className="slide-tpl-hot-pill is-admin">ADMIN</span>
                       )}
                       {onToggleFavoriteTemplate && (
                         <button
@@ -2779,6 +2833,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                 </div>
                 {leftPanelTab === 'slides' ? (
                   <SlideTemplatesDrawer
+                    onOpenAdminTemplates={onOpenAdminTemplates}
                     onApplyFullDeck={(deck: SlideDeckTemplate) => {
                       const cloned = cloneSlideDeckPages(deck);
                       setHistoryPast((prev) => [

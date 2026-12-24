@@ -32,14 +32,18 @@ import {
   API_BASE_URL,
   deleteAdminAsset,
   deleteAdminSong,
+  deleteAdminTemplate,
+  fetchStudioTemplates,
   resolveSongAudioUrl,
   searchStudioAssets,
   searchStudioSongs,
   uploadAdminAsset,
   uploadAdminSong,
+  type StudioAdminTemplate,
   type StudioLibraryAsset,
   type StudioSongItem,
 } from '../../services/apiClient';
+import { AdminTemplatesTab } from './AdminTemplatesTab';
 import { formatSongDuration, getCategoryCoverGradient } from '../../data/videoCreativeLibrary';
 import { STATUS_META } from '../../services/lifecycleService';
 import { formatRelativeTime } from '../../utils/canvasHelpers';
@@ -65,6 +69,7 @@ interface AdminOverviewData {
     totalVersions: number;
     totalAssets?: number;
     totalSongs?: number;
+    totalTemplates?: number;
   };
   projects: Array<{
     id: string;
@@ -88,6 +93,7 @@ interface AdminOverviewData {
 
 interface AdminDashboardProps {
   localProjects: StudioProject[];
+  initialTab?: 'projects' | 'templates' | 'assets' | 'songs' | 'exports' | 'database';
   onBack: () => void;
   onOpenProject: (projectId: string) => void;
   onRestoreProject: (projectId: string) => void;
@@ -104,9 +110,16 @@ ORDER BY created_at DESC;
 
 SELECT project_id, version, file_name, status, created_at
 FROM export_snapshots
+ORDER BY created_at DESC;
+
 -- 5. View admin-uploaded studio songs & SFX (used in Video Audio Library)
 SELECT id, title, artist, category, duration_sec, is_sfx, audio_url, created_at
 FROM studio_songs
+ORDER BY created_at DESC;
+
+-- 6. View admin-published slide decks & design templates
+SELECT id, name, kind, category, width, height, badge, created_at
+FROM studio_templates
 ORDER BY created_at DESC;`;
 
 function formatUptime(sec: number): string {
@@ -119,6 +132,7 @@ function formatUptime(sec: number): string {
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   localProjects,
+  initialTab,
   onBack,
   onOpenProject,
   onRestoreProject,
@@ -127,9 +141,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [data, setData] = useState<AdminOverviewData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<'projects' | 'assets' | 'songs' | 'exports' | 'database'>('projects');
+  const [tab, setTab] = useState<'projects' | 'templates' | 'assets' | 'songs' | 'exports' | 'database'>(() => {
+    if (initialTab) return initialTab;
+    if (typeof window !== 'undefined' && window.location.hash.toLowerCase().includes('/admin/templates')) {
+      return 'templates';
+    }
+    return 'projects';
+  });
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [projectSearch, setProjectSearch] = useState('');
+
+  // Admin Published Templates state
+  const [adminTemplates, setAdminTemplates] = useState<StudioAdminTemplate[]>([]);
+  const [templatesLoading, setTemplatesLoading] = useState(false);
 
   // Admin Song & Audio Media Library state
   const [adminSongs, setAdminSongs] = useState<StudioSongItem[]>([]);
@@ -199,6 +223,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   }, []);
 
+  const loadAdminTemplates = useCallback(async () => {
+    setTemplatesLoading(true);
+    try {
+      const res = await fetchStudioTemplates('', 'all', 'all');
+      setAdminTemplates(res.templates || []);
+    } catch {
+      // ignore
+    } finally {
+      setTemplatesLoading(false);
+    }
+  }, []);
+
   const loadOverview = useCallback(async (showSpinner = true) => {
     if (showSpinner) setLoading(true);
     setError('');
@@ -224,6 +260,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     void searchStudioSongs('', 'all')
       .then((res) => {
         if (active) setAdminSongs(res.songs || []);
+      })
+      .catch(() => {});
+    void fetchStudioTemplates('', 'all', 'all')
+      .then((res) => {
+        if (active) setAdminTemplates(res.templates || []);
       })
       .catch(() => {});
     return () => {
@@ -680,11 +721,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <button
                   className="btn btn-primary"
                   onClick={() => {
-                    setTab('assets');
-                    void loadAdminAssets();
+                    setTab('templates');
+                    void loadAdminTemplates();
                   }}
                 >
-                  <Upload size={15} /> Upload Studio Icon
+                  <LayoutTemplate size={15} /> Add Template
                 </button>
                 <button
                   className="btn btn-primary"
@@ -693,7 +734,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     void loadAdminSongs();
                   }}
                 >
-                  <Music size={15} /> Upload Song Media
+                  <Music size={15} /> Upload Song
                 </button>
                 <button
                   className="btn btn-secondary"
@@ -738,6 +779,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 color: '#5EEAD4',
                 glow: 'rgba(94, 234, 212, 0.16)',
                 icon: <CheckCircle2 size={17} />,
+              },
+              {
+                label: 'Studio Templates',
+                value: adminTemplates.length,
+                sub: 'PostgreSQL studio_templates',
+                color: '#A78BFA',
+                glow: 'rgba(167, 139, 250, 0.18)',
+                icon: <LayoutTemplate size={17} />,
               },
               {
                 label: 'Studio Icons',
@@ -838,6 +887,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 onClick={() => setTab('projects')}
               >
                 <FolderOpen size={13} /> Projects ({projectRows.length})
+              </button>
+              <button
+                className={`pill-tab${tab === 'templates' ? ' active' : ''}`}
+                onClick={() => {
+                  setTab('templates');
+                  void loadAdminTemplates();
+                }}
+              >
+                <LayoutTemplate size={13} /> Templates ({adminTemplates.length})
               </button>
               <button
                 className={`pill-tab${tab === 'assets' ? ' active' : ''}`}
@@ -1620,6 +1678,42 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               )}
             </div>
+          )}
+
+          {/* Admin Templates Manager Tab */}
+          {tab === 'templates' && (
+            <AdminTemplatesTab
+              templates={adminTemplates}
+              loading={templatesLoading}
+              localProjects={localProjects}
+              onRefresh={() => void loadAdminTemplates()}
+              onTemplateCreated={(created) => {
+                setAdminTemplates((prev) => [created, ...prev.filter((x) => x.id !== created.id)]);
+                void loadOverview(false);
+              }}
+              onRequestDeleteTemplate={(tpl) =>
+                setAdminDialog({
+                  kind: 'confirm',
+                  title: `Delete template "${tpl.name}"?`,
+                  message:
+                    'This removes the template from PostgreSQL and hides it from users’ Slides Drawer and Template Gallery.',
+                  confirmLabel: 'Delete Template',
+                  danger: true,
+                  onConfirm: () => {
+                    void deleteAdminTemplate(tpl.id)
+                      .then(() => {
+                        setAdminTemplates((prev) => prev.filter((x) => x.id !== tpl.id));
+                        triggerAdminToast(`Deleted template "${tpl.name}".`);
+                        void loadOverview(false);
+                      })
+                      .catch((err) => {
+                        triggerAdminToast(err instanceof Error ? err.message : 'Delete failed.');
+                      });
+                  },
+                })
+              }
+              onToast={triggerAdminToast}
+            />
           )}
 
           {/* Export Snapshots Table */}

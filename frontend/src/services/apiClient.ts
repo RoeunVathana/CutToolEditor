@@ -1,4 +1,4 @@
-import type { StudioProject } from '../types/studio';
+import type { DesignPage, StudioProject } from '../types/studio';
 
 export const API_BASE_URL =
   import.meta.env.VITE_API_URL?.replace(/\/$/, '') || 'http://localhost:5000';
@@ -186,6 +186,78 @@ export async function deleteAdminSong(songId: string): Promise<void> {
     method: 'DELETE',
   });
   if (!res.ok) throw new Error(`Delete failed (${res.status})`);
+}
+
+export interface StudioAdminTemplate {
+  id: string;
+  name: string;
+  kind: 'slide-deck' | 'design';
+  category: string;
+  style: string;
+  description: string;
+  badge: string;
+  accentColor: string;
+  width: number;
+  height: number;
+  formatLabel: string;
+  pages: DesignPage[];
+  uploadedBy?: string;
+  createdAt?: string;
+}
+
+export const STUDIO_TEMPLATES_UPDATED_EVENT = 'cuttool:templates-updated';
+
+export async function fetchStudioTemplates(
+  q = '',
+  category = 'all',
+  kind: 'all' | 'slide-deck' | 'design' = 'all'
+): Promise<{ templates: StudioAdminTemplate[]; source: string }> {
+  try {
+    const params = new URLSearchParams();
+    if (q.trim()) params.set('q', q.trim());
+    if (category && category !== 'all') params.set('category', category);
+    if (kind && kind !== 'all') params.set('kind', kind);
+    const qs = params.toString();
+    const res = await fetch(`${API_BASE_URL}/api/templates${qs ? `?${qs}` : ''}`);
+    if (!res.ok) return { templates: [], source: 'offline' };
+    const data = (await res.json()) as { templates?: StudioAdminTemplate[]; source?: string };
+    return {
+      templates: Array.isArray(data.templates) ? data.templates : [],
+      source: data.source || 'postgresql',
+    };
+  } catch {
+    return { templates: [], source: 'offline' };
+  }
+}
+
+export async function createAdminTemplate(payload: {
+  name: string;
+  kind: 'slide-deck' | 'design';
+  category: string;
+  style?: string;
+  description: string;
+  badge?: string;
+  accentColor?: string;
+  width: number;
+  height: number;
+  formatLabel?: string;
+  pages: DesignPage[];
+}): Promise<StudioAdminTemplate> {
+  const data = await apiPost<{ template: StudioAdminTemplate }>('/api/templates', payload);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(STUDIO_TEMPLATES_UPDATED_EVENT));
+  }
+  return data.template;
+}
+
+export async function deleteAdminTemplate(templateId: string): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/api/templates/${encodeURIComponent(templateId)}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) throw new Error(`Delete failed (${res.status})`);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(STUDIO_TEMPLATES_UPDATED_EVENT));
+  }
 }
 
 import { makeVaultMediaUrl, saveBlobToMediaVault } from '../utils/localMediaVault';

@@ -6,6 +6,7 @@ import projectRoutes from './routes/projectRoutes';
 import adminRoutes from './routes/adminRoutes';
 import assetRoutes from './routes/assetRoutes';
 import songRoutes from './routes/songRoutes';
+import templateRoutes from './routes/templateRoutes';
 import mediaRoutes, { getMediaUploadDir } from './routes/mediaRoutes';
 import { getAudioUploadDir } from './data/starterSongs';
 import { isGeminiConfigured } from './services/geminiService';
@@ -50,6 +51,7 @@ app.use('/api/projects', projectRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/assets', assetRoutes);
 app.use('/api/songs', songRoutes);
+app.use('/api/templates', templateRoutes);
 app.use('/api/media', mediaRoutes);
 app.use(errorHandler);
 

@@ -51,13 +51,17 @@ import {
 import { formatRelativeTime } from '../../utils/canvasHelpers';
 import { getRolePermissions, ROLE_MATRIX } from '../../services/roleService';
 import {
+  STUDIO_TEMPLATES_UPDATED_EVENT,
   apiPost,
+  fetchStudioTemplates,
   persistMediaFile,
   searchStudioAssets,
   searchStudioSongs,
+  type StudioAdminTemplate,
   type StudioLibraryAsset,
   type StudioSongItem,
 } from '../../services/apiClient';
+import { adminTemplateToGalleryItem } from '../../utils/adminTemplateHelpers';
 import { StudioDialogModal, type StudioDialogConfig } from '../Modals/StudioDialogModal';
 import { VideoLoadingPopup } from '../Modals/VideoLoadingPopup';
 import {
@@ -83,7 +87,7 @@ interface HomeDashboardProps {
   onOpenCreateNew: (initialTab?: 'template' | 'blank' | 'import' | 'campaign') => void;
   onCreateProject: (project: StudioProject) => void;
   onOpenGallery: () => void;
-  onOpenAdmin: () => void;
+  onOpenAdmin: (initialTab?: 'projects' | 'templates') => void;
   onOpenProject: (projectId: string) => void;
   onDuplicateProject: (projectId: string) => void;
   onDeleteProject: (projectId: string) => void;
@@ -261,7 +265,33 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
     });
 
-  const filteredTemplates = TEMPLATE_GALLERY.filter((t) => {
+  // Load Admin-published templates from PostgreSQL so they appear live on Home & Templates tab
+  const [adminTemplates, setAdminTemplates] = useState<StudioAdminTemplate[]>([]);
+  useEffect(() => {
+    let active = true;
+    const loadTemplates = () => {
+      void fetchStudioTemplates('', 'all', 'all')
+        .then((res) => {
+          if (active) setAdminTemplates(res.templates || []);
+        })
+        .catch(() => {});
+    };
+    loadTemplates();
+    window.addEventListener(STUDIO_TEMPLATES_UPDATED_EVENT, loadTemplates);
+    return () => {
+      active = false;
+      window.removeEventListener(STUDIO_TEMPLATES_UPDATED_EVENT, loadTemplates);
+    };
+  }, []);
+
+  const allStudioTemplates: TemplateItem[] = [
+    ...adminTemplates
+      .filter((t) => Array.isArray(t.pages) && t.pages.length > 0)
+      .map((t) => adminTemplateToGalleryItem(t)),
+    ...TEMPLATE_GALLERY,
+  ];
+
+  const filteredTemplates = allStudioTemplates.filter((t) => {
     if (templateCat === 'Favorites' && !favoriteTemplateIds.includes(t.id)) return false;
     if (templateCat !== 'All' && templateCat !== 'Favorites' && t.category !== templateCat) return false;
     if (!q) return true;
@@ -1211,7 +1241,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             type="button"
             className="ct-rail-item"
             style={{ padding: 4 }}
-            onClick={onOpenAdmin}
+            onClick={() => onOpenAdmin('projects')}
             title="Admin PostgreSQL Command Center"
           >
             <span className="ct-rail-icon-box" style={{ height: 34 }}>
@@ -1340,7 +1370,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             <button
               type="button"
               className="ct-hero-pro-pill"
-              onClick={onOpenAdmin}
+              onClick={() => onOpenAdmin('projects')}
               title="Open CutTool Pro Admin & PostgreSQL Assets"
             >
               <Crown size={15} color="#F59E0B" fill="#F59E0B" />
@@ -1620,8 +1650,9 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   </button>
                 </div>
                 <div className="ct-recent-grid">
-                  {TEMPLATE_GALLERY.slice(0, 6).map((tpl) => {
+                  {allStudioTemplates.slice(0, 6).map((tpl) => {
                     const isFav = favoriteTemplateIds.includes(tpl.id);
+                    const isAdminTpl = tpl.id.startsWith('tpl-admin-');
                     return (
                       <div
                         key={tpl.id}
@@ -1634,6 +1665,9 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                             height={tpl.height}
                             page={tpl.pages[0]}
                           />
+                          {isAdminTpl && (
+                            <span className="slide-tpl-hot-pill is-admin">ADMIN</span>
+                          )}
                           <button
                             type="button"
                             className={`ct-doc-hover-btn${isFav ? ' always-show' : ''}`}
@@ -1681,7 +1715,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 }}
               >
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  {['All', 'Favorites', 'Product Card', 'Social Post', 'Flyer', 'Ad Banner', 'Video Ad'].map((cat) => (
+                  {['All', 'Favorites', 'Catalog', 'Product Card', 'Social Post', 'Flyer', 'Ad Banner', 'Video Ad'].map((cat) => (
                     <button
                       key={cat}
                       type="button"
@@ -1692,14 +1726,24 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     </button>
                   ))}
                 </div>
-                <span style={{ fontSize: 12.5, fontWeight: 600, color: '#8494AE' }}>
-                  {filteredTemplates.length} templates ready to copy
-                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <span style={{ fontSize: 12.5, fontWeight: 600, color: '#8494AE' }}>
+                    {filteredTemplates.length} templates ready to copy
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => onOpenAdmin('templates')}
+                  >
+                    <Shield size={13} color="var(--accent)" /> Admin Add Template
+                  </button>
+                </div>
               </div>
 
               <div className="ct-recent-grid">
                 {filteredTemplates.map((tpl) => {
                   const isFav = favoriteTemplateIds.includes(tpl.id);
+                  const isAdminTpl = tpl.id.startsWith('tpl-admin-');
                   return (
                     <div
                       key={tpl.id}
@@ -1708,6 +1752,9 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     >
                       <div className="ct-doc-well">
                         <ProjectMiniPreview width={tpl.width} height={tpl.height} page={tpl.pages[0]} />
+                        {isAdminTpl && (
+                          <span className="slide-tpl-hot-pill is-admin">ADMIN</span>
+                        )}
                         <button
                           type="button"
                           className={`ct-doc-hover-btn${isFav ? ' always-show' : ''}`}
@@ -1899,7 +1946,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     Brand colors, typography, and live PostgreSQL Admin Icons &amp; Audio tracks.
                   </div>
                 </div>
-                <button type="button" className="ct-btn-violet" onClick={onOpenAdmin}>
+                <button type="button" className="ct-btn-violet" onClick={() => onOpenAdmin('projects')}>
                   <Shield size={15} /> Manage Assets in Admin
                 </button>
               </div>

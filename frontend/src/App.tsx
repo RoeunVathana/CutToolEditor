@@ -65,6 +65,7 @@ export function App() {
   });
   const [initialRoute] = useState(loadInitialRoute);
   const [view, setView] = useState<AppView>(initialRoute.view);
+  const [adminInitialTab, setAdminInitialTab] = useState<'projects' | 'templates' | 'assets' | 'songs' | 'exports' | 'database'>('projects');
   const [dashboardTab, setDashboardTab] = useState<DashboardTab>(initialRoute.dashboardTab);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(initialRoute.projectId);
   const [activeEditorPageId, setActiveEditorPageId] = useState<string | null>(
@@ -545,6 +546,15 @@ export function App() {
           onSaveAsTemplate={handleSaveProjectAsTemplate}
           onToggleFavoriteTemplate={handleToggleFav}
           onUseTemplateInNewProject={(tpl) => handleUseTemplate(tpl)}
+          onOpenAdminTemplates={() => {
+            if (!getRolePermissions(userRole).canAccessAdmin) {
+              showAppToast('Admin Templates requires Owner role.');
+              return;
+            }
+            void syncQueue.flushNow(effectiveActiveProject.id);
+            setAdminInitialTab('templates');
+            setView('admin');
+          }}
           onCreateBulkProjects={(newProjects) => {
             setProjects((prev) => [...newProjects, ...prev]);
             newProjects.forEach((p) => syncQueue.enqueue(p));
@@ -560,6 +570,7 @@ export function App() {
       <>
         <AdminDashboard
           localProjects={projects}
+          initialTab={adminInitialTab}
           onBack={() => setView('dashboard')}
           onOpenProject={(id) => {
             const target = projects.find((p) => p.id === id);
@@ -613,7 +624,7 @@ export function App() {
           onOpenCreateNew={(tab = 'template') => setCreateModalTab(tab)}
           onCreateProject={(proj) => openProject(proj)}
           onOpenGallery={() => setView('gallery')}
-          onOpenAdmin={() => {
+          onOpenAdmin={(nextAdminTab = 'projects') => {
             if (!getRolePermissions(userRole).canAccessAdmin) {
               showAppToast('Admin Dashboard requires Owner role. Switch to Owner in the left sidebar.');
               return;
@@ -624,6 +635,7 @@ export function App() {
               badge: 'ADMIN CONSOLE',
               steps: ['PostgreSQL Check', 'Loading Telemetry', 'Studio Assets'],
             });
+            setAdminInitialTab(nextAdminTab);
             setView('admin');
           }}
           onOpenProject={(id) => {

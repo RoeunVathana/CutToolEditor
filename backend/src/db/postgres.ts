@@ -102,6 +102,23 @@ CREATE TABLE IF NOT EXISTS studio_songs (
   uploaded_by TEXT NOT NULL DEFAULT 'admin',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS studio_templates (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'slide-deck',
+  category TEXT NOT NULL DEFAULT 'Business',
+  style TEXT NOT NULL DEFAULT 'Studio',
+  description TEXT NOT NULL DEFAULT '',
+  badge TEXT NOT NULL DEFAULT 'ADMIN',
+  accent_color TEXT NOT NULL DEFAULT '#9AF2C1',
+  width INTEGER NOT NULL DEFAULT 1280,
+  height INTEGER NOT NULL DEFAULT 720,
+  format_label TEXT NOT NULL DEFAULT '1280 x 720 px · Slides',
+  pages_json JSONB NOT NULL,
+  uploaded_by TEXT NOT NULL DEFAULT 'admin',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `;
 
 export async function initDatabase(): Promise<boolean> {
@@ -155,7 +172,7 @@ export async function initDatabase(): Promise<boolean> {
     dbReady = true;
     dbErrorMessage = null;
     console.log(
-      'PostgreSQL connected and schema verified (tables: projects, export_snapshots, project_versions, media_assets, studio_songs)'
+      'PostgreSQL connected and schema verified (tables: projects, export_snapshots, project_versions, media_assets, studio_songs, studio_templates)'
     );
     return true;
   } catch (err) {

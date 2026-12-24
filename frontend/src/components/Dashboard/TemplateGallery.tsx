@@ -1,8 +1,15 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Eye, Search, Star } from 'lucide-react';
 import type { TemplateItem } from '../../types/studio';
 import { TEMPLATE_GALLERY } from '../../data/presets';
+import {
+  STUDIO_TEMPLATES_UPDATED_EVENT,
+  fetchStudioTemplates,
+  type StudioAdminTemplate,
+} from '../../services/apiClient';
+import { adminTemplateToGalleryItem } from '../../utils/adminTemplateHelpers';
 import { CutToolLogo } from '../Brand/CutToolLogo';
+import { ProjectMiniPreview } from './ProjectMiniPreview';
 
 interface TemplateGalleryProps {
   favoriteTemplateIds: string[];
@@ -22,12 +29,40 @@ export const TemplateGallery: React.FC<TemplateGalleryProps> = ({
   const [style, setStyle] = useState<string>('All');
   const [sortBy, setSortBy] = useState<'popular' | 'name' | 'favorites'>('popular');
   const [previewTpl, setPreviewTpl] = useState<TemplateItem | null>(null);
+  const [adminTemplates, setAdminTemplates] = useState<StudioAdminTemplate[]>([]);
 
-  const categories = ['All', 'Product Card', 'Social Post', 'Flyer', 'Ad Banner', 'Video Ad'];
+  useEffect(() => {
+    let active = true;
+    const load = () => {
+      void fetchStudioTemplates('', 'all', 'all')
+        .then((res) => {
+          if (active) setAdminTemplates(res.templates || []);
+        })
+        .catch(() => {});
+    };
+    load();
+    window.addEventListener(STUDIO_TEMPLATES_UPDATED_EVENT, load);
+    return () => {
+      active = false;
+      window.removeEventListener(STUDIO_TEMPLATES_UPDATED_EVENT, load);
+    };
+  }, []);
+
+  const allTemplates = useMemo<TemplateItem[]>(
+    () => [
+      ...adminTemplates
+        .filter((t) => Array.isArray(t.pages) && t.pages.length > 0)
+        .map((t) => adminTemplateToGalleryItem(t)),
+      ...TEMPLATE_GALLERY,
+    ],
+    [adminTemplates]
+  );
+
+  const categories = ['All', 'Catalog', 'Product Card', 'Social Post', 'Flyer', 'Ad Banner', 'Video Ad'];
   const styles = ['All', 'Minimal', 'Editorial', 'Studio', 'Bold'];
 
   const filtered = useMemo(() => {
-    return TEMPLATE_GALLERY.filter((t) => {
+    return allTemplates.filter((t) => {
       if (category !== 'All' && t.category !== category) return false;
       if (style !== 'All' && t.style !== style) return false;
       if (sortBy === 'favorites' && !favoriteTemplateIds.includes(t.id)) return false;
@@ -43,7 +78,7 @@ export const TemplateGallery: React.FC<TemplateGalleryProps> = ({
       if (sortBy === 'name') return a.name.localeCompare(b.name);
       return b.popularity - a.popularity;
     });
-  }, [category, style, sortBy, query, favoriteTemplateIds]);
+  }, [allTemplates, category, style, sortBy, query, favoriteTemplateIds]);
 
   return (
     <div
@@ -164,7 +199,7 @@ export const TemplateGallery: React.FC<TemplateGalleryProps> = ({
         >
           {filtered.map((tpl) => {
             const isFav = favoriteTemplateIds.includes(tpl.id);
-            const firstImg = tpl.pages[0]?.layers.find((l) => l.type === 'image' && l.src);
+            const isAdminTpl = tpl.id.startsWith('tpl-admin-');
             return (
               <div
                 key={tpl.id}
@@ -185,30 +220,21 @@ export const TemplateGallery: React.FC<TemplateGalleryProps> = ({
                     alignItems: 'center',
                     justifyContent: 'center',
                     position: 'relative',
-                    padding: 14,
+                    padding: 12,
                   }}
                 >
-                  <div
-                    style={{
-                      width: '100%',
-                      height: '100%',
-                      borderRadius: 10,
-                      background: tpl.pages[0]?.background || '#f8fafc',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      padding: 12,
-                      boxShadow: '0 10px 24px rgba(0,0,0,0.42)',
-                    }}
-                  >
-                    {firstImg?.src && (
-                      <img
-                        src={firstImg.src}
-                        alt={tpl.name}
-                        style={{ maxHeight: '100%', maxWidth: '100%', objectFit: 'contain' }}
-                      />
-                    )}
-                  </div>
+                  {tpl.pages[0] && (
+                    <ProjectMiniPreview
+                      width={tpl.width}
+                      height={tpl.height}
+                      page={tpl.pages[0]}
+                      maxWidth={232}
+                      maxHeight={150}
+                    />
+                  )}
+                  {isAdminTpl && (
+                    <span className="slide-tpl-hot-pill is-admin">ADMIN</span>
+                  )}
                   <div className="project-open-overlay">
                     <span className="glass-pill" style={{ color: 'var(--accent)', fontSize: 11 }}>
                       Click to customize template

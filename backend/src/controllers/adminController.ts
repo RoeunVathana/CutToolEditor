@@ -21,6 +21,7 @@ export async function getAdminOverview(_req: Request, res: Response, next: NextF
       totalVersions: 0,
       totalAssets: 0,
       totalSongs: 0,
+      totalTemplates: 0,
     },
     projects: [] as Array<Record<string, unknown>>,
     exports: [] as Array<Record<string, unknown>>,
@@ -31,7 +32,7 @@ export async function getAdminOverview(_req: Request, res: Response, next: NextF
   }
 
   try {
-    const [projRes, expRes, verRes, assetRes, songRes] = await Promise.all([
+    const [projRes, expRes, verRes, assetRes, songRes, tplRes] = await Promise.all([
       pool.query(
         `SELECT id, name, mode, status, folder, width, height, unit, category, format_label AS "formatLabel",
                 deleted_at AS "deletedAt", created_at AS "createdAt", updated_at AS "updatedAt"
@@ -49,6 +50,7 @@ export async function getAdminOverview(_req: Request, res: Response, next: NextF
       pool.query('SELECT COUNT(*)::int AS count FROM project_versions'),
       pool.query('SELECT COUNT(*)::int AS count FROM media_assets'),
       pool.query('SELECT COUNT(*)::int AS count FROM studio_songs'),
+      pool.query('SELECT COUNT(*)::int AS count FROM studio_templates'),
     ]);
 
     const rows = projRes.rows;
@@ -66,6 +68,7 @@ export async function getAdminOverview(_req: Request, res: Response, next: NextF
         totalVersions: verRes.rows[0]?.count || 0,
         totalAssets: assetRes.rows[0]?.count || 0,
         totalSongs: songRes.rows[0]?.count || 0,
+        totalTemplates: tplRes.rows[0]?.count || 0,
       },
       projects: rows,
       exports: expRes.rows,
