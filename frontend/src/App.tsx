@@ -611,6 +611,7 @@ export function App() {
           onChangeTab={(nextTab) => setDashboardTab(nextTab)}
           onChangeRole={handleChangeRole}
           onOpenCreateNew={(tab = 'template') => setCreateModalTab(tab)}
+          onCreateProject={(proj) => openProject(proj)}
           onOpenGallery={() => setView('gallery')}
           onOpenAdmin={() => {
             if (!getRolePermissions(userRole).canAccessAdmin) {
