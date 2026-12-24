@@ -1651,7 +1651,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
       } else if (!mod && lower === 'n') {
         e.preventDefault();
         setSnapEnabled((s) => !s);
-      } else if (!mod && lower === 'm') {
+      } else if (!mod && !e.shiftKey && lower === 'm') {
         e.preventDefault();
         handleToggleBeatMarker();
       } else if (!mod && lower === 'j') {
@@ -1710,7 +1710,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
       } else if (e.key === 'End') {
         e.preventDefault();
         setPlayhead(contentEndSec || totalDuration);
-      } else if (!mod && lower === 'm') {
+      } else if (!mod && e.shiftKey && lower === 'm') {
         e.preventDefault();
         commitEdit({ ...liveDraft, voiceoverMuted: !liveDraft.voiceoverMuted });
       } else if (!mod && lower === 'c') {
