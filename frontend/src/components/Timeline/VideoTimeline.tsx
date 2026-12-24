@@ -74,7 +74,9 @@ import {
 import {
   combineStageFilterAndEffect,
   formatSongDuration,
+  getEffectOverlayVisual,
   VIDEO_EFFECT_PRESETS,
+  VIDEO_TRANSITION_CATALOG,
   type VideoTextTemplate,
 } from '../../data/videoCreativeLibrary';
 import { CapCutMediaHub, type HoverPreviewPayload } from './CapCutMediaHub';
@@ -168,29 +170,23 @@ interface VideoTimelineProps {
 
 const TRANSITIONS: Array<{ id: ClipTransition; label: string }> = [
   { id: 'none', label: 'Cut' },
-  { id: 'fade', label: 'Fade' },
-  { id: 'dissolve', label: 'Dissolve' },
-  { id: 'zoom', label: 'Zoom In' },
-  { id: 'zoom-out', label: 'Zoom Out' },
-  { id: 'slide', label: 'Slide L' },
-  { id: 'slide-right', label: 'Slide R' },
-  { id: 'slide-up', label: 'Slide Up' },
-  { id: 'slide-down', label: 'Slide Dn' },
-  { id: 'wipe', label: 'Wipe' },
-  { id: 'spin', label: 'Spin' },
-  { id: 'blur', label: 'Blur Whip' },
-  { id: 'flash', label: 'Flash' },
-  { id: 'glitch', label: 'Glitch' },
+  ...VIDEO_TRANSITION_CATALOG.map((t) => ({ id: t.id, label: t.label })),
 ];
 
 const OUT_TRANSITIONS: Array<{ id: ClipTransition; label: string }> = [
   { id: 'none', label: 'None' },
   { id: 'fade', label: 'Fade Out' },
+  { id: 'black-flash', label: 'Black Beat' },
+  { id: 'light-leak', label: 'Light Leak' },
   { id: 'zoom-out', label: 'Zoom Out' },
+  { id: 'zoom-blur', label: 'Hyper Zoom' },
   { id: 'slide', label: 'Slide Out' },
   { id: 'slide-up', label: 'Push Up' },
+  { id: 'iris-open', label: 'Iris Close' },
+  { id: 'split-open', label: 'Split Close' },
+  { id: 'flip-x', label: '3D Flip H' },
   { id: 'blur', label: 'Blur Out' },
-  { id: 'flash', label: 'Flash' },
+  { id: 'flash', label: 'White Flash' },
 ];
 
 const TRANSITION_EASINGS: Array<{ id: TransitionEasing; label: string }> = [
@@ -3175,13 +3171,15 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                       ? `blur(${activeAnimationVisual.blurPx}px)`
                       : undefined,
                   clipPath:
-                    activeAnimationVisual.wipeRevealPercent < 99.5
-                      ? `inset(0 ${Math.max(0, 100 - activeAnimationVisual.wipeRevealPercent)}% 0 0)`
-                      : undefined,
+                    activeAnimationVisual.clipPathCss
+                      ? activeAnimationVisual.clipPathCss
+                      : activeAnimationVisual.wipeRevealPercent < 99.5
+                        ? `inset(0 ${Math.max(0, 100 - activeAnimationVisual.wipeRevealPercent)}% 0 0)`
+                        : undefined,
                   transform:
                     hoverPreview?.kind === 'transition'
                       ? undefined
-                      : `translate(${activeAnimationVisual.translateXPercent + activeMotionVisual.translateXPercent + activeKeyframeVisual.xPercent}%, ${activeAnimationVisual.translateYPercent + activeMotionVisual.translateYPercent + activeKeyframeVisual.yPercent}%) scale(${Number((activeAnimationVisual.scale * activeMotionVisual.scale * activeKeyframeVisual.scale).toFixed(4))}) rotate(${activeAnimationVisual.rotateDeg + activeKeyframeVisual.rotationDeg}deg)`,
+                      : `translate(${activeAnimationVisual.translateXPercent + activeMotionVisual.translateXPercent + activeKeyframeVisual.xPercent}%, ${activeAnimationVisual.translateYPercent + activeMotionVisual.translateYPercent + activeKeyframeVisual.yPercent}%) scale(${Number((activeAnimationVisual.scale * activeMotionVisual.scale * activeKeyframeVisual.scale * (activeAnimationVisual.scaleX ?? 1)).toFixed(4))}, ${Number((activeAnimationVisual.scale * activeMotionVisual.scale * activeKeyframeVisual.scale * (activeAnimationVisual.scaleY ?? 1)).toFixed(4))}) rotate(${activeAnimationVisual.rotateDeg + activeKeyframeVisual.rotationDeg}deg)`,
                 }}
               >
                 {activeVideoClip?.mediaUrl &&
@@ -3482,79 +3480,22 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                 />
               )}
 
-              {displayEffectPreset?.overlayStyle && displayEffectPreset.overlayStyle !== 'none' && (
-                <div
-                  aria-hidden="true"
-                  className={
-                    displayEffectPreset.overlayStyle === 'scanlines'
-                      ? 'cc-fx-live-scanlines'
-                      : displayEffectPreset.overlayStyle === 'neon-border'
-                        ? 'cc-fx-live-neon'
-                        : displayEffectPreset.overlayStyle === 'star-frame'
-                          ? 'cc-fx-live-starframe'
-                          : displayEffectPreset.overlayStyle === 'prism'
-                            ? 'cc-fx-live-prism'
-                            : displayEffectPreset.overlayStyle === 'warm-flare'
-                              ? 'cc-fx-live-flare'
-                              : displayEffectPreset.overlayStyle === 'mist'
-                                ? 'cc-fx-live-mist'
-                                : displayEffectPreset.overlayStyle === 'grain'
-                                  ? 'cc-fx-live-grain'
-                                  : undefined
-                  }
-                  style={{
-                    position: 'absolute',
-                    inset: displayEffectPreset.overlayStyle === 'prism' ? '-15%' : 0,
-                    pointerEvents: 'none',
-                    zIndex: 4,
-                    ...(displayEffectPreset.overlayStyle === 'vignette'
-                      ? {
-                          background:
-                            'radial-gradient(circle at center, transparent 50%, rgba(0,0,0,0.68) 100%)',
-                        }
-                      : displayEffectPreset.overlayStyle === 'star-frame'
-                        ? {
-                            border: '8px solid rgba(239, 68, 68, 0.85)',
-                            boxShadow: 'inset 0 0 0 3px rgba(253, 230, 138, 0.9), inset 0 0 28px rgba(245, 158, 11, 0.45)',
-                            borderRadius: 16,
-                          }
-                        : displayEffectPreset.overlayStyle === 'neon-border'
-                          ? {
-                              boxShadow:
-                                'inset 0 0 0 3px rgba(154, 242, 193, 0.85), inset 0 0 36px rgba(188, 166, 255, 0.42)',
-                              borderRadius: 16,
-                            }
-                          : displayEffectPreset.overlayStyle === 'scanlines'
-                            ? {
-                                background:
-                                  'repeating-linear-gradient(0deg, rgba(0,0,0,0.22) 0px, rgba(0,0,0,0.22) 2px, transparent 2px, transparent 5px)',
-                                backgroundSize: '100% 10px',
-                              }
-                            : displayEffectPreset.overlayStyle === 'prism'
-                              ? {
-                                  background:
-                                    'linear-gradient(125deg, rgba(236,72,153,0.28) 0%, transparent 45%, rgba(56,189,248,0.28) 100%)',
-                                  mixBlendMode: 'screen',
-                                }
-                              : displayEffectPreset.overlayStyle === 'warm-flare'
-                                ? {
-                                    background:
-                                      'radial-gradient(circle at 18% 18%, rgba(253, 224, 71, 0.36) 0%, rgba(249, 115, 22, 0.16) 34%, transparent 68%)',
-                                  }
-                                : displayEffectPreset.overlayStyle === 'mist'
-                                  ? {
-                                      background:
-                                        'radial-gradient(circle at 50% 45%, rgba(233, 213, 255, 0.22) 0%, rgba(147, 197, 253, 0.18) 70%, rgba(255,255,255,0.08) 100%)',
-                                    }
-                                  : {
-                                      backgroundImage:
-                                        'radial-gradient(rgba(255,255,255,0.18) 1px, transparent 0)',
-                                      backgroundSize: '6px 6px',
-                                      opacity: 0.4,
-                                    }),
-                  }}
-                />
-              )}
+              {(() => {
+                const stageOverlay = getEffectOverlayVisual(displayEffectPreset?.overlayStyle, 'stage');
+                if (!stageOverlay) return null;
+                return (
+                  <div
+                    aria-hidden="true"
+                    className={stageOverlay.className}
+                    style={{
+                      position: 'absolute',
+                      pointerEvents: 'none',
+                      zIndex: 4,
+                      ...stageOverlay.style,
+                    }}
+                  />
+                );
+              })()}
 
               {/* Live CapCut Pro Hover Preview Overlays on Main Video Monitor (Text / Sticker / Badge) */}
               {hoverPreview?.kind === 'text' && (
@@ -3661,7 +3602,7 @@ export const VideoTimeline: React.FC<VideoTimelineProps> = ({
                   style={{
                     position: 'absolute',
                     inset: 0,
-                    background: '#FFFFFF',
+                    background: activeAnimationVisual.flashColor || '#FFFFFF',
                     opacity: activeAnimationVisual.flashOpacity,
                     pointerEvents: 'none',
                     zIndex: 6,

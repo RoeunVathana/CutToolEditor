@@ -288,13 +288,18 @@ export function computeSourcePlaybackTime(clip: VideoClip, playheadSec: number):
 export interface ClipAnimationVisual {
   opacity: number;
   scale: number;
+  scaleX?: number;
+  scaleY?: number;
   translateXPercent: number;
   translateYPercent: number;
   rotateDeg: number;
   blurPx: number;
   flashOpacity: number;
+  flashColor?: string;
   /** 0..100 visible percentage from left (100 = fully visible, used for 'wipe' curtain) */
   wipeRevealPercent: number;
+  /** Optional custom CSS clip-path for geometric reveals (iris-open, diamond-wipe, split-open, wipe-up) */
+  clipPathCss?: string;
 }
 
 export interface OverlayAnimationVisual {
@@ -315,12 +320,16 @@ export interface VideoCutJunction {
 const IDENTITY_ANIM: ClipAnimationVisual = {
   opacity: 1,
   scale: 1,
+  scaleX: 1,
+  scaleY: 1,
   translateXPercent: 0,
   translateYPercent: 0,
   rotateDeg: 0,
   blurPx: 0,
   flashOpacity: 0,
+  flashColor: '#FFFFFF',
   wipeRevealPercent: 100,
+  clipPathCss: undefined,
 };
 
 export function applyTransitionEasing(p: number, easing: TransitionEasing = 'smooth'): number {
@@ -391,7 +400,141 @@ function evaluateSingleTransition(
         ...IDENTITY_ANIM,
         opacity: Math.min(1, 0.65 + 0.35 * clamped),
         flashOpacity: Number(((1 - clamped) * 0.92).toFixed(3)),
+        flashColor: '#FFFFFF',
       };
+    case 'black-flash':
+      return {
+        ...IDENTITY_ANIM,
+        opacity: Math.min(1, 0.45 + 0.55 * clamped),
+        scale: 1.04 - 0.04 * clamped,
+        flashOpacity: Number(((1 - clamped) * 0.96).toFixed(3)),
+        flashColor: '#04060B',
+      };
+    case 'light-leak':
+      return {
+        ...IDENTITY_ANIM,
+        opacity: Math.min(1, 0.5 + 0.5 * clamped),
+        scale: 1.07 - 0.07 * clamped,
+        blurPx: Number(((1 - clamped) * 5).toFixed(2)),
+        flashOpacity: Number(((1 - clamped) * 0.72).toFixed(3)),
+        flashColor: '#FF9E3D',
+      };
+    case 'zoom-blur':
+      return {
+        ...IDENTITY_ANIM,
+        opacity: Math.min(1, clamped * 1.4),
+        scale: 0.58 + 0.42 * ease,
+        blurPx: Number(((1 - clamped) * 16).toFixed(2)),
+      };
+    case 'whip-pan-l':
+      return {
+        ...IDENTITY_ANIM,
+        opacity: Math.min(1, clamped * 1.45),
+        translateXPercent: Number(((1 - ease) * 42).toFixed(2)),
+        blurPx: Number(((1 - clamped) * 14).toFixed(2)),
+      };
+    case 'whip-pan-r':
+      return {
+        ...IDENTITY_ANIM,
+        opacity: Math.min(1, clamped * 1.45),
+        translateXPercent: Number((-(1 - ease) * 42).toFixed(2)),
+        blurPx: Number(((1 - clamped) * 14).toFixed(2)),
+      };
+    case 'camera-shake': {
+      const intensity = 1 - clamped;
+      return {
+        ...IDENTITY_ANIM,
+        opacity: Math.min(1, 0.6 + 0.4 * clamped),
+        scale: Number((1 + intensity * 0.1).toFixed(4)),
+        translateXPercent: Number((Math.sin(p * 44) * intensity * 7.5).toFixed(2)),
+        translateYPercent: Number((Math.cos(p * 37) * intensity * 5.2).toFixed(2)),
+        rotateDeg: Number((Math.sin(p * 31) * intensity * 4.5).toFixed(2)),
+      };
+    }
+    case 'wipe-up': {
+      const topHidden = Math.max(0, Math.min(100, (1 - clamped) * 100));
+      return {
+        ...IDENTITY_ANIM,
+        clipPathCss: `inset(${topHidden.toFixed(1)}% 0 0 0)`,
+      };
+    }
+    case 'split-open': {
+      const side = Math.max(0, Math.min(50, (1 - clamped) * 50));
+      return {
+        ...IDENTITY_ANIM,
+        clipPathCss: `inset(0 ${side.toFixed(1)}% 0 ${side.toFixed(1)}%)`,
+      };
+    }
+    case 'iris-open': {
+      const rad = Math.max(4, Math.min(82, clamped * 82));
+      return {
+        ...IDENTITY_ANIM,
+        scale: 1.06 - 0.06 * clamped,
+        clipPathCss: `circle(${rad.toFixed(1)}% at 50% 50%)`,
+      };
+    }
+    case 'diamond-wipe': {
+      const r = Math.max(2, Math.min(105, clamped * 105));
+      return {
+        ...IDENTITY_ANIM,
+        clipPathCss: `polygon(50% ${(50 - r).toFixed(1)}%, ${(50 + r).toFixed(1)}% 50%, 50% ${(50 + r).toFixed(1)}%, ${(50 - r).toFixed(1)}% 50%)`,
+      };
+    }
+    case 'swirl-in':
+      return {
+        ...IDENTITY_ANIM,
+        opacity: Math.min(1, clamped * 1.4),
+        scale: Number((0.45 + 0.55 * ease).toFixed(4)),
+        rotateDeg: Number((-(1 - ease) * 48).toFixed(2)),
+        blurPx: Number(((1 - clamped) * 8).toFixed(2)),
+      };
+    case 'flip-x':
+      return {
+        ...IDENTITY_ANIM,
+        opacity: Math.min(1, 0.35 + 0.65 * clamped),
+        scaleX: Number(Math.max(0.06, clamped).toFixed(4)),
+      };
+    case 'flip-y':
+      return {
+        ...IDENTITY_ANIM,
+        opacity: Math.min(1, 0.35 + 0.65 * clamped),
+        scaleY: Number(Math.max(0.06, clamped).toFixed(4)),
+      };
+    case 'tilt-drop':
+      return {
+        ...IDENTITY_ANIM,
+        opacity: Math.min(1, clamped * 1.35),
+        translateYPercent: Number((-(1 - ease) * 24).toFixed(2)),
+        rotateDeg: Number(((1 - ease) * 12).toFixed(2)),
+        scale: Number((0.92 + 0.08 * ease).toFixed(4)),
+      };
+    case 'bounce-pop': {
+      const overshoot = 1 + Math.sin(p * Math.PI * 1.5) * (1 - p) * 0.24;
+      return {
+        ...IDENTITY_ANIM,
+        opacity: Math.min(1, clamped * 1.6),
+        scale: Number((0.68 + 0.32 * clamped * overshoot).toFixed(4)),
+      };
+    }
+    case 'film-burn':
+      return {
+        ...IDENTITY_ANIM,
+        opacity: Math.min(1, 0.55 + 0.45 * clamped),
+        scale: Number((1.05 - 0.05 * clamped).toFixed(4)),
+        flashOpacity: Number(((1 - clamped) * 0.82).toFixed(3)),
+        flashColor: '#F97316',
+      };
+    case 'rgb-split': {
+      const intensity = 1 - clamped;
+      return {
+        ...IDENTITY_ANIM,
+        opacity: Math.min(1, 0.72 + 0.28 * clamped),
+        scale: Number((1 + intensity * 0.09).toFixed(4)),
+        translateXPercent: Number((Math.sin(p * 52) * intensity * 6.5).toFixed(2)),
+        flashOpacity: Number((Math.abs(Math.cos(p * 30)) * intensity * 0.34).toFixed(3)),
+        flashColor: '#22D3EE',
+      };
+    }
     case 'glitch': {
       const intensity = 1 - clamped;
       const jitterX = Math.sin(p * 38) * intensity * 5.5;
@@ -441,12 +584,16 @@ export function computeClipAnimationFrame(
     visual = {
       opacity: Number((visual.opacity * outV.opacity).toFixed(4)),
       scale: Number((visual.scale * outV.scale).toFixed(4)),
+      scaleX: Number(((visual.scaleX ?? 1) * (outV.scaleX ?? 1)).toFixed(4)),
+      scaleY: Number(((visual.scaleY ?? 1) * (outV.scaleY ?? 1)).toFixed(4)),
       translateXPercent: Number((visual.translateXPercent - outV.translateXPercent).toFixed(2)),
       translateYPercent: Number((visual.translateYPercent - outV.translateYPercent).toFixed(2)),
       rotateDeg: Number((visual.rotateDeg - outV.rotateDeg).toFixed(2)),
       blurPx: Number((visual.blurPx + outV.blurPx).toFixed(2)),
       flashOpacity: Math.min(1, Number((visual.flashOpacity + outV.flashOpacity).toFixed(3))),
+      flashColor: outV.flashOpacity > visual.flashOpacity ? outV.flashColor : visual.flashColor,
       wipeRevealPercent: Math.min(visual.wipeRevealPercent, outV.wipeRevealPercent),
+      clipPathCss: outV.clipPathCss || visual.clipPathCss,
     };
   }
 

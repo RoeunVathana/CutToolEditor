@@ -2390,6 +2390,44 @@ select option {
   animation: ccGrainFlicker 0.28s steps(2, end) infinite;
 }
 
+@keyframes ccAuroraFloat {
+  0%, 100% { opacity: 0.72; transform: scale(1) rotate(0deg); }
+  50% { opacity: 1; transform: scale(1.06) rotate(2deg); }
+}
+@keyframes ccSparkleTwinkle {
+  0%, 100% { opacity: 0.55; transform: translateY(0px); }
+  50% { opacity: 1; transform: translateY(-4px); }
+}
+@keyframes ccAnamorphicSweep {
+  0%, 100% { opacity: 0.55; transform: scaleX(0.92); }
+  50% { opacity: 1; transform: scaleX(1.08); }
+}
+@keyframes ccChromaticPulse {
+  0%, 100% { opacity: 0.75; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.02); }
+}
+
+.capcut-tile:hover .cc-fx-ov-aurora,
+.cc-fx-live-aurora {
+  animation: ccAuroraFloat 1.9s ease-in-out infinite;
+}
+.capcut-tile:hover .cc-fx-ov-sparkle,
+.cc-fx-live-sparkle {
+  animation: ccSparkleTwinkle 1.15s ease-in-out infinite;
+}
+.capcut-tile:hover .cc-fx-ov-anamorphic,
+.cc-fx-live-anamorphic {
+  animation: ccAnamorphicSweep 1.35s ease-in-out infinite;
+}
+.capcut-tile:hover .cc-fx-ov-goldframe,
+.cc-fx-live-goldframe {
+  animation: ccStarFramePulse 1.3s ease-in-out infinite;
+}
+.capcut-tile:hover .cc-fx-ov-chromatic,
+.cc-fx-live-chromatic {
+  animation: ccChromaticPulse 0.8s ease-in-out infinite;
+}
+
 /* Filter card animated Before->After sheen + subtle cinema zoom on hover */
 .capcut-tile:hover .cc-filter-img {
   animation: ccVignetteZoom 1.6s ease-in-out infinite;
@@ -2414,20 +2452,129 @@ select option {
   animation: ccStickerBounce 0.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
-/* Cut transition hover animations */
+/* Extended CapCut Pro Cut Transition Keyframes */
+@keyframes ccTrBlackFlash {
+  0%, 100% { filter: brightness(1); transform: scale(1); }
+  22% { filter: brightness(0.08); transform: scale(1.05); }
+  55% { filter: brightness(1.06); transform: scale(1); }
+}
+@keyframes ccTrLightLeak {
+  0%, 100% { filter: brightness(1) sepia(0); transform: scale(1); }
+  25% { filter: brightness(1.85) sepia(0.65) saturate(2.2); transform: scale(1.08); }
+  65% { filter: brightness(1.05) sepia(0.1); transform: scale(1); }
+}
+@keyframes ccTrZoomBlur {
+  0% { transform: scale(0.62); filter: blur(8px); opacity: 0.4; }
+  45%, 80% { transform: scale(1); filter: blur(0px); opacity: 1; }
+  100% { transform: scale(1.06); filter: blur(2px); opacity: 0.9; }
+}
+@keyframes ccTrWhipPanL {
+  0% { transform: translateX(36%); filter: blur(8px); opacity: 0.4; }
+  42%, 82% { transform: translateX(0); filter: blur(0px); opacity: 1; }
+  100% { transform: translateX(-10%); filter: blur(3px); opacity: 0.85; }
+}
+@keyframes ccTrWhipPanR {
+  0% { transform: translateX(-36%); filter: blur(8px); opacity: 0.4; }
+  42%, 82% { transform: translateX(0); filter: blur(0px); opacity: 1; }
+  100% { transform: translateX(10%); filter: blur(3px); opacity: 0.85; }
+}
+@keyframes ccTrCameraShake {
+  0%, 100% { transform: translate(0, 0) scale(1) rotate(0deg); }
+  15% { transform: translate(-5%, 3%) scale(1.09) rotate(-3deg); }
+  30% { transform: translate(5%, -4%) scale(1.07) rotate(3deg); }
+  45% { transform: translate(-4%, -2%) scale(1.05) rotate(-2deg); }
+  60% { transform: translate(3%, 2%) scale(1.03) rotate(1.5deg); }
+  75% { transform: translate(0, 0) scale(1) rotate(0deg); }
+}
+@keyframes ccTrWipeUp {
+  0% { clip-path: inset(100% 0 0 0); }
+  55%, 88% { clip-path: inset(0 0 0 0); }
+  100% { clip-path: inset(0 0 0 0); }
+}
+@keyframes ccTrSplitOpen {
+  0% { clip-path: inset(0 50% 0 50%); }
+  55%, 88% { clip-path: inset(0 0 0 0); }
+  100% { clip-path: inset(0 0 0 0); }
+}
+@keyframes ccTrIrisOpen {
+  0% { clip-path: circle(8% at 50% 50%); transform: scale(1.08); }
+  55%, 88% { clip-path: circle(78% at 50% 50%); transform: scale(1); }
+  100% { clip-path: circle(78% at 50% 50%); transform: scale(1); }
+}
+@keyframes ccTrDiamondWipe {
+  0% { clip-path: polygon(50% 45%, 55% 50%, 50% 55%, 45% 50%); }
+  55%, 88% { clip-path: polygon(50% -50%, 150% 50%, 50% 150%, -50% 50%); }
+  100% { clip-path: polygon(50% -50%, 150% 50%, 50% 150%, -50% 50%); }
+}
+@keyframes ccTrSwirlIn {
+  0% { transform: scale(0.42) rotate(-52deg); filter: blur(6px); opacity: 0.35; }
+  52%, 86% { transform: scale(1) rotate(0deg); filter: blur(0px); opacity: 1; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+@keyframes ccTrFlipX {
+  0% { transform: scaleX(0.06); opacity: 0.4; }
+  50%, 88% { transform: scaleX(1); opacity: 1; }
+  100% { transform: scaleX(1); opacity: 1; }
+}
+@keyframes ccTrFlipY {
+  0% { transform: scaleY(0.06); opacity: 0.4; }
+  50%, 88% { transform: scaleY(1); opacity: 1; }
+  100% { transform: scaleY(1); opacity: 1; }
+}
+@keyframes ccTrTiltDrop {
+  0% { transform: translateY(-28%) rotate(13deg) scale(0.9); opacity: 0.25; }
+  50%, 88% { transform: translateY(0) rotate(0deg) scale(1); opacity: 1; }
+  100% { transform: translateY(0) rotate(0deg) scale(1); opacity: 1; }
+}
+@keyframes ccTrBouncePop {
+  0% { transform: scale(0.65); opacity: 0.3; }
+  36% { transform: scale(1.13); opacity: 1; }
+  56% { transform: scale(0.95); }
+  74%, 100% { transform: scale(1); opacity: 1; }
+}
+@keyframes ccTrFilmBurn {
+  0%, 100% { filter: brightness(1) contrast(1); }
+  25% { filter: brightness(1.75) sepia(0.8) contrast(1.4) saturate(2.5); }
+  60% { filter: brightness(1.08) sepia(0.15); }
+}
+@keyframes ccTrRgbSplit {
+  0%, 100% { transform: translateX(0) scale(1); filter: hue-rotate(0deg) saturate(1); }
+  20% { transform: translateX(-4%) scale(1.08); filter: hue-rotate(40deg) saturate(1.9); }
+  45% { transform: translateX(4%) scale(1.05); filter: hue-rotate(-40deg) saturate(1.8); }
+  70% { transform: translateX(0) scale(1); filter: hue-rotate(0deg) saturate(1); }
+}
+
+/* Cut transition hover & live stage animations (all 30 styles) */
 .capcut-tile:hover .cc-tr-fade, .cc-tr-live-fade { animation: ccTrFade 1.25s ease-in-out infinite; }
 .capcut-tile:hover .cc-tr-dissolve, .cc-tr-live-dissolve { animation: ccTrDissolve 1.3s ease-in-out infinite; }
 .capcut-tile:hover .cc-tr-flash, .cc-tr-live-flash { animation: ccTrFlash 1.1s ease-in-out infinite; }
+.capcut-tile:hover .cc-tr-black-flash, .cc-tr-live-black-flash { animation: ccTrBlackFlash 1.05s ease-in-out infinite; }
+.capcut-tile:hover .cc-tr-light-leak, .cc-tr-live-light-leak { animation: ccTrLightLeak 1.25s ease-in-out infinite; }
 .capcut-tile:hover .cc-tr-zoom, .cc-tr-live-zoom { animation: ccTrZoom 1.15s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
 .capcut-tile:hover .cc-tr-zoom-out, .cc-tr-live-zoom-out { animation: ccTrZoomOut 1.15s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.capcut-tile:hover .cc-tr-zoom-blur, .cc-tr-live-zoom-blur { animation: ccTrZoomBlur 1.1s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.capcut-tile:hover .cc-tr-whip-pan-l, .cc-tr-live-whip-pan-l { animation: ccTrWhipPanL 1.05s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.capcut-tile:hover .cc-tr-whip-pan-r, .cc-tr-live-whip-pan-r { animation: ccTrWhipPanR 1.05s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.capcut-tile:hover .cc-tr-camera-shake, .cc-tr-live-camera-shake { animation: ccTrCameraShake 0.85s ease-out infinite; }
 .capcut-tile:hover .cc-tr-slide, .cc-tr-live-slide { animation: ccTrSlideLeft 1.15s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
 .capcut-tile:hover .cc-tr-slide-right, .cc-tr-live-slide-right { animation: ccTrSlideRight 1.15s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
 .capcut-tile:hover .cc-tr-slide-up, .cc-tr-live-slide-up { animation: ccTrSlideUp 1.15s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
 .capcut-tile:hover .cc-tr-slide-down, .cc-tr-live-slide-down { animation: ccTrSlideDown 1.15s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
 .capcut-tile:hover .cc-tr-wipe, .cc-tr-live-wipe { animation: ccTrWipe 1.2s ease-in-out infinite; }
+.capcut-tile:hover .cc-tr-wipe-up, .cc-tr-live-wipe-up { animation: ccTrWipeUp 1.15s ease-in-out infinite; }
+.capcut-tile:hover .cc-tr-split-open, .cc-tr-live-split-open { animation: ccTrSplitOpen 1.15s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.capcut-tile:hover .cc-tr-iris-open, .cc-tr-live-iris-open { animation: ccTrIrisOpen 1.2s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.capcut-tile:hover .cc-tr-diamond-wipe, .cc-tr-live-diamond-wipe { animation: ccTrDiamondWipe 1.2s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
 .capcut-tile:hover .cc-tr-spin, .cc-tr-live-spin { animation: ccTrSpin 1.2s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.capcut-tile:hover .cc-tr-swirl-in, .cc-tr-live-swirl-in { animation: ccTrSwirlIn 1.15s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.capcut-tile:hover .cc-tr-flip-x, .cc-tr-live-flip-x { animation: ccTrFlipX 1.1s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.capcut-tile:hover .cc-tr-flip-y, .cc-tr-live-flip-y { animation: ccTrFlipY 1.1s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.capcut-tile:hover .cc-tr-tilt-drop, .cc-tr-live-tilt-drop { animation: ccTrTiltDrop 1.15s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
 .capcut-tile:hover .cc-tr-blur, .cc-tr-live-blur { animation: ccTrBlur 1.15s ease-out infinite; }
 .capcut-tile:hover .cc-tr-glitch, .cc-tr-live-glitch { animation: ccGlitchJitter 0.55s steps(2, end) infinite; }
+.capcut-tile:hover .cc-tr-bounce-pop, .cc-tr-live-bounce-pop { animation: ccTrBouncePop 1.05s ease-out infinite; }
+.capcut-tile:hover .cc-tr-film-burn, .cc-tr-live-film-burn { animation: ccTrFilmBurn 1.15s ease-in-out infinite; }
+.capcut-tile:hover .cc-tr-rgb-split, .cc-tr-live-rgb-split { animation: ccTrRgbSplit 0.9s ease-in-out infinite; }
 
 /* Text template hover animations */
 .capcut-tile:hover .cc-txt-fade, .cc-txt-live-fade { animation: ccTrFade 1.4s ease-in-out infinite; }

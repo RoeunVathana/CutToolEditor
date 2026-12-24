@@ -45,14 +45,17 @@ import {
   FILTER_PREVIEW_SCENE_SVG,
   formatSongDuration,
   getCategoryCoverGradient,
+  getEffectOverlayVisual,
   loadCreativeFavorites,
   SONG_CATEGORIES,
   toggleCreativeFavorite,
   VIDEO_EFFECT_PRESETS,
   VIDEO_FILTER_PRESETS,
   VIDEO_TEXT_TEMPLATES,
+  VIDEO_TRANSITION_CATALOG,
   type EffectCategory,
   type FilterCategory,
+  type TransitionCategory,
   type VideoTextTemplate,
 } from '../../data/videoCreativeLibrary';
 
@@ -124,28 +127,6 @@ const RIBBON_TABS: Array<{ id: CapCutHubTab; label: string; icon: React.ReactNod
   { id: 'effects', label: 'Effects', icon: <Sparkles size={15} /> },
   { id: 'transitions', label: 'Cuts', icon: <ArrowLeftRight size={15} /> },
   { id: 'filters', label: 'Filters', icon: <Sliders size={15} /> },
-];
-
-const TRANSITION_CARDS: Array<{
-  id: ClipTransition;
-  label: string;
-  group: 'Fade & Glow' | 'Zoom' | 'Slide' | 'Creative';
-  gradient: string;
-  symbol: string;
-}> = [
-  { id: 'fade', label: 'Fade Black', group: 'Fade & Glow', gradient: 'linear-gradient(135deg, #0F172A, #475569)', symbol: '◐' },
-  { id: 'dissolve', label: 'Cross Dissolve', group: 'Fade & Glow', gradient: 'linear-gradient(135deg, #312E81, #9AF2C1)', symbol: '◈' },
-  { id: 'flash', label: 'White Flash', group: 'Fade & Glow', gradient: 'linear-gradient(135deg, #F8FAFC, #38BDF8)', symbol: '⚡' },
-  { id: 'zoom', label: 'Zoom In Pop', group: 'Zoom', gradient: 'linear-gradient(135deg, #10B981, #065F46)', symbol: '⊕' },
-  { id: 'zoom-out', label: 'Zoom Out Pull', group: 'Zoom', gradient: 'linear-gradient(135deg, #6366F1, #1E1B4B)', symbol: '⊖' },
-  { id: 'slide', label: 'Slide Left', group: 'Slide', gradient: 'linear-gradient(135deg, #0EA5E9, #1D4ED8)', symbol: '←' },
-  { id: 'slide-right', label: 'Slide Right', group: 'Slide', gradient: 'linear-gradient(135deg, #06B6D4, #0F766E)', symbol: '→' },
-  { id: 'slide-up', label: 'Slide Up', group: 'Slide', gradient: 'linear-gradient(135deg, #8B5CF6, #4C1D95)', symbol: '↑' },
-  { id: 'slide-down', label: 'Slide Down', group: 'Slide', gradient: 'linear-gradient(135deg, #EC4899, #831843)', symbol: '↓' },
-  { id: 'wipe', label: 'Curtain Wipe', group: 'Creative', gradient: 'linear-gradient(135deg, #F59E0B, #92400E)', symbol: '◧' },
-  { id: 'spin', label: 'Spin Twist', group: 'Creative', gradient: 'linear-gradient(135deg, #A855F7, #EC4899)', symbol: '↻' },
-  { id: 'blur', label: 'Whip Blur', group: 'Creative', gradient: 'linear-gradient(135deg, #38BDF8, #6366F1)', symbol: '≋' },
-  { id: 'glitch', label: 'RGB Glitch', group: 'Creative', gradient: 'linear-gradient(135deg, #22D3EE, #E11D48)', symbol: '⌘' },
 ];
 
 const QUICK_SFX_LIST = [
@@ -472,7 +453,8 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
   const [textCat, setTextCat] = useState<'All' | 'Khmer' | 'Luxury' | 'Viral' | 'Trending'>('All');
   const [effectQuery, setEffectQuery] = useState('');
   const [effectCat, setEffectCat] = useState<EffectCategory>('All');
-  const [transCat, setTransCat] = useState<'All' | 'Fade & Glow' | 'Zoom' | 'Slide' | 'Creative'>('All');
+  const [transQuery, setTransQuery] = useState('');
+  const [transCat, setTransCat] = useState<TransitionCategory>('All');
   const [filterQuery, setFilterQuery] = useState('');
   const [filterCat, setFilterCat] = useState<FilterCategory>('All');
 
@@ -1402,7 +1384,7 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
       {tab === 'effects' && (
         <div className="capcut-body">
           <nav className="capcut-sidebar" aria-label="Video effect categories">
-            {(['All', 'Favorites', 'Trending', 'Light', 'Retro', 'Glitch', 'Frame'] as EffectCategory[]).map((c) => (
+            {(['All', 'Favorites', 'Trending', 'Cinema', 'Light', 'Retro', 'Glitch', 'Frame'] as EffectCategory[]).map((c) => (
               <button
                 key={c}
                 type="button"
@@ -1430,7 +1412,7 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
                 className="capcut-search-input"
                 value={effectQuery}
                 onChange={(e) => setEffectQuery(e.target.value)}
-                placeholder="People are searching Retro, Glitch…"
+                placeholder={`Search ${VIDEO_EFFECT_PRESETS.length} effects (Aurora, VHS, Cinema…)`}
               />
             </div>
 
@@ -1439,13 +1421,14 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
                 const active = stageEffectId === ef.id;
                 const isFav = favs.includes(`effect:${ef.id}`);
                 const imgAnimClass =
-                  ef.id === 'rgb-glitch' || ef.id === 'cyber-pulse'
+                  ef.id === 'rgb-glitch' || ef.id === 'cyber-pulse' || ef.id === 'vhs-chromatic' || ef.id === 'matrix-pulse'
                     ? 'cc-fx-img-glitch'
                     : ef.id === 'color-invert'
                       ? 'cc-fx-img-invert'
                       : ef.id !== 'none'
                         ? 'cc-fx-img-zoom'
                         : '';
+                const overlayVisual = getEffectOverlayVisual(ef.overlayStyle, 'tile');
                 return (
                   <div
                     key={ef.id}
@@ -1466,113 +1449,39 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
                           filter: ef.cssFilter || undefined,
                         }}
                       />
-                      {/* Live animated miniature effect preview overlay on hover! */}
-                      {ef.overlayStyle === 'star-frame' && (
+                      {overlayVisual && (
                         <div
                           aria-hidden="true"
-                          className="cc-fx-ov-starframe"
+                          className={overlayVisual.className}
                           style={{
                             position: 'absolute',
-                            inset: 0,
-                            border: '4px solid rgba(239, 68, 68, 0.92)',
-                            boxShadow: 'inset 0 0 0 2px #FDE68A',
-                            borderRadius: 9,
                             pointerEvents: 'none',
+                            ...overlayVisual.style,
                           }}
                         />
                       )}
-                      {ef.overlayStyle === 'neon-border' && (
-                        <div
-                          aria-hidden="true"
-                          className="cc-fx-ov-neon"
-                          style={{
-                            position: 'absolute',
-                            inset: 0,
-                            boxShadow: 'inset 0 0 0 2.5px #9AF2C1, inset 0 0 18px rgba(188,166,255,0.6)',
-                            borderRadius: 9,
-                            pointerEvents: 'none',
-                          }}
-                        />
-                      )}
-                      {ef.overlayStyle === 'vignette' && (
-                        <div
+                      {ef.badge ? (
+                        <span
                           aria-hidden="true"
                           style={{
                             position: 'absolute',
-                            inset: 0,
-                            background: 'radial-gradient(circle, transparent 35%, rgba(0,0,0,0.78) 100%)',
-                            pointerEvents: 'none',
+                            top: 4,
+                            left: 4,
+                            zIndex: 4,
+                            padding: '1px 5px',
+                            borderRadius: 4,
+                            fontSize: 8,
+                            fontWeight: 800,
+                            fontFamily: 'var(--mono)',
+                            background: ef.badge === 'HOT' ? '#EC4899' : ef.badge === 'PRO' ? '#BCA6FF' : '#9AF2C1',
+                            color: '#06120B',
                           }}
-                        />
+                        >
+                          {ef.badge}
+                        </span>
+                      ) : (
+                        <span className="capcut-tile-pro" aria-hidden="true">◆</span>
                       )}
-                      {ef.overlayStyle === 'scanlines' && (
-                        <div
-                          aria-hidden="true"
-                          className="cc-fx-ov-scanlines"
-                          style={{
-                            position: 'absolute',
-                            inset: 0,
-                            background:
-                              'repeating-linear-gradient(0deg, rgba(0,0,0,0.34) 0px, rgba(0,0,0,0.34) 2px, transparent 2px, transparent 4px)',
-                            backgroundSize: '100% 8px',
-                            pointerEvents: 'none',
-                          }}
-                        />
-                      )}
-                      {ef.overlayStyle === 'prism' && (
-                        <div
-                          aria-hidden="true"
-                          className="cc-fx-ov-prism"
-                          style={{
-                            position: 'absolute',
-                            inset: '-20%',
-                            background:
-                              'linear-gradient(125deg, rgba(236,72,153,0.45) 0%, transparent 45%, rgba(56,189,248,0.45) 100%)',
-                            pointerEvents: 'none',
-                          }}
-                        />
-                      )}
-                      {ef.overlayStyle === 'warm-flare' && (
-                        <div
-                          aria-hidden="true"
-                          className="cc-fx-ov-flare"
-                          style={{
-                            position: 'absolute',
-                            inset: 0,
-                            background:
-                              'radial-gradient(circle at 20% 20%, rgba(253,224,71,0.65) 0%, rgba(249,115,22,0.25) 45%, transparent 75%)',
-                            pointerEvents: 'none',
-                          }}
-                        />
-                      )}
-                      {ef.overlayStyle === 'mist' && (
-                        <div
-                          aria-hidden="true"
-                          className="cc-fx-ov-mist"
-                          style={{
-                            position: 'absolute',
-                            inset: 0,
-                            background:
-                              'radial-gradient(circle at 50% 45%, rgba(233, 213, 255, 0.35) 0%, rgba(147, 197, 253, 0.25) 70%, transparent 100%)',
-                            pointerEvents: 'none',
-                          }}
-                        />
-                      )}
-                      {ef.overlayStyle === 'grain' && (
-                        <div
-                          aria-hidden="true"
-                          className="cc-fx-ov-grain"
-                          style={{
-                            position: 'absolute',
-                            inset: -6,
-                            backgroundImage: 'radial-gradient(rgba(255,255,255,0.28) 1px, transparent 0)',
-                            backgroundSize: '5px 5px',
-                            opacity: 0.45,
-                            pointerEvents: 'none',
-                          }}
-                        />
-                      )}
-                      <span className="capcut-tile-pro" aria-hidden="true">◆</span>
                       <span className="capcut-hover-tag">LIVE</span>
                       <button
                         type="button"
@@ -1602,7 +1511,7 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
       {tab === 'transitions' && (
         <div className="capcut-body">
           <nav className="capcut-sidebar" aria-label="Transition categories">
-            {(['All', 'Fade & Glow', 'Zoom', 'Slide', 'Creative'] as const).map((c) => (
+            {(['All', 'Fade & Glow', 'Zoom & Camera', 'Slide & Wipe', 'Spin & 3D', 'Glitch & Beat'] as TransitionCategory[]).map((c) => (
               <button
                 key={c}
                 type="button"
@@ -1625,14 +1534,42 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
 
           <div className="capcut-gallery">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 12, fontWeight: 700 }}>Cut Transitions</span>
+              <span style={{ fontSize: 12, fontWeight: 700 }}>
+                Cut Animations ({VIDEO_TRANSITION_CATALOG.length})
+              </span>
               <span className="subtext-meta" style={{ fontSize: 10 }}>
                 {cutJunctionCount} cut{cutJunctionCount === 1 ? '' : 's'}
               </span>
             </div>
 
+            <div className="capcut-search-wrap">
+              <Search
+                size={13}
+                style={{
+                  position: 'absolute',
+                  left: 10,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  color: 'var(--text-muted)',
+                }}
+              />
+              <input
+                className="capcut-search-input"
+                value={transQuery}
+                onChange={(e) => setTransQuery(e.target.value)}
+                placeholder="Search 3D Flip, Iris, Shake, Leak…"
+              />
+            </div>
+
             <div className="capcut-grid-3">
-              {TRANSITION_CARDS.filter((t) => transCat === 'All' || t.group === transCat).map((tr) => {
+              {VIDEO_TRANSITION_CATALOG.filter((t) => {
+                if (transCat !== 'All' && t.group !== transCat) return false;
+                if (transQuery.trim()) {
+                  const q = transQuery.toLowerCase();
+                  return t.label.toLowerCase().includes(q) || t.group.toLowerCase().includes(q);
+                }
+                return true;
+              }).map((tr) => {
                 const active = activeTransitionId === tr.id;
                 return (
                   <div
@@ -1675,6 +1612,26 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
                       >
                         {tr.symbol}
                       </span>
+                      {tr.badge && (
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            position: 'absolute',
+                            top: 4,
+                            right: 4,
+                            zIndex: 4,
+                            padding: '1px 4px',
+                            borderRadius: 4,
+                            fontSize: 7.5,
+                            fontWeight: 800,
+                            fontFamily: 'var(--mono)',
+                            background: tr.badge === 'HOT' ? '#EC4899' : tr.badge === '3D' ? '#38BDF8' : tr.badge === 'PRO' ? '#BCA6FF' : '#9AF2C1',
+                            color: '#06120B',
+                          }}
+                        >
+                          {tr.badge}
+                        </span>
+                      )}
                       <span className="capcut-hover-tag">LIVE</span>
                       <span className="capcut-tile-plus">
                         {active ? <Check size={12} strokeWidth={3} /> : <Plus size={12} strokeWidth={2.6} />}
@@ -1693,7 +1650,7 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
       {tab === 'filters' && (
         <div className="capcut-body">
           <nav className="capcut-sidebar" aria-label="Color filter categories">
-            {(['All', 'Favorites', 'Featured', 'Cinema', 'Warm', 'Cool', 'Retro', 'Mono'] as FilterCategory[]).map((c) => (
+            {(['All', 'Favorites', 'Featured', 'Cinema', 'Portrait', 'Vlog', 'Warm', 'Cool', 'Retro', 'Mono'] as FilterCategory[]).map((c) => (
               <button
                 key={c}
                 type="button"
@@ -1721,7 +1678,7 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
                 className="capcut-search-input"
                 value={filterQuery}
                 onChange={(e) => setFilterQuery(e.target.value)}
-                placeholder="People are searching Cinema, Glow…"
+                placeholder={`Search ${VIDEO_FILTER_PRESETS.length} LUTs (Teal, Peach, Fuji…)`}
               />
             </div>
 
@@ -1750,7 +1707,28 @@ export const CapCutMediaHub: React.FC<CapCutMediaHubProps> = ({
                         }}
                       />
                       <span className="cc-filter-sheen" aria-hidden="true" />
-                      <span className="capcut-tile-pro" aria-hidden="true">◆</span>
+                      {f.badge ? (
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            position: 'absolute',
+                            top: 4,
+                            left: 4,
+                            zIndex: 4,
+                            padding: '1px 5px',
+                            borderRadius: 4,
+                            fontSize: 8,
+                            fontWeight: 800,
+                            fontFamily: 'var(--mono)',
+                            background: f.badge === 'HOT' ? '#EC4899' : f.badge === 'PRO' ? '#BCA6FF' : '#9AF2C1',
+                            color: '#06120B',
+                          }}
+                        >
+                          {f.badge}
+                        </span>
+                      ) : (
+                        <span className="capcut-tile-pro" aria-hidden="true">◆</span>
+                      )}
                       <span className="capcut-hover-tag">LIVE</span>
                       <button
                         type="button"

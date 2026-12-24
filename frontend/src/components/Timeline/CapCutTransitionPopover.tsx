@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeftRight, Check, Play, Sparkles, X } from 'lucide-react';
 import type { ClipTransition, TransitionEasing } from '../../types/studio';
+import {
+  VIDEO_TRANSITION_CATALOG,
+  type TransitionCategory,
+} from '../../data/videoCreativeLibrary';
 import type { HoverPreviewPayload } from './CapCutMediaHub';
 
 export interface ActiveJunctionPopoverState {
@@ -27,29 +31,17 @@ interface CapCutTransitionPopoverProps {
   onClose: () => void;
 }
 
-type TransitionGroup = 'All' | 'Overlay' | 'Camera' | 'Slide' | 'Glitch & FX';
+type TransitionGroup = TransitionCategory;
 
-const CAPCUT_TRANSITION_ITEMS: Array<{
-  id: ClipTransition;
-  label: string;
-  group: Exclude<TransitionGroup, 'All'>;
-  gradient: string;
-  symbol: string;
-}> = [
-  { id: 'none', label: 'None', group: 'Overlay', gradient: 'linear-gradient(135deg, #1E293B, #0F172A)', symbol: '⊘' },
-  { id: 'fade', label: 'Fade Black', group: 'Overlay', gradient: 'linear-gradient(135deg, #0F172A, #475569)', symbol: '◐' },
-  { id: 'dissolve', label: 'Mix Dissolve', group: 'Overlay', gradient: 'linear-gradient(135deg, #312E81, #9AF2C1)', symbol: '◈' },
-  { id: 'flash', label: 'White Flash', group: 'Overlay', gradient: 'linear-gradient(135deg, #F8FAFC, #38BDF8)', symbol: '⚡' },
-  { id: 'zoom', label: 'Pull In', group: 'Camera', gradient: 'linear-gradient(135deg, #10B981, #065F46)', symbol: '⊕' },
-  { id: 'zoom-out', label: 'Pull Out', group: 'Camera', gradient: 'linear-gradient(135deg, #6366F1, #1E1B4B)', symbol: '⊖' },
-  { id: 'spin', label: 'Spin Vortex', group: 'Camera', gradient: 'linear-gradient(135deg, #A855F7, #EC4899)', symbol: '↻' },
-  { id: 'blur', label: 'Whip Blur', group: 'Camera', gradient: 'linear-gradient(135deg, #38BDF8, #6366F1)', symbol: '≋' },
-  { id: 'slide', label: 'Slide Left', group: 'Slide', gradient: 'linear-gradient(135deg, #0EA5E9, #1D4ED8)', symbol: '←' },
-  { id: 'slide-right', label: 'Slide Right', group: 'Slide', gradient: 'linear-gradient(135deg, #06B6D4, #0F766E)', symbol: '→' },
-  { id: 'slide-up', label: 'Slide Up', group: 'Slide', gradient: 'linear-gradient(135deg, #8B5CF6, #4C1D95)', symbol: '↑' },
-  { id: 'slide-down', label: 'Slide Down', group: 'Slide', gradient: 'linear-gradient(135deg, #EC4899, #831843)', symbol: '↓' },
-  { id: 'wipe', label: 'Curtain Wipe', group: 'Glitch & FX', gradient: 'linear-gradient(135deg, #F59E0B, #92400E)', symbol: '◧' },
-  { id: 'glitch', label: 'RGB Glitch', group: 'Glitch & FX', gradient: 'linear-gradient(135deg, #22D3EE, #E11D48)', symbol: '⌘' },
+const CAPCUT_TRANSITION_ITEMS = [
+  {
+    id: 'none' as ClipTransition,
+    label: 'None',
+    group: 'Fade & Glow' as Exclude<TransitionCategory, 'All'>,
+    gradient: 'linear-gradient(135deg, #1E293B, #0F172A)',
+    symbol: '⊘',
+  },
+  ...VIDEO_TRANSITION_CATALOG,
 ];
 
 const EASING_OPTIONS: Array<{ id: TransitionEasing; label: string }> = [
@@ -194,7 +186,7 @@ export const CapCutTransitionPopover: React.FC<CapCutTransitionPopoverProps> = (
           borderBottom: '1px solid rgba(255,255,255,0.06)',
         }}
       >
-        {(['All', 'Overlay', 'Camera', 'Slide', 'Glitch & FX'] as TransitionGroup[]).map((g) => (
+        {(['All', 'Fade & Glow', 'Zoom & Camera', 'Slide & Wipe', 'Spin & 3D', 'Glitch & Beat'] as TransitionGroup[]).map((g) => (
           <button
             key={g}
             type="button"

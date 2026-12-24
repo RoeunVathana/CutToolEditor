@@ -11,6 +11,7 @@ import { computeKenBurnsTransform } from './designerToolkit';
 import { buildClipColorAdjustCss, combineCssFilters } from './studioProTools';
 import { resolveStudioMediaUrl } from '../services/apiClient';
 import { extractVaultKey, isVaultMediaUrl, loadBlobFromMediaVault } from './localMediaVault';
+import type { VideoEffectOverlayStyle } from '../data/videoCreativeLibrary';
 import {
   buildExportFileName,
   computeExportDimensions,
@@ -61,16 +62,7 @@ export interface ExportCutVideoOptions {
   filterCss: string;
   canvasBgMode?: VideoCanvasBgMode;
   canvasBgValue?: string;
-  effectOverlayStyle?:
-    | 'none'
-    | 'vignette'
-    | 'star-frame'
-    | 'scanlines'
-    | 'prism'
-    | 'neon-border'
-    | 'warm-flare'
-    | 'mist'
-    | 'grain';
+  effectOverlayStyle?: VideoEffectOverlayStyle;
   projectTitle: string;
   targetDurationSec?: number;
   resolution?: VideoResolutionPreset;
@@ -321,7 +313,40 @@ async function renderTimelineFrame(params: {
     const totalRot = anim.rotateDeg + kf.rotationDeg + (activeVideo.rotateDeg || 0);
 
     ctx.save();
-    if (anim.wipeRevealPercent < 99.5) {
+    if (anim.clipPathCss) {
+      if (anim.clipPathCss.startsWith('circle(')) {
+        const radPct = parseFloat(anim.clipPathCss.slice(7)) || 50;
+        const rPx = (Math.hypot(width, height) * radPct) / 100;
+        ctx.beginPath();
+        ctx.arc(width / 2, height / 2, rPx, 0, Math.PI * 2);
+        ctx.clip();
+      } else if (anim.clipPathCss.startsWith('polygon(')) {
+        const nums = anim.clipPathCss.match(/-?\d+(\.\d+)?/g)?.map(Number) || [];
+        if (nums.length >= 8) {
+          ctx.beginPath();
+          ctx.moveTo((nums[0] / 100) * width, (nums[1] / 100) * height);
+          for (let i = 2; i < nums.length - 1; i += 2) {
+            ctx.lineTo((nums[i] / 100) * width, (nums[i + 1] / 100) * height);
+          }
+          ctx.closePath();
+          ctx.clip();
+        }
+      } else if (anim.clipPathCss.startsWith('inset(')) {
+        const nums = anim.clipPathCss.match(/\d+(\.\d+)?/g)?.map(Number) || [];
+        const topPct = nums[0] ?? 0;
+        const rightPct = nums[1] ?? 0;
+        const botPct = nums[2] ?? 0;
+        const leftPct = nums[3] ?? 0;
+        ctx.beginPath();
+        ctx.rect(
+          (leftPct / 100) * width,
+          (topPct / 100) * height,
+          ((100 - leftPct - rightPct) / 100) * width,
+          ((100 - topPct - botPct) / 100) * height
+        );
+        ctx.clip();
+      }
+    } else if (anim.wipeRevealPercent < 99.5) {
       ctx.beginPath();
       ctx.rect(0, 0, (width * anim.wipeRevealPercent) / 100, height);
       ctx.clip();
@@ -337,7 +362,10 @@ async function renderTimelineFrame(params: {
     if (Math.abs(totalRot) > 0.01) {
       ctx.rotate((totalRot * Math.PI) / 180);
     }
-    ctx.scale(totalScale * flipScaleX, totalScale * flipScaleY);
+    ctx.scale(
+      totalScale * flipScaleX * (anim.scaleX ?? 1),
+      totalScale * flipScaleY * (anim.scaleY ?? 1)
+    );
     ctx.translate(-width / 2, -height / 2);
 
     if (vidEl && vidEl.videoWidth > 0 && !activeVideo.isFrozen) {
@@ -384,7 +412,8 @@ async function renderTimelineFrame(params: {
 
     if (anim.flashOpacity > 0.01) {
       ctx.save();
-      ctx.fillStyle = `rgba(255, 255, 255, ${anim.flashOpacity})`;
+      ctx.globalAlpha = anim.flashOpacity;
+      ctx.fillStyle = anim.flashColor || '#FFFFFF';
       ctx.fillRect(0, 0, width, height);
       ctx.restore();
     }
@@ -453,6 +482,82 @@ async function renderTimelineFrame(params: {
     } else if (effectOverlayStyle === 'mist') {
       ctx.fillStyle = 'rgba(221, 214, 254, 0.14)';
       ctx.fillRect(0, 0, width, height);
+    } else if (effectOverlayStyle === 'letterbox') {
+      const barH = Math.round(height * 0.11);
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, width, barH);
+      ctx.fillRect(0, height - barH, width, barH);
+    } else if (effectOverlayStyle === 'aurora-glow') {
+      const ag1 = ctx.createRadialGradient(width * 0.15, height * 0.15, 0, width * 0.15, height * 0.15, width * 0.52);
+      ag1.addColorStop(0, 'rgba(154, 242, 193, 0.32)');
+      ag1.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = ag1;
+      ctx.fillRect(0, 0, width, height);
+      const ag2 = ctx.createRadialGradient(width * 0.85, height * 0.85, 0, width * 0.85, height * 0.85, width * 0.55);
+      ag2.addColorStop(0, 'rgba(188, 166, 255, 0.34)');
+      ag2.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = ag2;
+      ctx.fillRect(0, 0, width, height);
+    } else if (effectOverlayStyle === 'anamorphic-flare') {
+      const af = ctx.createLinearGradient(0, height * 0.42, 0, height * 0.58);
+      af.addColorStop(0, 'rgba(0,0,0,0)');
+      af.addColorStop(0.5, 'rgba(186, 230, 253, 0.45)');
+      af.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = af;
+      ctx.fillRect(0, height * 0.42, width, height * 0.16);
+    } else if (effectOverlayStyle === 'gold-frame') {
+      const pad = Math.round(14 * uiScale);
+      ctx.strokeStyle = 'rgba(253, 230, 138, 0.9)';
+      ctx.lineWidth = Math.max(2, Math.round(3 * uiScale));
+      ctx.strokeRect(pad, pad, width - pad * 2, height - pad * 2);
+    } else if (effectOverlayStyle === 'polaroid-frame') {
+      const side = Math.round(16 * uiScale);
+      const bot = Math.round(44 * uiScale);
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.94)';
+      ctx.fillRect(0, 0, width, side);
+      ctx.fillRect(0, height - bot, width, bot);
+      ctx.fillRect(0, 0, side, height);
+      ctx.fillRect(width - side, 0, side, height);
+    } else if (effectOverlayStyle === 'spotlight') {
+      const sp = ctx.createRadialGradient(width * 0.5, height * 0.44, Math.min(width, height) * 0.18, width * 0.5, height * 0.44, Math.max(width, height) * 0.65);
+      sp.addColorStop(0, 'rgba(254, 249, 195, 0.12)');
+      sp.addColorStop(0.45, 'rgba(0, 0, 0, 0)');
+      sp.addColorStop(1, 'rgba(0, 0, 0, 0.82)');
+      ctx.fillStyle = sp;
+      ctx.fillRect(0, 0, width, height);
+    } else if (effectOverlayStyle === 'camcorder') {
+      const step = Math.max(4, Math.round(5 * uiScale));
+      ctx.fillStyle = 'rgba(0,0,0,0.18)';
+      for (let y = 0; y < height; y += step) {
+        ctx.fillRect(0, y, width, Math.max(1, Math.round(2 * uiScale)));
+      }
+      ctx.strokeStyle = 'rgba(248, 113, 113, 0.65)';
+      ctx.lineWidth = Math.max(2, Math.round(3 * uiScale));
+      ctx.strokeRect(4, 4, width - 8, height - 8);
+    } else if (effectOverlayStyle === 'chromatic-ring') {
+      const edge = Math.round(26 * uiScale);
+      const leftG = ctx.createLinearGradient(0, 0, edge, 0);
+      leftG.addColorStop(0, 'rgba(236, 72, 153, 0.45)');
+      leftG.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = leftG;
+      ctx.fillRect(0, 0, edge, height);
+      const rightG = ctx.createLinearGradient(width - edge, 0, width, 0);
+      rightG.addColorStop(0, 'rgba(0,0,0,0)');
+      rightG.addColorStop(1, 'rgba(34, 211, 238, 0.45)');
+      ctx.fillStyle = rightG;
+      ctx.fillRect(width - edge, 0, edge, height);
+    } else if (effectOverlayStyle === 'sparkle-dust') {
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.82)';
+      const step = Math.round(64 * uiScale);
+      for (let y = Math.round(step / 2); y < height; y += step) {
+        for (let x = Math.round(step / 2); x < width; x += step) {
+          const jx = x + Math.sin(y * 0.17 + t * 2) * 14 * uiScale;
+          const jy = y + Math.cos(x * 0.13 + t * 2) * 12 * uiScale;
+          ctx.beginPath();
+          ctx.arc(jx, jy, Math.max(1.5, 2.2 * uiScale), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
     ctx.restore();
   }

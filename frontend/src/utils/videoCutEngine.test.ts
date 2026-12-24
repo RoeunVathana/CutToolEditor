@@ -216,4 +216,42 @@ describe('videoCutEngine — CapCut-style splitting, trimming, ripple delete & p
     const pulse = buildKeyframePreset('beat-pulse', 4);
     expect(pulse).toHaveLength(5);
   });
+
+  it('evaluates new CapCut Pro geometric, 3D flip, camera shake, and light-leak transitions', () => {
+    const iris = computeClipAnimationFrame(
+      { transition: 'iris-open', transitionDurationSec: 1.0, transitionEasing: 'linear' },
+      0.5,
+      5
+    );
+    expect(iris.clipPathCss).toContain('circle(');
+
+    const diamond = computeClipAnimationFrame(
+      { transition: 'diamond-wipe', transitionDurationSec: 1.0, transitionEasing: 'linear' },
+      0.4,
+      5
+    );
+    expect(diamond.clipPathCss).toContain('polygon(');
+
+    const flipH = computeClipAnimationFrame(
+      { transition: 'flip-x', transitionDurationSec: 1.0, transitionEasing: 'linear' },
+      0.2,
+      5
+    );
+    expect(flipH.scaleX).toBeLessThan(0.5);
+
+    const leak = computeClipAnimationFrame(
+      { transition: 'light-leak', transitionDurationSec: 1.0, transitionEasing: 'linear' },
+      0.2,
+      5
+    );
+    expect(leak.flashOpacity).toBeGreaterThan(0.4);
+    expect(leak.flashColor).toBe('#FF9E3D');
+
+    const shake = computeClipAnimationFrame(
+      { transition: 'camera-shake', transitionDurationSec: 1.0, transitionEasing: 'linear' },
+      0.25,
+      5
+    );
+    expect(shake.scale).toBeGreaterThan(1);
+  });
 });

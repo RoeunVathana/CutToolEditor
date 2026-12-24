@@ -4,23 +4,33 @@ import {
   FILTER_PREVIEW_SCENE_SVG,
   formatSongDuration,
   getCategoryCoverGradient,
+  getEffectOverlayVisual,
   toggleCreativeFavorite,
   VIDEO_EFFECT_PRESETS,
   VIDEO_FILTER_PRESETS,
   VIDEO_TEXT_TEMPLATES,
+  VIDEO_TRANSITION_CATALOG,
 } from './videoCreativeLibrary';
 
-describe('videoCreativeLibrary — filters, effects, songs & favorites', () => {
-  it('combines stage color filters and video effects cleanly', () => {
+describe('videoCreativeLibrary — filters, effects, animations, songs & favorites', () => {
+  it('combines stage color filters and video effects cleanly and exposes rich CapCut catalogs', () => {
     expect(combineStageFilterAndEffect('none', 'none')).toBe('none');
     expect(combineStageFilterAndEffect('cinema', 'none')).toContain('contrast');
-    const combined = combineStageFilterAndEffect('warm', 'color-invert');
+    const combined = combineStageFilterAndEffect('teal-orange', 'color-invert');
     expect(combined).toContain('sepia');
     expect(combined).toContain('invert(1)');
-    expect(VIDEO_FILTER_PRESETS.length).toBeGreaterThanOrEqual(14);
-    expect(VIDEO_EFFECT_PRESETS.length).toBeGreaterThanOrEqual(10);
-    expect(VIDEO_TEXT_TEMPLATES.length).toBeGreaterThanOrEqual(6);
+
+    expect(VIDEO_TRANSITION_CATALOG.length).toBeGreaterThanOrEqual(28);
+    expect(VIDEO_FILTER_PRESETS.length).toBeGreaterThanOrEqual(30);
+    expect(VIDEO_EFFECT_PRESETS.length).toBeGreaterThanOrEqual(26);
+    expect(VIDEO_TEXT_TEMPLATES.length).toBeGreaterThanOrEqual(12);
     expect(FILTER_PREVIEW_SCENE_SVG.startsWith('data:image/svg+xml')).toBe(true);
+
+    // Every new effect overlay style resolves clean CSS visuals
+    expect(getEffectOverlayVisual('letterbox', 'stage')?.style.background).toContain('#000000');
+    expect(getEffectOverlayVisual('aurora-glow', 'tile')?.className).toBe('cc-fx-ov-aurora');
+    expect(getEffectOverlayVisual('sparkle-dust', 'stage')?.className).toBe('cc-fx-live-sparkle');
+    expect(getEffectOverlayVisual('none', 'stage')).toBeNull();
   });
 
   it('formats song durations as MM:SS and resolves genre cover gradients', () => {
