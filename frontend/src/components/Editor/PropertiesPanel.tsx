@@ -630,19 +630,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
 
   if (!layer) {
     return (
-      <aside
-        style={{
-          width: '100%',
-          height: '100%',
-          background: 'var(--bg-panel)',
-          padding: 14,
-          overflowY: 'auto',
-          flexShrink: 0,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 12,
-        }}
-      >
+      <aside className="properties-panel-scroll">
         <div className="panel-section">
           <div className="panel-title">
             <span>Frame &amp; Canvas Size</span>
@@ -996,19 +984,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   };
 
   return (
-    <aside
-      style={{
-        width: '100%',
-        height: '100%',
-        background: 'var(--bg-panel)',
-        padding: 12,
-        overflowY: 'auto',
-        flexShrink: 0,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 12,
-      }}
-    >
+    <aside className="properties-panel-scroll">
       {/* Selected Header */}
       <div className="panel-section">
         <div className="panel-title">
@@ -1554,9 +1530,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
 
           <div className="panel-section">
             <div className="panel-title">Frame, Mask, Border &amp; Shadow</div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              <div>
-                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Fit Mode</label>
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.35fr) minmax(0, 0.85fr)', gap: 9 }}>
+              <div style={{ minWidth: 0 }}>
+                <label className="prop-field-label">Fit Mode</label>
                 <select
                   className="input"
                   value={layer.fit || 'cover'}
@@ -1566,8 +1542,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   <option value="contain">Fit (Contain)</option>
                 </select>
               </div>
-              <div>
-                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Radius (px)</label>
+              <div style={{ minWidth: 0 }}>
+                <label className="prop-field-label">Radius (px)</label>
                 <input
                   className="input"
                   type="number"
@@ -1579,7 +1555,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               </div>
             </div>
 
-            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Shape Mask Cutout</div>
+            <div className="prop-field-label" style={{ marginBottom: 0 }}>Shape Mask Cutout</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 5 }}>
               {IMAGE_MASK_OPTIONS.map((m) => {
                 const active = (layer.maskShape || 'none') === m.id;
@@ -1652,9 +1628,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               })}
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              <div>
-                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Blend Mode</label>
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.15fr) minmax(0, 1fr)', gap: 10, alignItems: 'end' }}>
+              <div style={{ minWidth: 0 }}>
+                <label className="prop-field-label">Blend Mode</label>
                 <select
                   className="input"
                   value={layer.blendMode || 'normal'}
@@ -1669,9 +1645,10 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   ))}
                 </select>
               </div>
-              <div>
-                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  Blur ({layer.blurPx || 0}px)
+              <div style={{ minWidth: 0, paddingBottom: 6 }}>
+                <label className="prop-field-label">
+                  <span>Blur</span>
+                  <span className="prop-val-chip">{layer.blurPx || 0}px</span>
                 </label>
                 <input
                   type="range"
@@ -1681,14 +1658,14 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   onChange={(e) =>
                     onUpdateLayer(layer.id, { blurPx: Number(e.target.value) }, true)
                   }
-                  style={{ width: '100%', marginTop: 9 }}
+                  style={{ width: '100%', display: 'block', marginTop: 6 }}
                 />
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, alignItems: 'end' }}>
-              <div>
-                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Photo Border (px)</label>
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 9, alignItems: 'end' }}>
+              <div style={{ minWidth: 0 }}>
+                <label className="prop-field-label">Photo Border (px)</label>
                 <input
                   className="input"
                   type="number"
@@ -1698,16 +1675,16 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   onChange={(e) => onUpdateLayer(layer.id, { borderWidth: Number(e.target.value) }, true)}
                 />
               </div>
-              <input
-                type="color"
-                title="Border color"
-                value={layer.borderColor || '#FFFFFF'}
-                onChange={(e) => onUpdateLayer(layer.id, { borderColor: e.target.value }, true)}
-                style={{ width: 34, height: 32, border: 'none', background: 'transparent', cursor: 'pointer' }}
-              />
+              <label className="prop-color-well" title="Border color">
+                <input
+                  type="color"
+                  value={layer.borderColor || '#FFFFFF'}
+                  onChange={(e) => onUpdateLayer(layer.id, { borderColor: e.target.value }, true)}
+                />
+              </label>
             </div>
 
-            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Drop Shadow</div>
+            <div className="prop-field-label" style={{ marginBottom: 0 }}>Drop Shadow</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 5 }}>
               {(
                 [
@@ -1775,39 +1752,48 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 </button>
               ))}
             </div>
-            <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-              Exposure ({filters.exposure})
-            </label>
-            <input
-              type="range"
-              min={-40}
-              max={40}
-              value={filters.exposure}
-              onChange={(e) => updateFilter({ exposure: Number(e.target.value) })}
-              style={{ width: '100%' }}
-            />
-            <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-              Contrast ({filters.contrast})
-            </label>
-            <input
-              type="range"
-              min={-40}
-              max={40}
-              value={filters.contrast}
-              onChange={(e) => updateFilter({ contrast: Number(e.target.value) })}
-              style={{ width: '100%' }}
-            />
-            <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-              Saturation ({filters.saturation})
-            </label>
-            <input
-              type="range"
-              min={-50}
-              max={50}
-              value={filters.saturation}
-              onChange={(e) => updateFilter({ saturation: Number(e.target.value) })}
-              style={{ width: '100%' }}
-            />
+            <div>
+              <label className="prop-field-label">
+                <span>Exposure</span>
+                <span className="prop-val-chip">{filters.exposure > 0 ? `+${filters.exposure}` : filters.exposure}</span>
+              </label>
+              <input
+                type="range"
+                min={-40}
+                max={40}
+                value={filters.exposure}
+                onChange={(e) => updateFilter({ exposure: Number(e.target.value) })}
+                style={{ width: '100%' }}
+              />
+            </div>
+            <div>
+              <label className="prop-field-label">
+                <span>Contrast</span>
+                <span className="prop-val-chip">{filters.contrast > 0 ? `+${filters.contrast}` : filters.contrast}</span>
+              </label>
+              <input
+                type="range"
+                min={-40}
+                max={40}
+                value={filters.contrast}
+                onChange={(e) => updateFilter({ contrast: Number(e.target.value) })}
+                style={{ width: '100%' }}
+              />
+            </div>
+            <div>
+              <label className="prop-field-label">
+                <span>Saturation</span>
+                <span className="prop-val-chip">{filters.saturation > 0 ? `+${filters.saturation}` : filters.saturation}</span>
+              </label>
+              <input
+                type="range"
+                min={-50}
+                max={50}
+                value={filters.saturation}
+                onChange={(e) => updateFilter({ saturation: Number(e.target.value) })}
+                style={{ width: '100%' }}
+              />
+            </div>
             <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5 }}>
               <input
                 type="checkbox"

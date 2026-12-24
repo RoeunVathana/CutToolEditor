@@ -370,22 +370,130 @@ select option {
 /* Inputs */
 .input {
   width: 100%;
-  padding: 8px 12px;
-  border-radius: var(--radius-sm);
-  background: rgba(9, 13, 21, 0.9);
-  border: 1px solid var(--border-strong);
+  min-width: 0;
+  padding: 7px 11px;
+  border-radius: 9px;
+  background: linear-gradient(180deg, rgba(10, 14, 23, 0.94) 0%, rgba(14, 20, 32, 0.92) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: 12.5px;
   transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
 }
 .input::placeholder {
   color: var(--text-muted);
 }
+.input:hover {
+  border-color: rgba(255, 255, 255, 0.2);
+}
 .input:focus {
-  border-color: rgba(154, 242, 193, 0.65);
-  background: rgba(11, 16, 26, 0.98);
-  box-shadow: 0 0 0 3px rgba(154, 242, 193, 0.12);
+  border-color: rgba(154, 242, 193, 0.72);
+  background: rgba(11, 16, 28, 0.99);
+  box-shadow: 0 0 0 3px rgba(154, 242, 193, 0.14), inset 0 1px 2px rgba(0, 0, 0, 0.4);
   outline: none;
+}
+
+/* Custom Studio Range Sliders */
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(154, 242, 193, 0.28), rgba(188, 166, 255, 0.22));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  outline: none;
+  cursor: pointer;
+}
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #B9F8D4 0%, #5EEAD4 100%);
+  border: 2px solid #09101C;
+  box-shadow: 0 0 0 2px rgba(154, 242, 193, 0.3), 0 3px 8px rgba(0, 0, 0, 0.55);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+input[type='range']::-webkit-slider-thumb:hover {
+  transform: scale(1.18);
+  box-shadow: 0 0 0 4px rgba(154, 242, 193, 0.32), 0 4px 12px rgba(154, 242, 193, 0.4);
+}
+input[type='range']::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #B9F8D4 0%, #5EEAD4 100%);
+  border: 2px solid #09101C;
+  box-shadow: 0 0 0 2px rgba(154, 242, 193, 0.3), 0 3px 8px rgba(0, 0, 0, 0.55);
+}
+
+.prop-field-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #94A3B8;
+  margin-bottom: 5px;
+}
+
+.prop-val-chip {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: #9AF2C1;
+  background: rgba(154, 242, 193, 0.1);
+  border: 1px solid rgba(154, 242, 193, 0.22);
+  padding: 1px 6px;
+  border-radius: 6px;
+}
+
+.prop-color-well {
+  width: 36px;
+  height: 34px;
+  border-radius: 9px;
+  padding: 3px;
+  background: rgba(10, 14, 23, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.14s ease;
+}
+.prop-color-well:hover {
+  border-color: rgba(154, 242, 193, 0.6);
+  transform: scale(1.04);
+}
+.prop-color-well input[type='color'] {
+  width: 100%;
+  height: 100%;
+  border: none;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  border-radius: 5px;
+}
+
+.properties-panel-scroll {
+  width: 100%;
+  height: 100%;
+  background:
+    radial-gradient(280px circle at 100% 0%, rgba(188, 166, 255, 0.06), transparent 62%),
+    radial-gradient(260px circle at 0% 30%, rgba(154, 242, 193, 0.05), transparent 60%),
+    linear-gradient(180deg, rgba(13, 18, 29, 0.96) 0%, rgba(8, 11, 19, 0.99) 100%);
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 12px 10px 26px 12px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
 }
 
 /* Segmented Pill Tabs */
@@ -698,13 +806,16 @@ select option {
   opacity: 1;
 }
 
-/* Panel Sections — Obsidian-Aurora v3 Frosted Glass Cards */
+/* Panel Sections — Obsidian-Aurora v4 Frosted Glass Cards (flex-shrink: 0 prevents vertical squishing!) */
 .panel-section {
-  background: linear-gradient(180deg, rgba(22, 29, 44, 0.72) 0%, rgba(12, 17, 27, 0.84) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.085);
+  flex-shrink: 0;
+  min-width: 0;
+  box-sizing: border-box;
+  background: linear-gradient(180deg, rgba(23, 31, 47, 0.78) 0%, rgba(12, 17, 28, 0.9) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.095);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.075),
-    0 6px 20px rgba(0, 0, 0, 0.28);
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 8px 24px rgba(0, 0, 0, 0.32);
   border-radius: 15px;
   padding: 13px;
   display: flex;
@@ -713,34 +824,36 @@ select option {
   transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
 }
 .panel-section:hover {
-  border-color: rgba(154, 242, 193, 0.2);
+  border-color: rgba(154, 242, 193, 0.24);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 10px 26px rgba(0, 0, 0, 0.34);
+    inset 0 1px 0 rgba(255, 255, 255, 0.13),
+    0 12px 30px rgba(0, 0, 0, 0.38);
 }
 
 .panel-hero-aurora {
   position: relative;
-  overflow: hidden;
+  flex-shrink: 0;
+  overflow: visible;
   background:
-    radial-gradient(240px circle at 10% -10%, rgba(154, 242, 193, 0.18), transparent 62%),
-    radial-gradient(240px circle at 95% 0%, rgba(188, 166, 255, 0.18), transparent 62%),
-    linear-gradient(180deg, rgba(22, 31, 48, 0.88) 0%, rgba(12, 17, 28, 0.94) 100%);
-  border: 1px solid rgba(154, 242, 193, 0.32);
+    radial-gradient(260px circle at 8% -10%, rgba(154, 242, 193, 0.22), transparent 62%),
+    radial-gradient(260px circle at 96% 0%, rgba(188, 166, 255, 0.22), transparent 62%),
+    linear-gradient(180deg, rgba(24, 34, 52, 0.92) 0%, rgba(12, 17, 29, 0.96) 100%);
+  border: 1px solid rgba(154, 242, 193, 0.36);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 12px 30px rgba(0, 0, 0, 0.42),
-    0 0 28px rgba(154, 242, 193, 0.08);
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 14px 34px rgba(0, 0, 0, 0.46),
+    0 0 32px rgba(154, 242, 193, 0.11);
 }
 .panel-hero-aurora::before {
   content: '';
   position: absolute;
   top: 0;
-  left: 14px;
-  right: 14px;
-  height: 1.5px;
-  background: linear-gradient(90deg, transparent, #9AF2C1 35%, #BCA6FF 70%, transparent);
-  opacity: 0.85;
+  left: 16px;
+  right: 16px;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, #9AF2C1 32%, #BCA6FF 68%, transparent);
+  opacity: 0.95;
   pointer-events: none;
 }
 
@@ -1278,10 +1391,13 @@ select option {
 
 .editor-panel-left {
   max-width: min(360px, 24vw);
+  background: linear-gradient(180deg, rgba(13, 18, 29, 0.96) 0%, rgba(8, 11, 19, 0.99) 100%);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .editor-panel-right {
-  max-width: min(360px, 26vw);
+  min-width: 288px;
+  max-width: min(380px, 27vw);
 }
 
 @media (max-width: 1420px) {
@@ -1299,10 +1415,11 @@ select option {
     gap: 5px;
   }
   .editor-panel-left {
-    max-width: min(260px, 22vw);
+    max-width: min(264px, 22vw);
   }
   .editor-panel-right {
-    max-width: min(286px, 24vw);
+    min-width: 268px;
+    max-width: min(306px, 25vw);
   }
 }
 
@@ -1320,6 +1437,7 @@ select option {
     max-width: 224px;
   }
   .editor-panel-right {
+    min-width: 0;
     max-width: 256px;
   }
   .editor-zoom-slider-wrap {
@@ -2795,32 +2913,33 @@ select option {
   flex-direction: column;
   align-items: center;
   gap: 5px;
-  padding: 5px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.035);
-  border: 1px solid rgba(255, 255, 255, 0.085);
-  color: var(--text-secondary);
+  padding: 6px 5px;
+  border-radius: 11px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.02) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  color: #CBD5E1;
   font-size: 10.5px;
   font-weight: 600;
   transition: all 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .filter-swatch-card:hover {
   transform: translateY(-1.5px);
-  border-color: rgba(255, 255, 255, 0.24);
+  border-color: rgba(154, 242, 193, 0.35);
   color: #FFFFFF;
 }
 .filter-swatch-card.active {
-  background: rgba(154, 242, 193, 0.14);
-  border-color: rgba(154, 242, 193, 0.72);
+  background: linear-gradient(180deg, rgba(154, 242, 193, 0.22) 0%, rgba(94, 234, 212, 0.08) 100%);
+  border-color: rgba(154, 242, 193, 0.78);
   color: var(--accent);
-  box-shadow: 0 0 0 1px rgba(154, 242, 193, 0.25), 0 6px 16px rgba(154, 242, 193, 0.16);
+  box-shadow: 0 0 0 1px rgba(154, 242, 193, 0.25), 0 8px 18px rgba(154, 242, 193, 0.18);
 }
 .filter-swatch-preview {
   width: 100%;
-  height: 24px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
 
 /* Visual Shape Mask Cutout Chips */
@@ -2829,27 +2948,29 @@ select option {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 7px 4px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.038);
-  border: 1px solid rgba(255, 255, 255, 0.085);
+  gap: 5px;
+  padding: 8px 4px;
+  border-radius: 11px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.048) 0%, rgba(255, 255, 255, 0.018) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   color: #B4C2D8;
   font-size: 9.5px;
   font-weight: 600;
-  transition: all 0.16s ease;
+  min-width: 0;
+  transition: all 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .mask-chip-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(154, 242, 193, 0.35);
   color: #FFFFFF;
-  transform: translateY(-1px);
+  transform: translateY(-1.5px);
 }
 .mask-chip-btn.active {
-  background: linear-gradient(180deg, rgba(154, 242, 193, 0.22) 0%, rgba(94, 234, 212, 0.1) 100%);
-  border-color: rgba(154, 242, 193, 0.65);
+  background: linear-gradient(180deg, rgba(154, 242, 193, 0.24) 0%, rgba(94, 234, 212, 0.1) 100%);
+  border-color: rgba(154, 242, 193, 0.72);
   color: #9AF2C1;
-  box-shadow: 0 4px 14px rgba(154, 242, 193, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 6px 16px rgba(154, 242, 193, 0.18);
 }
 
 /* Video Mode Frosted Dock Capsules & Cinema Monitor Bezel */
