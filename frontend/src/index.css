@@ -6823,6 +6823,237 @@ body,
   will-change: transform;
 }
 
+/* ================================================================
+   Obsidian-Aurora Ultra Pro Visual Polish (Studio Glass & Glow)
+   ================================================================ */
+@keyframes kdAuroraShimmer {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+.kd-shell .editor-topbar-aurora {
+  background:
+    radial-gradient(520px 90px at 16% 0%, rgba(154, 242, 193, 0.11), transparent 72%),
+    radial-gradient(520px 90px at 84% 0%, rgba(188, 166, 255, 0.11), transparent 72%),
+    linear-gradient(180deg, rgba(14, 20, 35, 0.96) 0%, rgba(8, 12, 22, 0.98) 100%) !important;
+  border-bottom: 1px solid rgba(154, 242, 193, 0.13) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 10px 28px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(22px) saturate(160%);
+}
+
+.kd-shell .capcut-browser,
+.kd-shell .video-right-inspector,
+.kd-timeline-dock {
+  background:
+    radial-gradient(360px 180px at 50% 0%, rgba(154, 242, 193, 0.045), transparent 70%),
+    linear-gradient(180deg, rgba(14, 20, 35, 0.97) 0%, rgba(7, 11, 20, 0.99) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.095) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.075),
+    0 14px 36px rgba(0, 0, 0, 0.48) !important;
+}
+
+.kd-shell .capcut-ribbon,
+.kd-shell .video-inspector-header {
+  background: linear-gradient(180deg, rgba(18, 26, 44, 0.92) 0%, rgba(11, 16, 29, 0.96) 100%) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.kd-shell .capcut-ribbon-btn {
+  position: relative;
+  border-radius: 9px 9px 0 0;
+  color: #8EA0BC;
+}
+
+.kd-shell .capcut-ribbon-btn:hover {
+  color: #F8FAFC;
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.kd-shell .capcut-ribbon-btn.active {
+  color: #9AF2C1 !important;
+  background: linear-gradient(180deg, rgba(154, 242, 193, 0.13) 0%, rgba(154, 242, 193, 0.02) 100%) !important;
+  box-shadow: inset 0 -2px 0 #9AF2C1;
+}
+
+.kd-shell .capcut-ribbon-btn.active svg {
+  filter: drop-shadow(0 0 8px rgba(154, 242, 193, 0.55));
+}
+
+.kd-shell .pill-tab,
+.kd-shell .video-inspector-tab {
+  border-radius: 9px;
+  font-weight: 600;
+  color: #94A3B8;
+  border: 1px solid transparent;
+}
+
+.kd-shell .pill-tab:hover,
+.kd-shell .video-inspector-tab:hover {
+  color: #F8FAFC;
+  background: rgba(255, 255, 255, 0.055);
+}
+
+.kd-shell .pill-tab.active,
+.kd-shell .video-inspector-tab.active {
+  color: #9AF2C1 !important;
+  background: linear-gradient(135deg, rgba(154, 242, 193, 0.16) 0%, rgba(94, 234, 212, 0.08) 100%) !important;
+  border-color: rgba(154, 242, 193, 0.36) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 4px 14px rgba(52, 211, 153, 0.14);
+}
+
+/* Luminous Aurora Buttons */
+.kd-shell .btn-primary {
+  background: linear-gradient(135deg, #B5FAD4 0%, #6EE7B7 48%, #34D399 100%) !important;
+  color: #04130E !important;
+  font-weight: 700;
+  border: 1px solid rgba(255, 255, 255, 0.28) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 6px 20px rgba(52, 211, 153, 0.28);
+}
+
+.kd-shell .btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    0 10px 28px rgba(52, 211, 153, 0.42),
+    0 0 18px rgba(154, 242, 193, 0.28);
+}
+
+.kd-shell .btn-secondary {
+  background: linear-gradient(180deg, rgba(28, 39, 64, 0.88) 0%, rgba(17, 24, 41, 0.94) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.11) !important;
+  color: #E2E8F0 !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 4px 12px rgba(0, 0, 0, 0.28);
+}
+
+.kd-shell .btn-secondary:hover:not(:disabled) {
+  border-color: rgba(154, 242, 193, 0.42) !important;
+  background: linear-gradient(180deg, rgba(35, 49, 79, 0.94) 0%, rgba(21, 30, 50, 0.98) 100%) !important;
+  color: #FFFFFF !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 6px 18px rgba(0, 0, 0, 0.36),
+    0 0 14px rgba(154, 242, 193, 0.14);
+}
+
+.kd-shell .btn-ghost:hover:not(:disabled) {
+  background: rgba(154, 242, 193, 0.09) !important;
+  color: #F8FAFC !important;
+}
+
+.kd-shell .icon-btn {
+  background: rgba(20, 28, 46, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.kd-shell .icon-btn:hover:not(:disabled) {
+  background: rgba(154, 242, 193, 0.14);
+  border-color: rgba(154, 242, 193, 0.42);
+  color: #9AF2C1;
+  box-shadow: 0 0 14px rgba(154, 242, 193, 0.18);
+}
+
+/* Pro NLE Range Sliders */
+.kd-shell input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(154, 242, 193, 0.35), rgba(188, 166, 255, 0.25));
+  outline: none;
+  cursor: pointer;
+}
+
+.kd-shell input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #FFFFFF 0%, #9AF2C1 55%, #34D399 100%);
+  border: 2px solid #061310;
+  box-shadow: 0 0 0 2px rgba(154, 242, 193, 0.35), 0 3px 10px rgba(52, 211, 153, 0.5);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.kd-shell input[type='range']::-webkit-slider-thumb:hover {
+  transform: scale(1.18);
+  box-shadow: 0 0 0 4px rgba(154, 242, 193, 0.28), 0 4px 16px rgba(52, 211, 153, 0.72);
+}
+
+/* Cinema Preview Stage & Monitor Bezel */
+.kd-shell .studio-stage {
+  background-color: #050810;
+  background-image:
+    radial-gradient(ellipse 64% 52% at 50% 42%, rgba(52, 211, 153, 0.11), transparent 64%),
+    radial-gradient(ellipse 46% 42% at 20% 80%, rgba(167, 139, 250, 0.1), transparent 66%),
+    radial-gradient(ellipse 42% 38% at 82% 24%, rgba(56, 189, 248, 0.08), transparent 64%),
+    radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 24px 24px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.kd-shell .artboard-stage-frame {
+  border-radius: 20px !important;
+  border: 1px solid rgba(154, 242, 193, 0.38) !important;
+  box-shadow:
+    0 34px 86px rgba(0, 0, 0, 0.82),
+    0 0 0 1px rgba(255, 255, 255, 0.09) inset,
+    0 0 60px rgba(52, 211, 153, 0.18),
+    0 0 110px rgba(139, 92, 246, 0.14);
+}
+
+/* Glossy Pro Timeline Clips & Animated Aurora Progress */
+.kd-shell .timeline-toolbar-aurora {
+  background: linear-gradient(180deg, rgba(18, 26, 44, 0.94) 0%, rgba(11, 16, 28, 0.98) 100%) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+}
+
+.kd-clip-bar {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 3px 10px rgba(0, 0, 0, 0.32);
+}
+
+.kd-clip-bar:hover {
+  filter: brightness(1.12);
+  border-color: rgba(154, 242, 193, 0.85);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    0 4px 16px rgba(52, 211, 153, 0.22);
+}
+
+.kd-clip-bar.is-active {
+  border-color: #9AF2C1;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    0 0 0 1.5px rgba(154, 242, 193, 0.62),
+    0 0 18px rgba(154, 242, 193, 0.32);
+}
+
+.kd-progress-fill {
+  background: linear-gradient(90deg, #34D399 0%, #9AF2C1 35%, #38BDF8 68%, #BCA6FF 100%);
+  background-size: 200% 100%;
+  animation: kdAuroraShimmer 2.4s linear infinite;
+  box-shadow: 0 0 12px rgba(154, 242, 193, 0.55);
+}
+
+.kd-shell .badge {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(8px);
+}
+
 .kd-toast-pill {
   animation: kdSpringIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
