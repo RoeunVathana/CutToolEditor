@@ -2076,8 +2076,31 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     const a = document.createElement('a');
     a.href = url;
     a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => {
+      a.remove();
+      URL.revokeObjectURL(url);
+    }, 1500);
+  };
+
+  const buildForcedDownloadUrl = (serverUrl: string, fileName?: string) => {
+    const params = new URLSearchParams({ url: serverUrl });
+    if (fileName) params.set('name', fileName);
+    return `${API_BASE_URL}/api/drama/download-export?${params.toString()}`;
+  };
+
+  const triggerServerFileDownload = (serverUrl: string, fileName?: string) => {
+    const forcedUrl = buildForcedDownloadUrl(serverUrl, fileName);
+    const a = document.createElement('a');
+    a.href = forcedUrl;
+    if (fileName) a.download = fileName;
+    a.rel = 'noopener';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    window.setTimeout(() => a.remove(), 1500);
   };
 
   // Live elapsed timer while FFmpeg MP4 render is running
@@ -2164,11 +2187,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
 
       if (res.data?.downloadUrl) {
         setLastRenderedMp4(res.data);
-        const fullDownload = `${API_BASE_URL}${res.data.downloadUrl}`;
-        const a = document.createElement('a');
-        a.href = fullDownload;
-        a.download = res.data.fileName;
-        a.click();
+        triggerServerFileDownload(res.data.downloadUrl, res.data.fileName);
         appendLog(
           `Rendered real MP4 "${res.data.fileName}" (${(res.data.sizeBytes / 1024 / 1024).toFixed(2)} MB · ${res.data.probe.width}x${res.data.probe.height} · ${res.data.probe.videoCodec}/${res.data.probe.audioCodec}).`
         );
@@ -2227,11 +2246,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       });
       if (res.data?.downloadUrl) {
         setLastRenderedMp4(res.data);
-        const fullDownload = `${API_BASE_URL}${res.data.downloadUrl}`;
-        const a = document.createElement('a');
-        a.href = fullDownload;
-        a.download = res.data.fileName;
-        a.click();
+        triggerServerFileDownload(res.data.downloadUrl, res.data.fileName);
         appendLog(
           `Rendered AI Dubbing MP4 "${res.data.fileName}" (${(res.data.sizeBytes / 1024 / 1024).toFixed(2)} MB · ${res.data.probe.width}x${res.data.probe.height} · ${res.data.probe.videoCodec}/${res.data.probe.audioCodec}).`
         );
@@ -2384,8 +2399,13 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       const a = document.createElement('a');
       a.href = url;
       a.download = `${projectTitle.replace(/[^a-z0-9_-]+/gi, '_').toLowerCase()}_khmer_recap.webm`;
+      a.style.display = 'none';
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => {
+        a.remove();
+        URL.revokeObjectURL(url);
+      }, 1500);
       flashToast(`Rendered & downloaded playable video (${(blob.size / 1024 / 1024).toFixed(2)} MB)!`);
     } catch {
       flashToast('Direct render failed — try Video Editor MP4 export.');
@@ -2921,25 +2941,32 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                             {/* Completed Artifacts / Error Details */}
                             {isDone && st.outputUrls.length > 0 && (
                               <div style={{ paddingLeft: 22, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5 }}>
-                                {st.outputFiles.map((fname, fIdx) => (
-                                  <a
-                                    key={fname}
-                                    href={`${API_BASE_URL}${st.outputUrls[fIdx]}`}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    style={{
-                                      fontSize: 9.5,
-                                      fontFamily: 'var(--mono)',
-                                      padding: '1px 6px',
-                                      borderRadius: 5,
-                                      background: 'rgba(34, 197, 94, 0.14)',
-                                      color: '#86EFAC',
-                                      textDecoration: 'none',
-                                    }}
-                                  >
-                                    {fname}
-                                  </a>
-                                ))}
+                                {st.outputFiles.map((fname, fIdx) => {
+                                  const rawArtifactUrl = st.outputUrls[fIdx] || '';
+                                  const isDownloadableExport = def.step === 10 && rawArtifactUrl.startsWith('/uploads/');
+                                  return (
+                                    <a
+                                      key={fname}
+                                      href={
+                                        isDownloadableExport
+                                          ? buildForcedDownloadUrl(rawArtifactUrl, fname)
+                                          : `${API_BASE_URL}${rawArtifactUrl}`
+                                      }
+                                      {...(isDownloadableExport ? { download: fname } : { target: '_blank', rel: 'noreferrer' })}
+                                      style={{
+                                        fontSize: 9.5,
+                                        fontFamily: 'var(--mono)',
+                                        padding: '1px 6px',
+                                        borderRadius: 5,
+                                        background: 'rgba(34, 197, 94, 0.14)',
+                                        color: '#86EFAC',
+                                        textDecoration: 'none',
+                                      }}
+                                    >
+                                      {isDownloadableExport ? `↓ ${fname}` : fname}
+                                    </a>
+                                  );
+                                })}
                                 {typeof st.durationMs === 'number' && st.durationMs > 0 && (
                                   <span style={{ fontSize: 9.5, fontFamily: 'var(--mono)', color: '#64748B' }}>
                                     {(st.durationMs / 1000).toFixed(1)}s
@@ -5156,20 +5183,35 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
               </>
             )}
             {lastRenderedMp4 && (
-              <div style={{ padding: 10, borderRadius: 10, background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.35)', fontSize: 11.5, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <div style={{ fontWeight: 700, color: '#8DE9B8' }}>
+              <div style={{ padding: 10, borderRadius: 10, background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.35)', fontSize: 11.5, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div style={{ fontWeight: 700, color: '#8DE9B8', wordBreak: 'break-all' }}>
                   ✓ Verified MP4: {lastRenderedMp4.fileName}
                 </div>
                 <div style={{ fontFamily: 'var(--mono)', fontSize: 10.5, color: '#CBD5E1' }}>
                   {lastRenderedMp4.probe.width}×{lastRenderedMp4.probe.height} · {lastRenderedMp4.probe.durationSec}s · {lastRenderedMp4.probe.videoCodec}/{lastRenderedMp4.probe.audioCodec} · {(lastRenderedMp4.sizeBytes / 1024 / 1024).toFixed(2)} MB
                 </div>
-                <a
-                  href={`${API_BASE_URL}${lastRenderedMp4.downloadUrl}`}
-                  download={lastRenderedMp4.fileName}
-                  style={{ color: '#9AF2C1', fontWeight: 700, textDecoration: 'underline' }}
-                >
-                  Download MP4 again
-                </a>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    style={{ flex: 1, fontSize: 11.5, padding: '6px 10px' }}
+                    onClick={() => {
+                      triggerServerFileDownload(lastRenderedMp4.downloadUrl, lastRenderedMp4.fileName);
+                      flashToast(`Downloading ${lastRenderedMp4.fileName} to your computer…`);
+                    }}
+                  >
+                    <Download size={13} /> Download MP4 to Computer
+                  </button>
+                  <a
+                    href={`${API_BASE_URL}${lastRenderedMp4.downloadUrl}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-secondary btn-sm"
+                    style={{ fontSize: 11, padding: '6px 10px', textDecoration: 'none' }}
+                  >
+                    <Play size={12} /> Watch
+                  </a>
+                </div>
               </div>
             )}
             <button

@@ -1,8 +1,11 @@
+import fs from 'fs';
+import path from 'path';
 import { Router, type Request, type Response } from 'express';
 import { isDbConnected, pool } from '../db/postgres';
 import { getMediaUploadDir } from './mediaRoutes';
 import {
   executePipelineStep,
+  getDramaProjectsDir,
   getProjectPipelineManifest,
   type PipelineStepRequest,
 } from '../services/khmerDramaPipelineService';
@@ -12,6 +15,7 @@ import {
   detectDramaCapabilities,
   generateStoryRecapPlan,
   getDramaCacheStats,
+  getDramaExportsDir,
   isLiveGeminiKeyConfigured,
   probeMediaWithFfmpeg,
   regenerateSingleRecapBeat,
@@ -536,6 +540,55 @@ router.post('/render-dubbing-mp4', async (req: Request, res: Response) => {
       },
     });
   }
+});
+
+router.get('/download-export', (req: Request, res: Response) => {
+  const rawUrl = String(req.query.url || '').trim();
+  const requestedName = String(req.query.name || '').trim();
+  if (!rawUrl) {
+    return res.status(400).json({
+      error: { code: 'VALIDATION_ERROR', message: 'Query parameter "url" is required.' },
+    });
+  }
+
+  let pathname = rawUrl;
+  try {
+    if (/^https?:\/\//i.test(rawUrl)) {
+      pathname = new URL(rawUrl).pathname;
+    }
+  } catch {
+    pathname = rawUrl;
+  }
+  pathname = decodeURIComponent(pathname.split('?')[0] || '');
+
+  let baseDir: string | null = null;
+  let relativePart = '';
+  if (pathname.startsWith('/uploads/drama-exports/')) {
+    baseDir = path.resolve(getDramaExportsDir());
+    relativePart = pathname.slice('/uploads/drama-exports/'.length);
+  } else if (pathname.startsWith('/uploads/drama-projects/')) {
+    baseDir = path.resolve(getDramaProjectsDir());
+    relativePart = pathname.slice('/uploads/drama-projects/'.length);
+  }
+
+  if (!baseDir || !relativePart) {
+    return res.status(400).json({
+      error: { code: 'INVALID_EXPORT_PATH', message: 'Invalid export download path.' },
+    });
+  }
+
+  const resolvedPath = path.resolve(baseDir, relativePart);
+  if (!resolvedPath.startsWith(baseDir + path.sep) || !fs.existsSync(resolvedPath) || !fs.statSync(resolvedPath).isFile()) {
+    return res.status(404).json({
+      error: { code: 'EXPORT_NOT_FOUND', message: 'Exported file was not found on server.' },
+    });
+  }
+
+  const rawFileName = requestedName || path.basename(resolvedPath);
+  const safeFileName = rawFileName.replace(/[^a-zA-Z0-9._-]+/g, '_') || 'khmer-drama-export.mp4';
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  res.setHeader('Cache-Control', 'no-store');
+  return res.download(resolvedPath, safeFileName);
 });
 
 router.post('/render-mp4', async (req: Request, res: Response) => {

@@ -32,9 +32,37 @@ app.use(
 app.use(express.json({ limit: '32mb' }));
 app.use('/uploads/audio', express.static(getAudioUploadDir()));
 app.use('/uploads/drama-tts', express.static(getDramaTtsDir()));
-app.use('/uploads/drama-exports', express.static(getDramaExportsDir()));
+app.use(
+  '/uploads/drama-exports',
+  (req, res, next) => {
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    if (req.query.download === '1') {
+      const fileName = decodeURIComponent(req.path.split('/').pop() || 'khmer-drama-export.mp4').replace(
+        /[^a-zA-Z0-9._-]+/g,
+        '_'
+      );
+      res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    }
+    next();
+  },
+  express.static(getDramaExportsDir())
+);
 app.use('/uploads/drama-scenes', express.static(getDramaScenesDir()));
-app.use('/uploads/drama-projects', express.static(getDramaProjectsDir()));
+app.use(
+  '/uploads/drama-projects',
+  (req, res, next) => {
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    if (req.query.download === '1') {
+      const fileName = decodeURIComponent(req.path.split('/').pop() || 'final.mp4').replace(
+        /[^a-zA-Z0-9._-]+/g,
+        '_'
+      );
+      res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    }
+    next();
+  },
+  express.static(getDramaProjectsDir())
+);
 app.use(
   '/uploads/media',
   express.static(getMediaUploadDir(), {
