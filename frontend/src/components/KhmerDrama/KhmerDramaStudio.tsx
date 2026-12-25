@@ -4281,55 +4281,50 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
               <div className="video-dock-divider" />
               <button
                 type="button"
-                className={bigPreview ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
-                style={{ padding: '4px 8px', fontSize: 11 }}
+                className={bigPreview ? 'btn btn-primary btn-sm' : 'icon-btn'}
+                style={bigPreview ? { padding: '4px 8px', fontSize: 10.5 } : { width: 28, height: 28, borderRadius: 9 }}
                 onClick={() => setBigPreview((v) => !v)}
-                title="Toggle Big Preview (F)"
+                title={bigPreview ? 'Exit Big Preview (F)' : 'Big Preview (F)'}
               >
-                {bigPreview ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
-                {bigPreview ? 'Exit Big' : 'Big Preview'}
+                {bigPreview ? <Minimize2 size={12} /> : <Maximize2 size={13} />}
+                {bigPreview && 'Exit'}
               </button>
               <button
                 type="button"
-                className="btn btn-ghost btn-sm kd-hide-mobile"
-                style={{ padding: '4px 7px', fontSize: 11 }}
+                className="icon-btn kd-hide-mobile"
+                style={{ width: 28, height: 28, borderRadius: 9 }}
                 onClick={() => setShowShortcutsModal(true)}
-                title="CapCut Keyboard Shortcuts (?)"
+                title="Keyboard Shortcuts (?)"
               >
-                <Keyboard size={12} color="#9AF2C1" /> Keys
+                <Keyboard size={13} color="#9AF2C1" />
               </button>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              {detectedContentType && (
-                <span className="badge" style={{ fontFamily: 'var(--mono)', fontSize: 10, color: '#BCA6FF', textTransform: 'capitalize' }}>
-                  {detectedContentType.replace(/_/g, ' ')}
-                </span>
-              )}
+            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginLeft: 'auto' }}>
               {previewVideoUrl && (
                 <div className="pill-tabs kd-segmented-tray">
                   <button
                     type="button"
                     className={`pill-tab${previewModeSource === 'recap' ? ' active' : ''}`}
-                    style={{ padding: '3px 7px', fontSize: 10 }}
+                    style={{ padding: '4px 9px', fontSize: 10.5 }}
                     onClick={() => setPreviewModeSource('recap')}
-                    title="Play generated cut-scene Recap Preview (preview.mp4)"
+                    title={`Play generated cut-scene Recap Preview (${recapDurationMs > 0 ? formatClockShort(recapDurationMs) : 'preview.mp4'})`}
                   >
-                    Recap {recapDurationMs > 0 ? formatClockShort(recapDurationMs) : ''}
+                    Recap
                   </button>
                   <button
                     type="button"
                     className={`pill-tab${previewModeSource === 'source' ? ' active' : ''}`}
-                    style={{ padding: '3px 7px', fontSize: 10 }}
+                    style={{ padding: '4px 9px', fontSize: 10.5 }}
                     onClick={() => setPreviewModeSource('source')}
-                    title="Play original unedited source video"
+                    title={`Play original unedited source video (${formatClockShort(mediaDurationMs)})`}
                   >
-                    Source {formatClockShort(mediaDurationMs)}
+                    Source
                   </button>
                   <button
                     type="button"
                     className={`pill-tab${previewModeSource === 'compare' ? ' active' : ''}`}
-                    style={{ padding: '3px 7px', fontSize: 10 }}
+                    style={{ padding: '4px 9px', fontSize: 10.5 }}
                     onClick={() => setPreviewModeSource('compare')}
                     title="Side-by-side comparison: Original Source vs Cut Recap"
                   >
@@ -4340,6 +4335,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
+                style={{ padding: '5px 10px', fontSize: 11 }}
                 disabled={!videoFileUrl || isAutoDubRunning || isRunningPipeline}
                 onClick={() => {
                   setLeftTab('subtitles');
@@ -4347,16 +4343,17 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 }}
                 title="1-Click Auto Dub: Backing SFX Vocal Cut + Chinese ASR + Khmer Translate + Male/Female Voices"
               >
-                {isAutoDubRunning ? <Loader2 size={13} className="spin" /> : <Mic size={13} color="#9AF2C1" />}
-                {isAutoDubRunning ? 'Auto Dubbing…' : 'Auto Dub'}
+                {isAutoDubRunning ? <Loader2 size={12} className="spin" /> : <Mic size={12} color="#9AF2C1" />}
+                {isAutoDubRunning ? 'Dubbing…' : 'Auto Dub'}
               </button>
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
+                style={{ padding: '5px 11px', fontSize: 11 }}
                 disabled={isRunningPipeline || isAutoDubRunning}
                 onClick={() => void handleRunFullRecapPipeline()}
               >
-                {isRunningPipeline ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />}
+                {isRunningPipeline ? <Loader2 size={12} className="spin" /> : <Sparkles size={12} />}
                 {isRunningPipeline ? 'Running…' : 'Generate Recap'}
               </button>
             </div>
@@ -4795,6 +4792,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 color: '#94A3B8',
               }}
             >
+              {detectedContentType && (
+                <span className="badge" style={{ fontSize: 9.5, color: '#BCA6FF', background: 'rgba(188, 166, 255, 0.1)', textTransform: 'capitalize' }}>
+                  {detectedContentType.replace(/_/g, ' ')}
+                </span>
+              )}
               {mediaProbe && (
                 <span className="badge" style={{ fontSize: 9.5, color: '#CBD5E1', background: 'rgba(255,255,255,0.05)' }}>
                   {mediaProbe.width}×{mediaProbe.height} · {mediaProbe.fps}fps
