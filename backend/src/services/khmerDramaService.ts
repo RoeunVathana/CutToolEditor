@@ -676,17 +676,33 @@ export async function generateStoryRecapPlan(params: {
 
   if (ai && segments.length > 0) {
     try {
+      // Sample evenly across the ENTIRE video (beginning, middle, climax, ending) instead of only the first 60 lines
+      const MAX_SAMPLE = 90;
+      const sampledSegments =
+        segments.length <= MAX_SAMPLE
+          ? segments
+          : Array.from({ length: MAX_SAMPLE }, (_, i) => {
+              const idx = Math.min(
+                segments.length - 1,
+                Math.floor((i * (segments.length - 1)) / (MAX_SAMPLE - 1))
+              );
+              return segments[idx]!;
+            });
+
       const prompt = [
-        `You are a KhmerDrama AI Story Recap director.`,
+        `You are a professional Cambodian Movie/Drama Recap Storyteller (អ្នកសម្រាយរឿង).`,
+        `CRITICAL RULE: AI Story Recap is NOT subtitle translation (AI Dubbing).`,
+        `- DO NOT translate individual dialogue lines literally.`,
+        `- ANALYZE the whole story from beginning to end, write BRAND-NEW third-person Cambodian storytelling narration (Hook -> Key Events -> Conflict/Climax -> Ending), and choose the most important source video scene timestamps [start_ms, end_ms] that visually match each narration beat.`,
         `Title: "${title}"`,
         `Narration Style: ${style}`,
         `Target Duration: ${targetDurationSec} seconds (${targetSegmentCount} narration beats).`,
         `Media Total Duration: ${safeMediaMs} ms.`,
-        'Glossary:',
+        'Series Glossary:',
         glossary.map((g) => `${g.zh} -> ${g.km}`).join(', ') || 'None',
-        'Dialogue Transcript (with timestamps in ms):',
-        JSON.stringify(segments.slice(0, 60)),
-        'Create a chronological Khmer storytelling recap plan. Each segment must cite valid source_clips within [0, mediaDurationMs] and evidence_ids from the transcript.',
+        'Evenly Sampled Dialogue Across Full Video (timestamps in ms):',
+        JSON.stringify(sampledSegments),
+        'Return a chronological JSON array of Khmer storytelling beats. Every beat must cite valid start_ms/end_ms within [0, mediaDurationMs] from across the video and evidence_ids from the transcript.',
       ].join('\n');
 
       const response = await ai.models.generateContent({
@@ -1071,6 +1087,7 @@ export async function renderKhmerDramaMp4(params: {
   title: string;
   sourceVideoUrl?: string;
   narrationAudioUrls: string[];
+  recapCutClips?: Array<{ startSec: number; durationSec: number }>;
   aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
   resolution?: '720p' | '1080p' | '4k';
   bgmDuckPercent?: number;
@@ -1104,6 +1121,7 @@ export async function renderKhmerDramaMp4(params: {
 
   const sourceProbe = sourceVideoPath ? await probeMediaWithFfmpeg(sourceVideoPath) : null;
   const sourceHasAudio = Boolean(sourceProbe?.hasAudio);
+  const srcDur = sourceProbe?.durationSec || 60;
 
   let totalNarrationSec = 0;
   for (const np of narrationPaths) {
@@ -1118,7 +1136,7 @@ export async function renderKhmerDramaMp4(params: {
     2,
     Math.min(
       1800,
-      sourceProbe?.durationSec || totalNarrationSec || params.fallbackDurationSec || 6
+      totalNarrationSec || sourceProbe?.durationSec || params.fallbackDurationSec || 6
     )
   );
 
@@ -1133,32 +1151,76 @@ export async function renderKhmerDramaMp4(params: {
   const partPath = path.join(exportsDir, `${fileName}.part.mp4`);
 
   const args: string[] = ['-y', '-hide_banner', '-loglevel', 'error'];
+  const filterParts: string[] = [];
 
-  if (sourceVideoPath) {
-    args.push('-i', sourceVideoPath);
+  // TRUE AI STORY RECAP MODE: Cut & stitch selected important scenes from source video matched to narration duration!
+  const validCuts =
+    sourceVideoPath && Array.isArray(params.recapCutClips) && params.recapCutClips.length > 0
+      ? params.recapCutClips
+          .map((c) => {
+            const dur = Math.max(1.2, Math.min(30, Number(c.durationSec) || 4));
+            const maxStart = Math.max(0, srcDur - dur - 0.1);
+            const start = Math.max(0, Math.min(maxStart, Number(c.startSec) || 0));
+            return { startSec: Number(start.toFixed(2)), durationSec: Number(dur.toFixed(2)) };
+          })
+          .slice(0, 12)
+      : [];
+
+  let videoInputCount = 1;
+  if (sourceVideoPath && validCuts.length > 0) {
+    videoInputCount = validCuts.length;
+    validCuts.forEach((cut, idx) => {
+      args.push('-ss', String(cut.startSec), '-t', String(cut.durationSec), '-i', sourceVideoPath);
+      filterParts.push(
+        `[${idx}:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#070B14,setsar=1,fps=30,format=yuv420p[vc${idx}]`
+      );
+      if (sourceHasAudio) {
+        filterParts.push(
+          `[${idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[ac${idx}]`
+        );
+      }
+    });
+    if (validCuts.length === 1) {
+      filterParts.push(`[vc0]null[vout]`);
+      if (sourceHasAudio) filterParts.push(`[ac0]anull[src_a]`);
+    } else {
+      const vLabels = validCuts.map((_, i) => `[vc${i}]`).join('');
+      filterParts.push(`${vLabels}concat=n=${validCuts.length}:v=1:a=0[vout]`);
+      if (sourceHasAudio) {
+        const aLabels = validCuts.map((_, i) => `[ac${i}]`).join('');
+        filterParts.push(`${aLabels}concat=n=${validCuts.length}:v=0:a=1[src_a]`);
+      }
+    }
   } else {
-    args.push(
-      '-f',
-      'lavfi',
-      '-i',
-      `color=c=#070B14:s=${width}x${height}:r=30:d=${targetDurSec.toFixed(2)}`
+    if (sourceVideoPath) {
+      args.push('-i', sourceVideoPath);
+    } else {
+      args.push(
+        '-f',
+        'lavfi',
+        '-i',
+        `color=c=#070B14:s=${width}x${height}:r=30:d=${targetDurSec.toFixed(2)}`
+      );
+    }
+    filterParts.push(
+      `[0:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#070B14,setsar=1,format=yuv420p[vout]`
     );
+    if (sourceVideoPath && sourceHasAudio) {
+      filterParts.push(
+        `[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[src_a]`
+      );
+    }
   }
 
   for (const np of narrationPaths) {
     args.push('-i', np);
   }
 
-  const filterParts: string[] = [];
-  filterParts.push(
-    `[0:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#070B14,setsar=1,format=yuv420p[vout]`
-  );
-
   let audioMapLabel = '';
   if (narrationPaths.length > 0) {
     const normLabels: string[] = [];
     for (let i = 0; i < narrationPaths.length; i++) {
-      const idx = i + 1;
+      const idx = videoInputCount + i;
       const lbl = `n${i}`;
       filterParts.push(
         `[${idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[${lbl}]`
@@ -1173,20 +1235,14 @@ export async function renderKhmerDramaMp4(params: {
 
     if (sourceVideoPath && sourceHasAudio) {
       filterParts.push(
-        `[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${bgmGain.toFixed(2)}[bgm]`
-      );
-      filterParts.push(
-        `[bgm][nar]amix=inputs=2:duration=first:dropout_transition=2,alimiter=limit=0.95[aout]`
+        `[src_a]volume=${bgmGain.toFixed(2)}[bgm];[nar]asplit=2[nar_sc][nar_mix];[bgm][nar_sc]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=250[bgm_ducked];[bgm_ducked][nar_mix]amix=inputs=2:duration=shortest:dropout_transition=2,alimiter=limit=0.95[aout]`
       );
       audioMapLabel = '[aout]';
     } else {
       audioMapLabel = '[nar]';
     }
   } else if (sourceVideoPath && sourceHasAudio) {
-    filterParts.push(
-      `[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[aout]`
-    );
-    audioMapLabel = '[aout]';
+    audioMapLabel = '[src_a]';
   } else {
     filterParts.push(`anullsrc=r=48000:cl=stereo:d=${targetDurSec.toFixed(2)}[aout]`);
     audioMapLabel = '[aout]';

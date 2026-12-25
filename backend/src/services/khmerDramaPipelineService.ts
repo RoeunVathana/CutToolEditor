@@ -347,20 +347,35 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     }
 
     const voice = req.selectedVoice || 'km-KH-PisethNeural';
-    const beatAudioUrls: Array<{ segment_id: string; audioUrl: string; fileName: string; provider: string }> = [];
+    const beatAudioUrls: Array<{
+      segment_id: string;
+      audioUrl: string;
+      fileName: string;
+      provider: string;
+      durationSec: number;
+    }> = [];
     const beatFilePaths: string[] = [];
     for (const b of beats) {
       const tts = await synthesizeKhmerVoice({
         text: b.narration_km,
         voice,
       });
+      const fullAudioPath = path.join(getDramaTtsDir(), tts.fileName);
+      let clipDurSec = Math.max(2, (b.estimated_duration_ms || 4500) / 1000);
+      try {
+        const p = await probeMediaWithFfmpeg(fullAudioPath);
+        if (p.durationSec > 0.3) clipDurSec = p.durationSec;
+      } catch {
+        // keep estimated duration
+      }
       beatAudioUrls.push({
         segment_id: b.segment_id,
         audioUrl: tts.audioUrl,
         fileName: tts.fileName,
         provider: tts.provider,
+        durationSec: Number(clipDurSec.toFixed(2)),
       });
-      beatFilePaths.push(path.join(getDramaTtsDir(), tts.fileName));
+      beatFilePaths.push(fullAudioPath);
     }
 
     const ffmpegExe = await resolveFfmpegBinary();
@@ -581,26 +596,14 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
   }
 
   if (req.step === 10) {
-    // 10. Export Final Video -> final.mp4 + khmer.srt
+    // 10. Export Final Video -> final.mp4 (TRUE AI Story Recap scene-cut assembly) + WAV/SRT/JSON
     const { manifest } = getProjectPipelineManifest(safeId);
     const step6 = manifest['6']?.data as
-      | { beatAudioUrls?: Array<{ audioUrl: string }> }
+      | { beatAudioUrls?: Array<{ segment_id?: string; audioUrl: string; durationSec?: number }> }
       | undefined;
-    const narrationAudioUrls = step6?.beatAudioUrls?.map((b) => b.audioUrl) || [];
+    const beatAudios = step6?.beatAudioUrls || [];
+    const narrationAudioUrls = beatAudios.map((b) => b.audioUrl);
 
-    const rendered = await renderKhmerDramaMp4({
-      title: req.title || safeId,
-      ...(req.sourceVideoUrl ? { sourceVideoUrl: req.sourceVideoUrl } : {}),
-      narrationAudioUrls,
-      aspectRatio: req.aspectRatio || '9:16',
-      resolution: req.resolution || '720p',
-      bgmDuckPercent: req.bgmDuckPercent ?? 18,
-    });
-
-    const finalMp4Path = path.join(dir, 'final.mp4');
-    fs.copyFileSync(rendered.outputPath, finalMp4Path);
-
-    // Write khmer.srt from approved beats or translated segments
     const approvedPath = path.join(dir, 'approved_script.json');
     let beats: RecapSegmentPlan[] = Array.isArray(req.recapSegments) ? req.recapSegments : [];
     if (beats.length === 0 && fs.existsSync(approvedPath)) {
@@ -609,11 +612,40 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       };
       if (Array.isArray(app.recapSegments)) beats = app.recapSegments;
     }
+
+    // Build exact per-beat scene cuts matching each narrator voice clip's real duration!
+    const recapCutClips = beats.map((b, idx) => {
+      const audioInfo = beatAudios[idx];
+      const durSec =
+        audioInfo?.durationSec && audioInfo.durationSec > 0.5
+          ? audioInfo.durationSec
+          : Math.max(2.5, (b.estimated_duration_ms || 4500) / 1000);
+      const startSec = Math.max(0, (b.source_clips[0]?.start_ms ?? idx * 10000) / 1000);
+      return { startSec, durationSec: durSec };
+    });
+
+    const rendered = await renderKhmerDramaMp4({
+      title: req.title || safeId,
+      ...(req.sourceVideoUrl ? { sourceVideoUrl: req.sourceVideoUrl } : {}),
+      narrationAudioUrls,
+      ...(recapCutClips.length > 0 ? { recapCutClips } : {}),
+      aspectRatio: req.aspectRatio || '9:16',
+      resolution: req.resolution || '720p',
+      bgmDuckPercent: req.bgmDuckPercent ?? 18,
+    });
+
+    const finalMp4Path = path.join(dir, 'final.mp4');
+    fs.copyFileSync(rendered.outputPath, finalMp4Path);
+
     let cursorMs = 0;
     const khmerSrt = beats
       .map((b, idx) => {
         const start = cursorMs;
-        const end = cursorMs + Math.max(2000, b.estimated_duration_ms || 4500);
+        const durMs = Math.round(
+          (beatAudios[idx]?.durationSec || Math.max(2, (b.estimated_duration_ms || 4500) / 1000)) *
+            1000
+        );
+        const end = cursorMs + durMs;
         cursorMs = end;
         return `${idx + 1}\n${toSrtTimestamp(start)} --> ${toSrtTimestamp(end)}\n${b.narration_km}`;
       })
