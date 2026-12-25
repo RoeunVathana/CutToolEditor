@@ -1356,6 +1356,9 @@ export async function renderKhmerDramaMp4(params: {
 
   const sourceProbe = sourceVideoPath ? await probeMediaWithFfmpeg(sourceVideoPath) : null;
   const sourceHasAudio = Boolean(sourceProbe?.hasAudio);
+  const includeSourceAudio = Boolean(
+    sourceVideoPath && sourceHasAudio && (narrationPaths.length === 0 || bgmGain > 0.005)
+  );
   const srcDur = sourceProbe?.durationSec || 60;
 
   let totalNarrationSec = 0;
@@ -1409,7 +1412,7 @@ export async function renderKhmerDramaMp4(params: {
       filterParts.push(
         `[${idx}:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#070B14,setsar=1,fps=30,format=yuv420p[vc${idx}]`
       );
-      if (sourceHasAudio) {
+      if (includeSourceAudio) {
         filterParts.push(
           `[${idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[ac${idx}]`
         );
@@ -1417,11 +1420,11 @@ export async function renderKhmerDramaMp4(params: {
     });
     if (validCuts.length === 1) {
       filterParts.push(`[vc0]null[vout]`);
-      if (sourceHasAudio) filterParts.push(`[ac0]anull[src_a]`);
+      if (includeSourceAudio) filterParts.push(`[ac0]anull[src_a]`);
     } else {
       const vLabels = validCuts.map((_, i) => `[vc${i}]`).join('');
       filterParts.push(`${vLabels}concat=n=${validCuts.length}:v=1:a=0[vout]`);
-      if (sourceHasAudio) {
+      if (includeSourceAudio) {
         const aLabels = validCuts.map((_, i) => `[ac${i}]`).join('');
         filterParts.push(`${aLabels}concat=n=${validCuts.length}:v=0:a=1[src_a]`);
       }
@@ -1440,7 +1443,7 @@ export async function renderKhmerDramaMp4(params: {
     filterParts.push(
       `[0:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#070B14,setsar=1,format=yuv420p[vout]`
     );
-    if (sourceVideoPath && sourceHasAudio) {
+    if (includeSourceAudio) {
       filterParts.push(
         `[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[src_a]`
       );
@@ -1468,7 +1471,7 @@ export async function renderKhmerDramaMp4(params: {
       filterParts.push(`${normLabels.join('')}concat=n=${normLabels.length}:v=0:a=1[nar]`);
     }
 
-    if (sourceVideoPath && sourceHasAudio && bgmGain > 0.005) {
+    if (includeSourceAudio) {
       filterParts.push(
         `[src_a]volume=${bgmGain.toFixed(2)}[bgm];[nar]asplit=2[nar_sc][nar_mix];[bgm][nar_sc]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=250[bgm_ducked];[bgm_ducked][nar_mix]amix=inputs=2:duration=shortest:dropout_transition=2,alimiter=limit=0.95[aout]`
       );
@@ -1476,7 +1479,7 @@ export async function renderKhmerDramaMp4(params: {
     } else {
       audioMapLabel = '[nar]';
     }
-  } else if (sourceVideoPath && sourceHasAudio) {
+  } else if (includeSourceAudio) {
     audioMapLabel = '[src_a]';
   } else {
     filterParts.push(`anullsrc=r=48000:cl=stereo:d=${targetDurSec.toFixed(2)}[aout]`);
