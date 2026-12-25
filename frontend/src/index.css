@@ -7779,11 +7779,22 @@ body,
   display: none;
 }
 
+/* Medium Desktop / 13-14" Screens (1280px - 1440px) */
+@media (max-width: 1440px) {
+  .kd-brand-capsule-sub {
+    display: none !important;
+  }
+  .kd-left-dock,
+  .kd-right-dock {
+    width: 296px !important;
+  }
+}
+
 /* Laptop (1024px - 1279px) */
 @media (max-width: 1279px) {
   .kd-left-dock,
   .kd-right-dock {
-    width: 272px !important;
+    width: 256px !important;
   }
   .kd-timeline-responsive {
     height: 204px;
@@ -7793,6 +7804,13 @@ body,
   }
   .kd-topbar-responsive {
     grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .kd-shell .video-monitor-header {
+    height: auto !important;
+    min-height: 46px;
+    flex-wrap: wrap;
+    padding: 6px 10px !important;
+    gap: 6px;
   }
 }
 
@@ -7814,6 +7832,24 @@ body,
     flex: 1;
     min-height: 0;
     border-radius: 12px;
+  }
+  .kd-shell .studio-stage {
+    width: 100%;
+    flex: 1;
+    min-height: 0;
+    border-radius: 12px;
+  }
+  .kd-shell .video-monitor-header {
+    height: auto !important;
+    flex-wrap: wrap;
+    padding: 6px 8px !important;
+    gap: 6px;
+    justify-content: space-between;
+  }
+  .kd-shell .timeline-toolbar-aurora {
+    flex-wrap: wrap !important;
+    padding: 6px 8px !important;
+    gap: 6px !important;
   }
   .kd-timeline-responsive {
     flex: 1;
@@ -7863,12 +7899,36 @@ body,
     gap: 6px;
   }
   .kd-topbar-title {
-    max-width: 112px !important;
+    max-width: 96px !important;
     font-size: 12px !important;
   }
+  .kd-shell .editor-btn-label,
   .editor-save-badge,
   .kd-hide-mobile {
     display: none !important;
+  }
+  .kd-shell .capcut-ribbon {
+    display: flex !important;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 2px;
+    padding: 4px 4px 0 !important;
+  }
+  .kd-shell .capcut-ribbon::-webkit-scrollbar {
+    display: none;
+  }
+  .kd-shell .capcut-ribbon-btn {
+    flex: 0 0 auto;
+    min-width: 60px;
+    padding: 4px 6px !important;
+  }
+  .kd-shell .video-monitor-header {
+    padding: 6px !important;
+    gap: 5px;
+  }
+  .kd-shell .video-monitor-header > div {
+    flex-wrap: wrap;
+    max-width: 100%;
   }
   .kd-transport-capsule {
     flex-wrap: wrap;
