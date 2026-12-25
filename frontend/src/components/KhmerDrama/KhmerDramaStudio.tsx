@@ -4088,22 +4088,26 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           </div>
         </div>
 
-        {/* Synchronized Ruler + Tracks (120fps Pointer Scrubbing + Non-Passive Ctrl+Wheel Timeline Zoom) */}
+        {/* Synchronized Ruler + Tracks (120fps Pointer Scrubbing + Grabbable Playhead + Non-Passive Ctrl+Wheel Zoom) */}
         <div
           ref={timelineScrollRef}
-          style={{ flex: 1, overflow: 'auto', position: 'relative', padding: '0 12px 6px', display: 'flex', flexDirection: 'column', touchAction: 'none' }}
+          style={{ flex: 1, overflow: 'auto', position: 'relative', padding: '0 12px 6px', display: 'flex', flexDirection: 'column', touchAction: 'none', userSelect: 'none' }}
           onPointerDown={(e) => {
-            const container = e.currentTarget;
+            const container = timelineScrollRef.current || e.currentTarget;
             const trackContent = container.querySelector('[data-kd-tracks-area]') as HTMLElement | null;
+            const scrubDurMs = Math.max(1000, activePreviewDurationMs);
             const updateFromClientX = (clientX: number) => {
               if (trackContent) {
                 const rect = trackContent.getBoundingClientRect();
                 const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
-                seekToMs(Math.round(ratio * mediaDurationMs));
+                seekToMs(Math.round(ratio * scrubDurMs));
               }
             };
             updateFromClientX(e.clientX);
-            const onMove = (ev: PointerEvent) => updateFromClientX(ev.clientX);
+            const onMove = (ev: PointerEvent) => {
+              ev.preventDefault();
+              updateFromClientX(ev.clientX);
+            };
             const onUp = () => {
               window.removeEventListener('pointermove', onMove);
               window.removeEventListener('pointerup', onUp);
@@ -4115,13 +4119,13 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           }}
         >
           <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 6, width: `${Math.max(100, Math.round(timelineZoom * 100))}%`, minWidth: '100%' }}>
-            {/* Zoom-Synchronized Ruler */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0 3px', borderBottom: '1px solid rgba(255,255,255,0.07)', fontSize: 10, fontFamily: 'var(--mono)', color: '#64748B', position: 'sticky', top: 0, zIndex: 5, background: '#0B101B' }}>
+            {/* Zoom-Synchronized Ruler (Click or Drag anywhere to scrub playhead) */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0 3px', borderBottom: '1px solid rgba(255,255,255,0.07)', fontSize: 10, fontFamily: 'var(--mono)', color: '#64748B', position: 'sticky', top: 0, zIndex: 5, background: '#0B101B', cursor: 'ew-resize' }}>
               <div style={{ width: 114, flexShrink: 0, color: '#9AF2C1', fontWeight: 700, position: 'sticky', left: 0, background: '#0B101B', zIndex: 6 }}>
                 {formatClockShort(playheadMs)}
               </div>
               <div data-kd-tracks-area="true" style={{ flex: 1, display: 'flex', justifyContent: 'space-between', minWidth: 320 }}>
-                {[0, 0.25, 0.5, 0.75, 1].map((f) => <span key={f}>{formatClockShort(Math.round(mediaDurationMs * f))}</span>)}
+                {[0, 0.25, 0.5, 0.75, 1].map((f) => <span key={f}>{formatClockShort(Math.round(Math.max(1000, activePreviewDurationMs) * f))}</span>)}
               </div>
             </div>
 
@@ -4370,17 +4374,16 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             </div>
           ))}
 
-          {/* Exact Track-Aligned Overlay for Markers & Playhead */}
+          {/* Exact Track-Aligned Overlay for Markers & Directly Grabbable Playhead */}
           <div
-            aria-hidden="true"
             style={{
               position: 'absolute',
-              top: 22,
+              top: 4,
               bottom: 2,
               left: 124,
               right: 0,
               pointerEvents: 'none',
-              zIndex: 10,
+              zIndex: 25,
             }}
           >
             {timelineMarkers.map((mMs) => (
@@ -4389,20 +4392,87 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 title={`Marker ${formatClockShort(mMs)} (M)`}
                 style={{
                   position: 'absolute',
-                  top: 0,
+                  top: 18,
                   bottom: 0,
-                  left: `${(mMs / Math.max(1, mediaDurationMs)) * 100}%`,
+                  left: `${(mMs / Math.max(1000, activePreviewDurationMs)) * 100}%`,
                   width: 2,
                   background: 'rgba(251, 191, 36, 0.85)',
                 }}
               />
             ))}
+            {/* Directly Grabbable 24px-wide Playhead Hitbox (CapCut-style handle + vertical scrub needle) */}
             <div
-              className="kd-playhead-line"
+              role="slider"
+              aria-label="Timeline playhead"
+              aria-valuemin={0}
+              aria-valuemax={Math.max(1000, activePreviewDurationMs)}
+              aria-valuenow={playheadMs}
+              tabIndex={0}
+              title="Drag playhead left/right to scrub"
               style={{
-                left: `${(playheadMs / Math.max(1, mediaDurationMs)) * 100}%`,
+                position: 'absolute',
+                top: 0,
+                bottom: 0,
+                left: `${Math.max(0, Math.min(100, (playheadMs / Math.max(1000, activePreviewDurationMs)) * 100))}%`,
+                width: 24,
+                transform: 'translateX(-50%)',
+                pointerEvents: 'auto',
+                cursor: 'ew-resize',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                touchAction: 'none',
               }}
-            />
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                const container = timelineScrollRef.current;
+                const trackContent = container?.querySelector('[data-kd-tracks-area]') as HTMLElement | null;
+                const scrubDurMs = Math.max(1000, activePreviewDurationMs);
+                const updateFromClientX = (clientX: number) => {
+                  if (trackContent) {
+                    const rect = trackContent.getBoundingClientRect();
+                    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+                    seekToMs(Math.round(ratio * scrubDurMs));
+                  }
+                };
+                updateFromClientX(e.clientX);
+                const onMove = (ev: PointerEvent) => {
+                  ev.preventDefault();
+                  updateFromClientX(ev.clientX);
+                };
+                const onUp = () => {
+                  window.removeEventListener('pointermove', onMove);
+                  window.removeEventListener('pointerup', onUp);
+                  window.removeEventListener('pointercancel', onUp);
+                };
+                window.addEventListener('pointermove', onMove);
+                window.addEventListener('pointerup', onUp);
+                window.addEventListener('pointercancel', onUp);
+              }}
+            >
+              {/* Tactile Top CapCut Playhead Head */}
+              <div
+                style={{
+                  width: 12,
+                  height: 14,
+                  borderRadius: '4px 4px 2px 2px',
+                  background: '#9AF2C1',
+                  boxShadow: '0 0 10px rgba(154,242,193,0.75)',
+                  clipPath: 'polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%)',
+                  flexShrink: 0,
+                }}
+              />
+              {/* Crisp Vertical Needle */}
+              <div
+                style={{
+                  width: 2,
+                  flex: 1,
+                  background: '#9AF2C1',
+                  boxShadow: '0 0 8px rgba(154,242,193,0.55)',
+                }}
+              />
+            </div>
           </div>
           </div>
         </div>
