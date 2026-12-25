@@ -2320,7 +2320,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 <>
                   <label
                     className="upload-dropzone"
-                    style={{ padding: '18px 12px', textAlign: 'center', cursor: 'pointer', borderRadius: 12 }}
+                    style={{ padding: '16px 12px', textAlign: 'center', cursor: 'pointer', borderRadius: 15 }}
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={(e) => {
                       e.preventDefault();
@@ -2335,114 +2335,116 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       accept=".mp4,.mkv,.mov,.avi,.webm,.wav,.mp3,.aac,.srt,.ass,.vtt"
                       onChange={(e) => void handleImportMediaFiles(e.target.files)}
                     />
-                    <Upload size={20} color="#9AF2C1" style={{ margin: '0 auto 6px' }} />
-                    <div style={{ fontWeight: 700, fontSize: 12.5, color: '#F8FAFC' }}>+ Import Drama Video or SRT</div>
-                    <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
-                      MP4 · MKV · WebM · SRT · VTT · ASS
+                    <div
+                      style={{
+                        width: 36,
+                        height: 36,
+                        borderRadius: 12,
+                        background: 'rgba(154, 242, 193, 0.14)',
+                        border: '1px solid rgba(154, 242, 193, 0.3)',
+                        display: 'grid',
+                        placeItems: 'center',
+                        margin: '0 auto 8px',
+                      }}
+                    >
+                      <Upload size={17} color="#9AF2C1" />
+                    </div>
+                    <div style={{ fontWeight: 700, fontSize: 13, color: '#F8FAFC' }}>Import Drama Video or SRT</div>
+                    <div style={{ fontSize: 10.5, color: '#94A3B8', marginTop: 3 }}>
+                      Drop MP4, MKV, WebM or click to browse
                     </div>
                   </label>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>LOADED SOURCE</span>
-                    <span className="badge" style={{ fontFamily: 'var(--mono)', fontSize: 10 }}>{formatClockShort(mediaDurationMs)}</span>
-                  </div>
-
-                  <div className="studio-card" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {/* Clean Compact Source Card */}
+                  <div className="studio-card" style={{ padding: 11, display: 'flex', flexDirection: 'column', gap: 8 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                      <div style={{ fontWeight: 700, fontSize: 12.5, color: '#FFFFFF', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {videoFileName}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                        <span
+                          style={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: '50%',
+                            background: videoFileUrl ? '#34D399' : '#475569',
+                            boxShadow: videoFileUrl ? '0 0 8px rgba(52,211,153,0.7)' : 'none',
+                            flexShrink: 0,
+                          }}
+                        />
+                        <div style={{ fontWeight: 700, fontSize: 12.5, color: '#FFFFFF', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {videoFileName}
+                        </div>
                       </div>
-                      {videoFileUrl && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                        <span className="badge" style={{ fontFamily: 'var(--mono)', fontSize: 10, padding: '2px 6px' }}>
+                          {formatClockShort(mediaDurationMs)}
+                        </span>
+                        {(videoFileUrl || segments.length > 0 || recapSegments.length > 0) && (
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            style={{ width: 24, height: 24 }}
+                            title="Clear video, subtitles, and timeline"
+                            onClick={handleClearEverything}
+                          >
+                            <Trash2 size={12} color="#FCA5A5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div style={{ fontSize: 11, color: '#94A3B8' }}>
+                      {isUploadingMedia
+                        ? 'Uploading & inspecting with FFprobe…'
+                        : mediaProbe
+                          ? `${mediaProbe.width}×${mediaProbe.height} · ${mediaProbe.fps || 30}fps · ${(mediaProbe.sizeBytes / 1024 / 1024).toFixed(1)} MB`
+                          : 'Import a video above to start AI processing'}
+                    </div>
+                    {videoFileUrl && (
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
                         <button
                           type="button"
-                          className="icon-btn"
-                          style={{ width: 24, height: 24 }}
-                          title="Remove loaded video"
-                          onClick={() => {
-                            if (videoFileUrl.startsWith('blob:')) URL.revokeObjectURL(videoFileUrl);
-                            setVideoFileUrl('');
-                            setVideoFileName('No media loaded');
-                            setIsPlaying(false);
-                            flashToast('Removed video from stage.');
-                          }}
+                          className="btn btn-secondary btn-sm"
+                          style={{ fontSize: 10.5, padding: '5px 8px' }}
+                          disabled={isRunningPipeline}
+                          onClick={() => void handleTranscribeVideoChinese()}
+                          title="Run Step 02 AI Transcription & Khmer Translation"
                         >
-                          <Trash2 size={12} color="#FCA5A5" />
+                          <Mic size={11} color="#9AF2C1" /> Transcribe
                         </button>
-                      )}
-                    </div>
-                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                      {isUploadingMedia
-                        ? 'Uploading & probing with FFmpeg…'
-                        : mediaProbe
-                          ? `${mediaProbe.width}×${mediaProbe.height} · ${mediaProbe.fps || 30}fps · ${mediaProbe.videoCodec || 'video'}/${mediaProbe.audioCodec || 'no-audio'} · ${(mediaProbe.sizeBytes / 1024 / 1024).toFixed(1)} MB`
-                          : `${segments.length} subtitles · ${recapSegments.length} recap scenes`}
-                    </div>
-                    <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        style={{ flex: 1, fontSize: 10.5 }}
-                        disabled={isRunningPipeline || !videoFileUrl}
-                        onClick={() => void handleTranscribeVideoChinese()}
-                        title="Extract 16kHz WAV and transcribe Chinese dialogue with Faster-Whisper"
-                      >
-                        <Mic size={11} /> Chinese ASR
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        style={{ flex: 1, fontSize: 10.5 }}
-                        disabled={isRunningPipeline || !videoFileUrl}
-                        onClick={() => void handleAnalyzeVideoScenes()}
-                        title="Detect real shot cuts and extract JPEG keyframes with FFmpeg"
-                      >
-                        <Film size={11} /> Detect Scenes
-                      </button>
-                    </div>
-                    <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        style={{ flex: 1, fontSize: 10.5 }}
-                        onClick={() => {
-                          setSegments(SAMPLE_DRAMA_SEGMENTS);
-                          setRecapSegments(SAMPLE_DRAMA_RECAP);
-                          if (mediaDurationMs < 1000) setMediaDurationMs(22000);
-                          flashToast('Loaded demo script (import your own video for real rendering).');
-                        }}
-                      >
-                        Load Demo Script
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        style={{ flex: 1, fontSize: 10.5, color: '#FCA5A5' }}
-                        onClick={handleClearEverything}
-                      >
-                        <Trash2 size={11} /> Clear All
-                      </button>
-                    </div>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ fontSize: 10.5, padding: '5px 8px' }}
+                          disabled={isRunningPipeline}
+                          onClick={() => void handleAnalyzeVideoScenes()}
+                          title="Run Step 03 Parallel Audio + Visual Scene Analysis"
+                        >
+                          <Film size={11} color="#BCA6FF" /> Analyze Scenes
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {/* Clean Sleek AI Processing Pipeline Card */}
-                  <div className="kd-pipeline-card" style={{ marginTop: 4 }}>
+                  <div className="kd-pipeline-card" style={{ marginTop: 2 }}>
                     {/* Card Header */}
                     <div
                       style={{
-                        padding: '10px 12px',
+                        padding: '11px 12px',
                         borderBottom: '1px solid rgba(255, 255, 255, 0.07)',
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: 7,
+                        gap: 8,
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                         <span style={{ fontSize: 12.5, fontWeight: 700, color: '#F8FAFC', letterSpacing: '-0.01em' }}>
                           AI Processing Pipeline
                         </span>
-                        <span style={{ fontSize: 11, fontFamily: 'var(--mono)', fontWeight: 600, color: pipelineProgress.percent === 100 ? '#22C55E' : '#94A3B8' }}>
+                        <span style={{ fontSize: 11, fontFamily: 'var(--mono)', fontWeight: 700, color: pipelineProgress.percent === 100 ? '#34D399' : '#9AF2C1' }}>
                           {pipelineProgress.completedCount}/10 · {pipelineProgress.percent}%
                         </span>
+                      </div>
+                      <div className="kd-progress-track">
+                        <div className="kd-progress-fill" style={{ width: `${pipelineProgress.percent}%` }} />
                       </div>
 
                       {/* Run All / Pause / Cancel Controls */}
@@ -3660,15 +3662,43 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     </div>
                     <div>
                       <label className="prop-field-label">Khmer Voice</label>
-                      <select className="select" value={selectedVoice} onChange={(e) => setSelectedVoice(e.target.value)}>
-                        {KHMER_VOICES.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
-                      </select>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7 }}>
+                        {KHMER_VOICES.map((v) => {
+                          const isSelected = selectedVoice === v.id;
+                          const shortName = v.id.includes('Sreymom') ? 'Sreymom' : 'Piseth';
+                          const roleTag = v.id.includes('Sreymom') ? 'Female · Soft' : 'Male · Natural';
+                          return (
+                            <button
+                              key={v.id}
+                              type="button"
+                              className={`kd-voice-card${isSelected ? ' active' : ''}`}
+                              onClick={() => setSelectedVoice(v.id)}
+                            >
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 700, color: isSelected ? '#A7F3D0' : '#F1F5F9' }}>
+                                <Volume2 size={12} color={isSelected ? '#9AF2C1' : '#94A3B8'} />
+                                {shortName}
+                              </span>
+                              <span style={{ fontSize: 10, color: '#94A3B8' }}>{roleTag}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                     <div>
-                      <label className="prop-field-label">Target Duration</label>
-                      <select className="select" value={targetDurationSec} onChange={(e) => setTargetDurationSec(Number(e.target.value))}>
-                        {DURATION_OPTIONS.map((d) => <option key={d.sec} value={d.sec}>{d.label}</option>)}
-                      </select>
+                      <label className="prop-field-label">Target Recap Length</label>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 4 }}>
+                        {DURATION_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.sec}
+                            type="button"
+                            className={`kd-dur-pill${targetDurationSec === opt.sec ? ' active' : ''}`}
+                            onClick={() => setTargetDurationSec(opt.sec)}
+                            title={opt.label}
+                          >
+                            {opt.label.replace(' min', 'm')}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                     <div>
                       <label className="prop-field-label">
