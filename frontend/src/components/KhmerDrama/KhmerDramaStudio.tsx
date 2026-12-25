@@ -480,10 +480,17 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     const tlEl = timelineScrollRef.current;
     if (!tlEl) return;
     const onTimelineWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey && !e.metaKey) return;
-      e.preventDefault();
-      const delta = e.deltaY < 0 ? 0.15 : -0.15;
-      setTimelineZoom((z) => Math.max(0.5, Math.min(3, Number((z + delta).toFixed(2)))));
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 0.15 : -0.15;
+        setTimelineZoom((z) => Math.max(0.5, Math.min(3, Number((z + delta).toFixed(2)))));
+        return;
+      }
+      // Smooth instant horizontal timeline scrolling with normal vertical mouse wheel
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && tlEl.scrollWidth > tlEl.clientWidth) {
+        e.preventDefault();
+        tlEl.scrollLeft += e.deltaY * 1.65;
+      }
     };
     tlEl.addEventListener('wheel', onTimelineWheel, { passive: false });
     return () => tlEl.removeEventListener('wheel', onTimelineWheel);
@@ -733,9 +740,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       .catch(() => {});
   }, [pipelineProjectId]);
 
-  // Decode real PCM audio peaks from synthesized Edge-TTS MP3 narration files for authentic waveforms
+  // Decode real PCM audio peaks for short/medium recaps (<= 24 beats) in small batches
+  // so 120-beat long-form recaps never choke the main thread or spawn 2,880 DOM bars!
   useEffect(() => {
-    const missing = recapSegments.filter((r) => r.audioUrl && !waveformPeaks[r.segment_id]);
+    if (recapSegments.length > 24) return;
+    const missing = recapSegments.filter((r) => r.audioUrl && !waveformPeaks[r.segment_id]).slice(0, 12);
     if (missing.length === 0 || typeof AudioContext === 'undefined') return;
     let cancelled = false;
     const ctx = new AudioContext();
@@ -4618,9 +4627,10 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                           flex: '1 0 84px',
                           minWidth: 84,
                           cursor: timelineTool === 'razor' ? 'crosshair' : 'pointer',
-                          background: thumbUrl
-                            ? `linear-gradient(90deg, rgba(15,23,42,0.72), rgba(30,58,138,0.68)), url(${thumbUrl}) center/cover`
-                            : 'linear-gradient(90deg, #4F46E5, #3B82F6)',
+                          background:
+                            thumbUrl && recapSegments.length <= 24
+                              ? `linear-gradient(90deg, rgba(15,23,42,0.72), rgba(30,58,138,0.68)), url(${thumbUrl}) center/cover`
+                              : 'linear-gradient(90deg, #4338CA, #2563EB)',
                           color: '#FFFFFF',
                         }}
                       >
@@ -4660,7 +4670,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                         }}
                         style={{ flex: '1 0 84px', minWidth: 84, background: 'linear-gradient(90deg, #0D9488, #059669)', color: '#ECFDF5' }}
                       >
-                        {realPeaks && (
+                        {realPeaks && recapSegments.length <= 24 ? (
                           <span
                             aria-hidden="true"
                             style={{
@@ -4685,6 +4695,8 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                               />
                             ))}
                           </span>
+                        ) : (
+                          <span aria-hidden="true" className="kd-waveform-bg" />
                         )}
                         <span
                           style={{
@@ -4692,12 +4704,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                             zIndex: 1,
                             padding: '1px 7px',
                             borderRadius: 99,
-                            background: 'rgba(6, 18, 16, 0.58)',
-                            backdropFilter: 'blur(4px)',
+                            background: 'rgba(6, 18, 16, 0.72)',
                             fontSize: 10.5,
                           }}
                         >
-                          Narration {i + 1} {realPeaks ? '● PCM' : r.audioUrl ? '· decoding…' : '· ready'}
+                          Narration {i + 1} {realPeaks || r.audioUrl ? '● PCM' : '· ready'}
                         </span>
                         <button
                           type="button"
