@@ -24,9 +24,9 @@
   --radius-sm: 9px;
   --radius-md: 14px;
   --radius-lg: 20px;
-  --display: 'Space Grotesk', 'Sora', 'Khmer OS Siemreap', 'Kantumruy Pro', 'Siemreap', system-ui, sans-serif;
-  --sans: 'Plus Jakarta Sans', 'Outfit', 'Khmer OS Siemreap', 'Kantumruy Pro', 'Khmer OS Battambang', 'Battambang', 'Inter', system-ui, -apple-system, sans-serif;
-  --mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
+  --display: 'Space Grotesk', 'Sora', 'Noto Sans Khmer', 'Kantumruy Pro', 'Battambang', 'Khmer OS Siemreap', system-ui, sans-serif;
+  --sans: 'Plus Jakarta Sans', 'Outfit', 'Noto Sans Khmer', 'Kantumruy Pro', 'Battambang', 'Khmer OS Siemreap', 'Inter', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, 'Noto Sans Khmer', 'Microsoft YaHei', monospace;
 }
 
 * {
@@ -45,7 +45,8 @@ body,
   font-family: var(--sans);
   font-size: 13.5px;
   line-height: 1.5;
-  letter-spacing: -0.006em;
+  letter-spacing: 0;
+  font-feature-settings: "kern" 1, "liga" 1, "ccmp" 1, "mark" 1, "mkmk" 1;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -55,7 +56,7 @@ h2,
 h3,
 .display-title {
   font-family: var(--display);
-  letter-spacing: -0.03em;
+  letter-spacing: 0;
 }
 
 .gradient-text {

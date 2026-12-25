@@ -2029,34 +2029,65 @@ function formatAssTime(sec: number): string {
   return `${h}:${m}:${s}.${cs}`;
 }
 
+/**
+ * Splits Khmer text on real Khmer word/grapheme boundaries (never splitting a consonant
+ * from its Coeng ្ U+17D2 subscript or dependent vowels U+17B6–U+17DD, which would render
+ * dotted-circle ◌ / broken glyphs in ASS/libass).
+ */
+function segmentKhmerTokensSafe(text: string): string[] {
+  const clean = text.replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  try {
+    const Seg = (Intl as unknown as {
+      Segmenter?: new (
+        locale: string,
+        opts: { granularity: 'word' | 'grapheme' }
+      ) => { segment(input: string): Iterable<{ segment: string }> };
+    }).Segmenter;
+    if (Seg) {
+      const seg = new Seg('km', { granularity: 'word' });
+      const raw: string[] = [];
+      for (const item of seg.segment(clean)) {
+        raw.push(item.segment);
+      }
+      // Guard: if any piece starts with Khmer dependent vowel/sign/coeng or previous ends with coeng \u17D2, merge it
+      const merged: string[] = [];
+      for (const part of raw) {
+        if (
+          merged.length > 0 &&
+          (/^[\u17B6-\u17DD\u200B\u200C\u200D]/.test(part) || /\u17D2$/.test(merged[merged.length - 1]!))
+        ) {
+          merged[merged.length - 1] += part;
+        } else {
+          merged.push(part);
+        }
+      }
+      if (merged.length > 0) return merged;
+    }
+  } catch {
+    // fallback below
+  }
+  return clean.split(/(\s+)/);
+}
+
 function wrapKhmerCaptionLines(text: string, maxCharsPerLine: number): string {
   const clean = text.replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim();
   if (clean.length <= maxCharsPerLine) return clean;
-  const words = clean.split(' ');
+  const tokens = segmentKhmerTokensSafe(clean);
   const lines: string[] = [];
   let cur = '';
-  for (const w of words) {
+  for (const tok of tokens) {
     if (!cur) {
-      cur = w;
-    } else if ((cur + ' ' + w).length <= maxCharsPerLine) {
-      cur += ' ' + w;
+      cur = tok.trimStart();
+    } else if ((cur + tok).length <= maxCharsPerLine) {
+      cur += tok;
     } else {
-      lines.push(cur);
-      cur = w;
+      lines.push(cur.trim());
+      cur = tok.trimStart();
     }
   }
-  if (cur) lines.push(cur);
-  // If Khmer text has few spaces and a line is still long, split gently at half-way
-  const finalLines: string[] = [];
-  for (const ln of lines) {
-    if (ln.length > maxCharsPerLine * 1.45) {
-      const mid = Math.floor(ln.length / 2);
-      finalLines.push(ln.slice(0, mid), ln.slice(mid));
-    } else {
-      finalLines.push(ln);
-    }
-  }
-  return finalLines.slice(0, 3).join('\\N');
+  if (cur.trim()) lines.push(cur.trim());
+  return lines.slice(0, 3).join('\\N');
 }
 
 function writeBurnInKhmerAssFile(params: {
@@ -2105,7 +2136,8 @@ function writeBurnInKhmerAssFile(params: {
       return `Dialogue: 0,${formatAssTime(c.startSec)},${formatAssTime(c.endSec)},KhmerRecap,,0,0,0,,{\\fad(120,120)}${safeTxt}`;
     });
 
-  fs.writeFileSync(params.filePath, [...header, ...events].join('\n'), 'utf8');
+  // Include UTF-8 BOM so Windows libass/DirectWrite & players always decode Khmer UTF-8 accurately
+  fs.writeFileSync(params.filePath, `\uFEFF${[...header, ...events].join('\n')}`, 'utf8');
 }
 
 function escapeFfmpegAssPath(filePath: string): string {

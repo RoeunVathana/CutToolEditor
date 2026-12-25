@@ -2180,8 +2180,56 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     flashToast('Batch queue completed!');
   };
 
+  const segmentKhmerWords = (input: string): string[] => {
+    const clean = input.trim();
+    if (!clean) return [];
+    try {
+      const Seg = (Intl as unknown as {
+        Segmenter?: new (
+          locale: string,
+          opts: { granularity: 'word' | 'grapheme' }
+        ) => { segment(s: string): Iterable<{ segment: string; isWordLike?: boolean }> };
+      }).Segmenter;
+      if (Seg) {
+        const seg = new Seg('km', { granularity: 'word' });
+        const raw: string[] = [];
+        for (const item of seg.segment(clean)) {
+          const piece = item.segment.trim();
+          if (!piece || /^[។៕៖ៗ,.;:!?'"()[\]]+$/.test(piece)) continue;
+          if (
+            raw.length > 0 &&
+            (/^[\u17B6-\u17DD]/.test(piece) || /\u17D2$/.test(raw[raw.length - 1]!))
+          ) {
+            raw[raw.length - 1] += piece;
+          } else {
+            raw.push(piece);
+          }
+        }
+        if (raw.length > 0) return raw;
+      }
+    } catch {
+      // fallback below
+    }
+    return clean.split(/\s+/).filter(Boolean);
+  };
+
+  const sliceKhmerSafe = (input: string, maxChars: number): string => {
+    const clean = input.trim();
+    if (clean.length <= maxChars) return clean;
+    const words = segmentKhmerWords(clean);
+    let out = '';
+    for (const w of words) {
+      const next = out ? `${out}${/[\u1780-\u17FF]$/.test(out) && /^[\u1780-\u17FF]/.test(w) ? '' : ' '}${w}` : w;
+      if (next.length > maxChars && out) break;
+      out = next;
+    }
+    return (out || clean.slice(0, maxChars)).replace(/[\u17D2]+$/, '').trim();
+  };
+
   const downloadTextFile = (content: string, filename: string, mime = 'text/plain;charset=utf-8') => {
-    const blob = new Blob([content], { type: mime });
+    // Prepend UTF-8 BOM for .srt/.ass/.vtt so Windows apps (CapCut/VLC/Notepad) never mangle Khmer Unicode
+    const needsBom = /\.(srt|ass|vtt)$/i.test(filename) && !content.startsWith('\uFEFF');
+    const blob = new Blob([needsBom ? `\uFEFF${content}` : content], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -2510,9 +2558,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           const boxY = targetH - boxH - 36;
           ctx.fillRect(32, boxY, targetW - 64, boxH);
           ctx.fillStyle = '#FFFFFF';
-          ctx.font = '600 24px "Noto Sans Khmer", sans-serif';
+          ctx.font = '600 24px "Noto Sans Khmer", "Kantumruy Pro", sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText(caption.slice(0, 68), targetW / 2, boxY + 52);
+          ctx.fillText(sliceKhmerSafe(caption, 68), targetW / 2, boxY + 52);
         }
 
         await new Promise((r) => setTimeout(r, 33));
@@ -2565,7 +2613,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         startSec: Number(cursorSec.toFixed(1)),
         durationSec: dur,
         color: '#10B981',
-        label: beat.narration_km.slice(0, 36),
+        label: sliceKhmerSafe(beat.narration_km, 36),
         mediaUrl: beat.audioUrl,
         volume: 100,
       });
@@ -4617,8 +4665,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       fontSize: aspectRatio === '9:16' ? Math.max(10, subtitleFontSize - 1) : subtitleFontSize,
                       fontWeight: 600,
                       textAlign: 'center',
-                      lineHeight: 1.48,
-                      fontFamily: "'Noto Sans Khmer', var(--sans)",
+                      lineHeight: 1.52,
+                      letterSpacing: 0,
+                      fontFamily: "'Noto Sans Khmer', 'Kantumruy Pro', 'Battambang', sans-serif",
                     }}
                   >
                     {liveCaptionText}
@@ -5348,7 +5397,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       style={{ fontSize: 10, padding: '3px 4px' }}
                       onClick={() => {
                         const cur = activeRecapBeat.narration_km.trim();
-                        const shorter = cur.length > 48 ? `${cur.slice(0, Math.round(cur.length * 0.72)).trim()}។` : cur;
+                        const shorter = cur.length > 48 ? `${sliceKhmerSafe(cur, Math.round(cur.length * 0.72)).replace(/។+$/, '')}។` : cur;
                         updateRecapWithUndo((prev) =>
                           prev.map((r) => (r.segment_id === activeRecapBeat.segment_id ? { ...r, narration_km: shorter } : r))
                         );
@@ -5519,10 +5568,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       Click any word to hear AI say it ({(activeRecapBeat.voice || resolvedDefaultVoice).includes('Sreymom') ? '♀ Sreymom' : '♂ Piseth'}):
                     </div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, maxHeight: 96, overflowY: 'auto' }}>
-                      {activeRecapBeat.narration_km
-                        .split(/\s+/)
-                        .map((w) => w.trim())
-                        .filter(Boolean)
+                      {segmentKhmerWords(activeRecapBeat.narration_km)
                         .slice(0, 48)
                         .map((token, tIdx) => {
                           const hasAlert = /[\u4E00-\u9FFF\u0E00-\u0E7F]|[A-Za-z]{2,}|\d/.test(token);
@@ -5544,8 +5590,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                                 gap: 3,
                                 padding: '2px 7px',
                                 borderRadius: 6,
-                                fontSize: 11,
-                                fontFamily: "'Noto Sans Khmer', var(--sans)",
+                                fontSize: 11.5,
+                                letterSpacing: 0,
+                                fontFamily: "'Noto Sans Khmer', 'Kantumruy Pro', sans-serif",
                                 cursor: 'pointer',
                                 background: isSayingThis
                                   ? 'rgba(154, 242, 193, 0.28)'
