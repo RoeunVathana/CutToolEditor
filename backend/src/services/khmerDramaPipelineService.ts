@@ -903,6 +903,23 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       return { startSec, durationSec: durSec, windowEndSec };
     });
 
+    const renderAspect = req.aspectRatio || '16:9';
+    const renderBgm = req.bgmDuckPercent ?? 0;
+    const renderSignature = crypto
+      .createHash('sha1')
+      .update(
+        JSON.stringify({
+          aspectRatio: renderAspect,
+          resolution: '720p',
+          bgmDuckPercent: renderBgm,
+          chineseTextRemoval: req.chineseTextRemoval || { mode: 'off' },
+          beats: beats.map((b) => [b.segment_id, b.narration_km, b.source_start_ms]),
+          audios: narrationAudioUrls,
+        })
+      )
+      .digest('hex')
+      .slice(0, 16);
+
     const rendered = await renderKhmerDramaMp4({
       title: `${safeId}-preview`,
       ...(req.sourceVideoUrl ? { sourceVideoUrl: req.sourceVideoUrl } : {}),
@@ -910,9 +927,9 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       ...(recapCutClips.length > 0 ? { recapCutClips } : {}),
       ...(burnCaptions.length > 0 ? { burnCaptions } : {}),
       ...(req.chineseTextRemoval ? { chineseTextRemoval: req.chineseTextRemoval } : {}),
-      aspectRatio: req.aspectRatio || '16:9',
+      aspectRatio: renderAspect,
       resolution: '720p',
-      bgmDuckPercent: req.bgmDuckPercent ?? 0,
+      bgmDuckPercent: renderBgm,
     });
     const previewPath = path.join(dir, 'preview.mp4');
     fs.copyFileSync(rendered.outputPath, previewPath);
@@ -932,14 +949,14 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       summary: `Recap preview ready: preview.mp4 (${prevProbe.width}×${prevProbe.height} · ${prevProbe.durationSec}s cut recap)`,
       durationMs: elapsedMs(),
       updatedAt: now,
-      data: { previewUrl: `${urlBase}/preview.mp4`, probe: prevProbe },
+      data: { previewUrl: `${urlBase}/preview.mp4`, probe: prevProbe, renderSignature },
     };
     saveManifestStep(safeId, art);
     return art;
   }
 
   if (req.step === 10) {
-    // 10. Export Final Video -> final.mp4 (TRUE AI Story Recap synced to exact evidence_ids & fresh Khmer voices!)
+    // 10. Export Final Video -> final.mp4 (reuses verified Step 09 preview.mp4 in <1s when render settings match!)
     const approvedPath = path.join(dir, 'approved_script.json');
     let beats: RecapSegmentPlan[] = Array.isArray(req.recapSegments) ? req.recapSegments : [];
     if (beats.length === 0 && fs.existsSync(approvedPath)) {
@@ -953,43 +970,71 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     const narrationAudioUrls = beatAudios.map((b) => b.audioUrl);
     const trMap = loadTranscriptMap();
 
-    // Build exact per-beat dynamic multi-shot cuts + burned-in Noto Sans Khmer captions synced to measured audio!
-    let capCursor10 = 0;
-    const burnCaptions10: Array<{ startSec: number; endSec: number; text: string }> = [];
-    const recapCutClips = beats.map((b, idx) => {
-      const audioInfo = beatAudios[idx];
-      const durSec =
-        audioInfo?.durationSec && audioInfo.durationSec > 0.5
-          ? audioInfo.durationSec
-          : Math.max(2.5, (b.estimated_duration_ms || 4500) / 1000);
-      const startSec = resolveExactBeatSourceStartMs(b, idx, trMap) / 1000;
-      const windowEndSec = Math.max(
-        startSec + durSec,
-        (b.source_end_ms ?? b.source_clips[0]?.end_ms ?? Math.round((startSec + durSec) * 1000)) / 1000
-      );
-      burnCaptions10.push({
-        startSec: Number(capCursor10.toFixed(2)),
-        endSec: Number((capCursor10 + durSec).toFixed(2)),
-        text: b.narration_km,
-      });
-      capCursor10 += durSec;
-      return { startSec, durationSec: durSec, windowEndSec };
-    });
+    const exportAspect = req.aspectRatio || '16:9';
+    const exportRes = req.resolution || '720p';
+    const exportBgm = req.bgmDuckPercent ?? 0;
+    const exportSignature = crypto
+      .createHash('sha1')
+      .update(
+        JSON.stringify({
+          aspectRatio: exportAspect,
+          resolution: exportRes,
+          bgmDuckPercent: exportBgm,
+          chineseTextRemoval: req.chineseTextRemoval || { mode: 'off' },
+          beats: beats.map((b) => [b.segment_id, b.narration_km, b.source_start_ms]),
+          audios: narrationAudioUrls,
+        })
+      )
+      .digest('hex')
+      .slice(0, 16);
 
-    const rendered = await renderKhmerDramaMp4({
-      title: req.title || safeId,
-      ...(req.sourceVideoUrl ? { sourceVideoUrl: req.sourceVideoUrl } : {}),
-      narrationAudioUrls,
-      ...(recapCutClips.length > 0 ? { recapCutClips } : {}),
-      ...(burnCaptions10.length > 0 ? { burnCaptions: burnCaptions10 } : {}),
-      ...(req.chineseTextRemoval ? { chineseTextRemoval: req.chineseTextRemoval } : {}),
-      aspectRatio: req.aspectRatio || '9:16',
-      resolution: req.resolution || '720p',
-      bgmDuckPercent: req.bgmDuckPercent ?? 0,
-    });
-
+    const previewPath = path.join(dir, 'preview.mp4');
     const finalMp4Path = path.join(dir, 'final.mp4');
-    fs.copyFileSync(rendered.outputPath, finalMp4Path);
+    const { manifest: currentManifest } = getProjectPipelineManifest(safeId);
+    const step9Sig = (currentManifest['9']?.data as { renderSignature?: string } | undefined)?.renderSignature;
+
+    let videoCodecUsed = 'libx264';
+    if (fs.existsSync(previewPath) && step9Sig && step9Sig === exportSignature) {
+      // Instant zero-loss promotion of verified preview.mp4 -> final.mp4 (0.2s instead of re-rendering 200s!)
+      fs.copyFileSync(previewPath, finalMp4Path);
+    } else {
+      let capCursor10 = 0;
+      const burnCaptions10: Array<{ startSec: number; endSec: number; text: string }> = [];
+      const recapCutClips = beats.map((b, idx) => {
+        const audioInfo = beatAudios[idx];
+        const durSec =
+          audioInfo?.durationSec && audioInfo.durationSec > 0.5
+            ? audioInfo.durationSec
+            : Math.max(2.5, (b.estimated_duration_ms || 4500) / 1000);
+        const startSec = resolveExactBeatSourceStartMs(b, idx, trMap) / 1000;
+        const windowEndSec = Math.max(
+          startSec + durSec,
+          (b.source_end_ms ?? b.source_clips[0]?.end_ms ?? Math.round((startSec + durSec) * 1000)) / 1000
+        );
+        burnCaptions10.push({
+          startSec: Number(capCursor10.toFixed(2)),
+          endSec: Number((capCursor10 + durSec).toFixed(2)),
+          text: b.narration_km,
+        });
+        capCursor10 += durSec;
+        return { startSec, durationSec: durSec, windowEndSec };
+      });
+
+      const rendered = await renderKhmerDramaMp4({
+        title: req.title || safeId,
+        ...(req.sourceVideoUrl ? { sourceVideoUrl: req.sourceVideoUrl } : {}),
+        narrationAudioUrls,
+        ...(recapCutClips.length > 0 ? { recapCutClips } : {}),
+        ...(burnCaptions10.length > 0 ? { burnCaptions: burnCaptions10 } : {}),
+        ...(req.chineseTextRemoval ? { chineseTextRemoval: req.chineseTextRemoval } : {}),
+        aspectRatio: exportAspect,
+        resolution: exportRes,
+        bgmDuckPercent: exportBgm,
+      });
+      videoCodecUsed = rendered.videoCodecUsed;
+      fs.copyFileSync(rendered.outputPath, finalMp4Path);
+    }
+
     const finalProbe = await probeMediaWithFfmpeg(finalMp4Path);
     if (finalProbe.sizeBytes < 10000 || finalProbe.durationSec < 0.5 || !finalProbe.hasAudio) {
       throw new Error('Step 10 failed output validation: final.mp4 is corrupted or missing audio/video.');
@@ -1032,7 +1077,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       status: 'completed',
       artifactVersionId: makeVersionId(10, `${finalProbe.sizeBytes}|${finalProbe.durationSec}`),
       provider: 'ffmpeg-recap-export',
-      model: `${rendered.videoCodecUsed}+aac`,
+      model: `${videoCodecUsed}+aac`,
       outputFiles: outFiles,
       outputUrls: outUrls,
       summary: `Exported final.mp4 (${(finalProbe.sizeBytes / 1024 / 1024).toFixed(2)} MB · ${finalProbe.width}×${finalProbe.height} · ${finalProbe.videoCodec}/${finalProbe.audioCodec}) + final.srt / WAV / JSON`,
