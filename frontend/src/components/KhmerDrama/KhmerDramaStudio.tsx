@@ -332,6 +332,12 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const [timelineZoom, setTimelineZoom] = useState<number>(1);
   const [timelineTool, setTimelineTool] = useState<'select' | 'razor'>('select');
   const [timelineMarkers, setTimelineMarkers] = useState<number[]>([]);
+  const [selectedTimelineItem, setSelectedTimelineItem] = useState<{
+    kind: 'video' | 'narration' | 'bgm' | 'subtitle';
+    id: string | number;
+  } | null>(null);
+  const [selectedSubIds, setSelectedSubIds] = useState<number[]>([]);
+  const [bgmTrackRemoved, setBgmTrackRemoved] = useState<boolean>(false);
   const [showShortcutsModal, setShowShortcutsModal] = useState<boolean>(false);
   const [geminiKeyInput, setGeminiKeyInput] = useState<string>('');
   const [isSavingGeminiKey, setIsSavingGeminiKey] = useState<boolean>(false);
@@ -892,6 +898,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         setRecapDurationMs(0);
         setDetectedContentType('');
         setLastRenderedMp4(null);
+        setBgmTrackRemoved(false);
+        setSelectedTimelineItem(null);
+        setSelectedSubIds([]);
         setPlayheadMs(0);
         setPipelineSteps(createInitialPipelineState());
         setPipelineProjectId(`drama-${Date.now().toString(36)}`);
@@ -1184,6 +1193,73 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     setRecapSegments((prev) => [...prev, newBeat]);
     setRightTab('script');
     flashToast(`Added Scene ${idx} beat`);
+  };
+
+  const handleDeleteSelectedItem = () => {
+    if (selectedSubIds.length > 0) {
+      const toRemove = new Set(selectedSubIds);
+      setSegments((prev) => prev.filter((s) => !toRemove.has(s.id)));
+      setSelectedSubIds([]);
+      flashToast(`Deleted ${toRemove.size} selected subtitle(s).`);
+      return;
+    }
+    if (selectedTimelineItem) {
+      if (selectedTimelineItem.kind === 'video') {
+        handleDeleteBeatById(String(selectedTimelineItem.id));
+        setSelectedTimelineItem(null);
+        return;
+      }
+      if (selectedTimelineItem.kind === 'narration') {
+        const segId = String(selectedTimelineItem.id);
+        setRecapSegments((prev) =>
+          prev.map((r) => (r.segment_id === segId ? { ...r, audioUrl: undefined } : r))
+        );
+        setWaveformPeaks((prev) => {
+          const next = { ...prev };
+          delete next[segId];
+          return next;
+        });
+        setSelectedTimelineItem(null);
+        flashToast(`Removed narration audio from ${segId}.`);
+        return;
+      }
+      if (selectedTimelineItem.kind === 'bgm') {
+        setBgmTrackRemoved(true);
+        setBgmDuckPercent(0);
+        setSelectedTimelineItem(null);
+        flashToast('Deleted BG Audio / Source Audio container.');
+        return;
+      }
+      if (selectedTimelineItem.kind === 'subtitle') {
+        handleDeleteSubtitleById(Number(selectedTimelineItem.id));
+        setSelectedTimelineItem(null);
+        return;
+      }
+    }
+    handleDeleteActiveBeat();
+  };
+
+  const handleRemoveVideoContainer = () => {
+    setIsPlaying(false);
+    if (videoRef.current) videoRef.current.pause();
+    if (compareSourceVideoRef.current) compareSourceVideoRef.current.pause();
+    if (videoFileUrl.startsWith('blob:')) {
+      try {
+        URL.revokeObjectURL(videoFileUrl);
+      } catch {
+        // ignore
+      }
+    }
+    setVideoFileUrl('');
+    setPreviewVideoUrl('');
+    setPreviewModeSource('source');
+    setVideoFileName('No video imported yet');
+    setMediaProbe(null);
+    setVideoThumbs([]);
+    setRecapDurationMs(0);
+    setMediaDurationMs(0);
+    setPlayheadMs(0);
+    flashToast('Deleted video container from preview.');
   };
 
   const handleDeleteActiveBeat = () => {
@@ -1696,7 +1772,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         seekToMs(mediaDurationMs);
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
-        handleDeleteActiveBeat();
+        handleDeleteSelectedItem();
       } else if (mod && key === 'z' && !e.shiftKey) {
         e.preventDefault();
         const prevSnap = scriptHistoryPast[scriptHistoryPast.length - 1];
@@ -1768,6 +1844,12 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     setLastRenderedMp4(null);
     setSegments([]);
     setRecapSegments([]);
+    setSelectedTimelineItem(null);
+    setSelectedSubIds([]);
+    setBgmTrackRemoved(false);
+    setPreviewVideoUrl('');
+    setPreviewModeSource('source');
+    setRecapDurationMs(0);
     setPipelineSteps(createInitialPipelineState());
     setPipelineProjectId(`drama-${Date.now().toString(36)}`);
     setMediaDurationMs(0);
@@ -2676,6 +2758,50 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     </button>
                   </div>
 
+                  <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ flex: 1, fontSize: 10 }}
+                      onClick={() => {
+                        if (selectedSubIds.length === segments.length && segments.length > 0) {
+                          setSelectedSubIds([]);
+                        } else {
+                          setSelectedSubIds(segments.map((s) => s.id));
+                        }
+                      }}
+                    >
+                      {selectedSubIds.length === segments.length && segments.length > 0 ? 'Unselect All' : 'Select All'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ flex: 1, fontSize: 10, color: '#FCA5A5' }}
+                      disabled={selectedSubIds.length === 0}
+                      onClick={() => {
+                        const toRemove = new Set(selectedSubIds);
+                        setSegments((prev) => prev.filter((s) => !toRemove.has(s.id)));
+                        setSelectedSubIds([]);
+                        flashToast(`Deleted ${toRemove.size} selected subtitle(s).`);
+                      }}
+                    >
+                      <Trash2 size={10} /> Del ({selectedSubIds.length})
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ fontSize: 10, color: '#F87171', padding: '3px 6px' }}
+                      disabled={segments.length === 0}
+                      onClick={() => {
+                        setSegments([]);
+                        setSelectedSubIds([]);
+                        flashToast('Cleared all subtitles.');
+                      }}
+                    >
+                      Clear
+                    </button>
+                  </div>
+
                   {segments
                     .filter((s) => {
                       const q = subSearch.trim().toLowerCase();
@@ -2683,10 +2809,34 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     })
                     .map((seg) => {
                       const fit = computeAudioDurationFit(seg.end_ms - seg.start_ms, Math.max(1000, seg.translated_text.length * 65));
+                      const isSubSelected = selectedSubIds.includes(seg.id);
                       return (
-                        <div key={seg.id} className="studio-card" style={{ padding: 9, display: 'flex', flexDirection: 'column', gap: 5 }}>
+                        <div
+                          key={seg.id}
+                          className="studio-card"
+                          style={{
+                            padding: 9,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 5,
+                            borderColor: isSubSelected ? 'rgba(154, 242, 193, 0.7)' : undefined,
+                          }}
+                        >
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10, fontFamily: 'var(--mono)' }}>
-                            <span style={{ color: '#9AF2C1' }}>#{seg.id} · {formatClockShort(seg.start_ms)}</span>
+                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: '#9AF2C1', cursor: 'pointer' }}>
+                              <input
+                                type="checkbox"
+                                checked={isSubSelected}
+                                onChange={(e) => {
+                                  setSelectedSubIds((prev) =>
+                                    e.target.checked
+                                      ? [...prev, seg.id]
+                                      : prev.filter((id) => id !== seg.id)
+                                  );
+                                }}
+                              />
+                              #{seg.id} · {formatClockShort(seg.start_ms)}
+                            </label>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                               <span style={{ color: seg.status === 'valid' ? '#8DE9B8' : '#F4C56B' }}>
                                 {seg.status === 'valid' ? '✓' : '⚠'} {fit.atempo}x
@@ -3118,6 +3268,35 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   </div>
                 )}
               </div>
+
+              {/* Floating Delete Video Container button right on the Preview Monitor */}
+              {(videoFileUrl || previewVideoUrl) && (
+                <button
+                  type="button"
+                  onClick={handleRemoveVideoContainer}
+                  title="Delete video container from stage"
+                  style={{
+                    position: 'absolute',
+                    top: 10,
+                    right: 10,
+                    zIndex: 8,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    padding: '4px 9px',
+                    borderRadius: 8,
+                    background: 'rgba(15, 23, 42, 0.82)',
+                    backdropFilter: 'blur(8px)',
+                    border: '1px solid rgba(248, 113, 113, 0.45)',
+                    color: '#FCA5A5',
+                    fontSize: 10.5,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <Trash2 size={12} /> Delete Video
+                </button>
+              )}
 
               {/* Khmer Subtitle Overlay (hidden while Step 02/04 is running or stale) */}
               {!mutedTracks.subtitles &&
@@ -3731,8 +3910,8 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 7px', fontSize: 11 }} onClick={handleAddRecapBeat}>
               <Plus size={12} color="#9AF2C1" /> + Scene
             </button>
-            <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 7px', fontSize: 11, color: '#FCA5A5' }} onClick={handleDeleteActiveBeat} title="Delete Scene (Del)">
-              <Trash2 size={12} /> Delete
+            <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 7px', fontSize: 11, color: '#FCA5A5' }} onClick={handleDeleteSelectedItem} title="Delete selected container / clip (Del)">
+              <Trash2 size={12} /> Delete{selectedSubIds.length > 0 ? ` (${selectedSubIds.length})` : selectedTimelineItem ? ` ${selectedTimelineItem.kind}` : ''}
             </button>
             <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '4px 7px', fontSize: 11, color: '#F87171' }} onClick={handleClearEverything} title="Delete all scenes, narration, subtitles & video">
               <X size={12} /> Clear All
@@ -3869,10 +4048,16 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     return (
                       <div
                         key={r.segment_id}
-                        className={`kd-clip-bar${activeRecapBeat?.segment_id === r.segment_id ? ' is-active' : ''}`}
+                        className={`kd-clip-bar${
+                          (selectedTimelineItem?.kind === 'video' && selectedTimelineItem.id === r.segment_id) ||
+                          activeRecapBeat?.segment_id === r.segment_id
+                            ? ' is-active'
+                            : ''
+                        }`}
                         onPointerDown={(ev) => ev.stopPropagation()}
                         onClick={(ev) => {
                           ev.stopPropagation();
+                          setSelectedTimelineItem({ kind: 'video', id: r.segment_id });
                           seekToMs(r.source_clips[0]?.start_ms ?? i * 4000);
                           if (timelineTool === 'razor') {
                             handleSplitActiveBeat(r);
@@ -3912,10 +4097,17 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 {track.key === 'narration' &&
                   recapSegments.map((r, i) => {
                     const realPeaks = waveformPeaks[r.segment_id];
+                    const isNarSel =
+                      selectedTimelineItem?.kind === 'narration' && selectedTimelineItem.id === r.segment_id;
                     return (
                       <div
                         key={`nar-${r.segment_id}`}
-                        className="kd-clip-bar"
+                        className={`kd-clip-bar${isNarSel ? ' is-active' : ''}`}
+                        onPointerDown={(ev) => ev.stopPropagation()}
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          setSelectedTimelineItem({ kind: 'narration', id: r.segment_id });
+                        }}
                         style={{ flex: 1, background: 'linear-gradient(90deg, #0D9488, #059669)', color: '#ECFDF5' }}
                       >
                         {realPeaks && (
@@ -3957,17 +4149,61 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                         >
                           Narration {i + 1} {realPeaks ? '● PCM' : r.audioUrl ? '· decoding…' : '· ready'}
                         </span>
+                        <button
+                          type="button"
+                          onPointerDown={(ev) => ev.stopPropagation()}
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            setRecapSegments((prev) =>
+                              prev.map((it) => (it.segment_id === r.segment_id ? { ...it, audioUrl: undefined } : it))
+                            );
+                            setWaveformPeaks((prev) => {
+                              const next = { ...prev };
+                              delete next[r.segment_id];
+                              return next;
+                            });
+                            flashToast(`Removed narration audio ${i + 1}`);
+                          }}
+                          title="Delete narration audio"
+                          style={{ position: 'relative', zIndex: 2, width: 16, height: 16, borderRadius: 999, background: 'rgba(15,18,28,0.65)', color: '#FCA5A5', display: 'grid', placeItems: 'center' }}
+                        >
+                          <X size={10} />
+                        </button>
                       </div>
                     );
                   })}
 
-                {track.key === 'bgm' && (
-                  <div className="kd-clip-bar" style={{ flex: 1, height: 26, background: videoFileUrl ? 'linear-gradient(90deg, #6D28D9, #5B21B6)' : 'rgba(255,255,255,0.04)', color: videoFileUrl ? '#F3E8FF' : '#94A3B8', justifyContent: 'center' }}>
+                {track.key === 'bgm' && !bgmTrackRemoved && (
+                  <div
+                    className={`kd-clip-bar${selectedTimelineItem?.kind === 'bgm' ? ' is-active' : ''}`}
+                    onPointerDown={(ev) => ev.stopPropagation()}
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      setSelectedTimelineItem({ kind: 'bgm', id: 'bgm-main' });
+                    }}
+                    style={{ flex: 1, height: 26, background: videoFileUrl ? 'linear-gradient(90deg, #6D28D9, #5B21B6)' : 'rgba(255,255,255,0.04)', color: videoFileUrl ? '#F3E8FF' : '#94A3B8', justifyContent: 'space-between' }}
+                  >
                     <span style={{ position: 'relative', zIndex: 1 }}>
                       {videoFileUrl
-                        ? `Source Video Audio · FFmpeg Ducked (${bgmDuckPercent}%)`
+                        ? `Source Video Audio · ${bgmDuckPercent === 0 ? 'Muted (0%)' : `Ducked (${bgmDuckPercent}%)`}`
                         : 'Import a video to load source audio track'}
                     </span>
+                    {videoFileUrl && (
+                      <button
+                        type="button"
+                        onPointerDown={(ev) => ev.stopPropagation()}
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          setBgmTrackRemoved(true);
+                          setBgmDuckPercent(0);
+                          flashToast('Deleted BG Audio container.');
+                        }}
+                        title="Delete BG Audio container"
+                        style={{ width: 16, height: 16, borderRadius: 999, background: 'rgba(15,18,28,0.65)', color: '#FCA5A5', display: 'grid', placeItems: 'center' }}
+                      >
+                        <X size={10} />
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -3975,10 +4211,22 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   segments.slice(0, 24).map((s, i) => (
                     <div
                       key={s.id}
-                      className={`kd-clip-bar${activeSubtitle?.id === s.id ? ' is-active' : ''}`}
+                      className={`kd-clip-bar${
+                        (selectedTimelineItem?.kind === 'subtitle' && selectedTimelineItem.id === s.id) ||
+                        selectedSubIds.includes(s.id) ||
+                        activeSubtitle?.id === s.id
+                          ? ' is-active'
+                          : ''
+                      }`}
                       onPointerDown={(ev) => ev.stopPropagation()}
                       onClick={(ev) => {
                         ev.stopPropagation();
+                        setSelectedTimelineItem({ kind: 'subtitle', id: s.id });
+                        if (ev.ctrlKey || ev.metaKey || ev.shiftKey) {
+                          setSelectedSubIds((prev) =>
+                            prev.includes(s.id) ? prev.filter((id) => id !== s.id) : [...prev, s.id]
+                          );
+                        }
                         seekToMs(s.start_ms);
                         setLeftTab('subtitles');
                       }}
