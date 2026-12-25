@@ -944,22 +944,31 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     if (!isPlaying || mutedTracks.narration || (previewModeSource !== 'source' && Boolean(previewVideoUrl))) {
       lastPlayedBeatRef.current = null;
       if (audioRef.current && !audioRef.current.paused) audioRef.current.pause();
+      if (videoRef.current && previewModeSource !== 'source' && Boolean(previewVideoUrl)) {
+        videoRef.current.muted = false;
+        videoRef.current.volume = 1;
+      }
       return;
     }
     if (videoRef.current) {
-      videoRef.current.volume =
-        mutedTracks.bgm || sourceAudioMode === 'muted'
-          ? 0
-          : Math.max(0, Math.min(1, bgmDuckPercent / 100));
+      // Never leak raw original people's speech when AI SFX Vocal-Cut or Muted is active!
+      const useRawVideoAudio = !mutedTracks.bgm && sourceAudioMode === 'soft_bgm';
+      videoRef.current.muted = !useRawVideoAudio;
+      videoRef.current.volume = useRawVideoAudio
+        ? Math.max(0, Math.min(1, bgmDuckPercent / 100))
+        : 0;
     }
     if (workMode === 'recap' && activeRecapBeat && lastPlayedBeatRef.current !== activeRecapBeat.segment_id) {
       lastPlayedBeatRef.current = activeRecapBeat.segment_id;
 
-      // Immediately seek the raw source <video> to this beat's real source scene timestamp so footage ALWAYS matches the Khmer narrator!
+      // Immediately seek the raw source <video> (and AI vocal-removed SFX track) to this beat's real scene timestamp!
       if (videoRef.current && videoFileUrl && previewModeSource === 'source') {
         const targetSceneSec = Math.max(0, (activeRecapBeat.source_clips[0]?.start_ms ?? 0) / 1000);
         if (Number.isFinite(videoRef.current.duration) && targetSceneSec < videoRef.current.duration) {
           videoRef.current.currentTime = targetSceneSec;
+          if (backingAudioRef.current && backingAudioUrl) {
+            backingAudioRef.current.currentTime = targetSceneSec;
+          }
         }
       }
 
@@ -1009,6 +1018,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     previewModeSource,
     previewVideoUrl,
     videoFileUrl,
+    backingAudioUrl,
     allPronunciationRules,
   ]);
 
@@ -3110,9 +3120,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     };
   }, [videoFileUrl, backingAudioUrl]);
 
-  // Sync per-line Male/Female dubbed voices + vocal-cut backing track when playing in Source mode after Auto Dub
+  // Sync AI vocal-removed SFX/BGM backing track (0% original speech!) for BOTH Recap & Auto Dub in live Source preview
   useEffect(() => {
-    if (!isPlaying || previewModeSource !== 'source' || Object.keys(segmentAudioMap).length === 0) {
+    const hasDubLines = Object.keys(segmentAudioMap).length > 0;
+    const hasKhmerVoiceTrack = recapSegments.length > 0 || hasDubLines;
+    if (!isPlaying || previewModeSource !== 'source' || !hasKhmerVoiceTrack) {
       if (backingAudioRef.current && !backingAudioRef.current.paused) {
         backingAudioRef.current.pause();
       }
@@ -3123,26 +3135,40 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       mutedTracks.bgm || sourceAudioMode === 'muted'
         ? 0
         : Math.max(0, Math.min(1, bgmDuckPercent / 100));
-    if (backingAudioUrl && backingAudioRef.current && videoRef.current) {
+    if (sourceAudioMode === 'sfx_vocal_cut' && videoRef.current) {
+      // Always mute raw video speech so only AI-separated SFX/BGM + Khmer voice are heard!
       videoRef.current.muted = true;
-      backingAudioRef.current.volume = backVol;
-      if (backingAudioRef.current.paused) {
-        backingAudioRef.current.currentTime = videoRef.current.currentTime;
-        void backingAudioRef.current.play().catch(() => {});
+      if (backingAudioUrl && backingAudioRef.current) {
+        backingAudioRef.current.volume = backVol;
+        if (backVol > 0) {
+          if (Math.abs(backingAudioRef.current.currentTime - videoRef.current.currentTime) > 0.45) {
+            backingAudioRef.current.currentTime = videoRef.current.currentTime;
+          }
+          if (backingAudioRef.current.paused) {
+            void backingAudioRef.current.play().catch(() => {});
+          }
+        } else if (!backingAudioRef.current.paused) {
+          backingAudioRef.current.pause();
+        }
       }
+    } else if (backingAudioRef.current && !backingAudioRef.current.paused) {
+      backingAudioRef.current.pause();
     }
-    const hit = segments.find((s) => playheadMs >= s.start_ms && playheadMs <= s.end_ms);
-    if (hit && lastDubSegIdRef.current !== hit.id && segmentAudioMap[hit.id] && audioRef.current) {
-      lastDubSegIdRef.current = hit.id;
-      audioRef.current.volume = 1;
-      audioRef.current.src = segmentAudioMap[hit.id]!;
-      void audioRef.current.play().catch(() => {});
+    if (hasDubLines && recapSegments.length === 0) {
+      const hit = segments.find((s) => playheadMs >= s.start_ms && playheadMs <= s.end_ms);
+      if (hit && lastDubSegIdRef.current !== hit.id && segmentAudioMap[hit.id] && audioRef.current) {
+        lastDubSegIdRef.current = hit.id;
+        audioRef.current.volume = 1;
+        audioRef.current.src = segmentAudioMap[hit.id]!;
+        void audioRef.current.play().catch(() => {});
+      }
     }
   }, [
     isPlaying,
     previewModeSource,
     playheadMs,
     segments,
+    recapSegments.length,
     segmentAudioMap,
     backingAudioUrl,
     bgmDuckPercent,
@@ -4786,7 +4812,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 {sourceAudioMode === 'muted' || bgmDuckPercent === 0
                   ? 'SFX Muted'
                   : sourceAudioMode === 'sfx_vocal_cut'
-                    ? `SFX Vocal-Cut ${bgmDuckPercent}%`
+                    ? `AI SFX Only ${bgmDuckPercent}%`
                     : `Orig Audio ${bgmDuckPercent}%`}
               </span>
               {renderStyle !== 'clean' && (

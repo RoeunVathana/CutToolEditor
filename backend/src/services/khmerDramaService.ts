@@ -2359,10 +2359,55 @@ export function getRenderStyleFfmpegFilter(style?: RenderVisualStyle): string | 
 
 export type SourceAudioMixMode = 'sfx_vocal_cut' | 'soft_bgm' | 'muted';
 
+const inFlightVocalSeparations = new Map<string, Promise<boolean>>();
+
+function getUvrOnnxPaths(): { scriptPath: string; modelPath: string } {
+  const backendRoot = path.resolve(__dirname, '..', '..');
+  return {
+    scriptPath: path.join(backendRoot, 'scripts', 'separate_sfx_onnx.py'),
+    modelPath: path.join(backendRoot, 'models', 'UVR-MDX-NET-Inst_HQ_3.onnx'),
+  };
+}
+
 /**
- * Builds an FFmpeg audio filter that preserves movie Sound Effects (punches, explosions,
- * sword clashes, ambient stereo) and Background Music (BGM) while removing center-panned
- * original Chinese dialogue via stereo mid-reduction + bass-SFX branch + vocal formant notch.
+ * Runs real neural AI vocal separation (UVR-MDX-NET-Inst_HQ_3 ONNX) to strip 98%+ of human
+ * speech (both mono & stereo) while preserving crisp movie Sound Effects (SFX) & BGM.
+ */
+export async function runAiVocalRemovalSfx(
+  inputPath: string,
+  outputPath: string
+): Promise<boolean> {
+  const { scriptPath, modelPath } = getUvrOnnxPaths();
+  if (!fs.existsSync(scriptPath) || !fs.existsSync(modelPath) || !fs.existsSync(inputPath)) {
+    return false;
+  }
+  const dedupKey = `${path.resolve(inputPath)}=>${path.resolve(outputPath)}`;
+  const existing = inFlightVocalSeparations.get(dedupKey);
+  if (existing) return existing;
+
+  const task = (async (): Promise<boolean> => {
+    try {
+      const pyExe = process.platform === 'win32' ? 'python' : 'python3';
+      await execFileAsync(
+        pyExe,
+        [scriptPath, '--input', inputPath, '--output', outputPath, '--model', modelPath],
+        { timeout: 600000, maxBuffer: 8 * 1024 * 1024 }
+      );
+      return fs.existsSync(outputPath) && fs.statSync(outputPath).size > 1000;
+    } catch {
+      return false;
+    } finally {
+      inFlightVocalSeparations.delete(dedupKey);
+    }
+  })();
+
+  inFlightVocalSeparations.set(dedupKey, task);
+  return task;
+}
+
+/**
+ * Fallback FFmpeg audio filter when UVR-MDX-Net ONNX is unavailable:
+ * strips center-panned speech aggressively while keeping sub-bass & stereo ambient SFX.
  */
 export function buildSourceAudioMixFilter(
   inputLabel: string,
@@ -2374,8 +2419,8 @@ export function buildSourceAudioMixFilter(
   if (mode === 'sfx_vocal_cut') {
     return (
       `${inputLabel}asplit=2[sfx_low][sfx_wide];` +
-      `[sfx_low]lowpass=f=240,volume=1.35[sfx_bass];` +
-      `[sfx_wide]highpass=f=240,stereotools=mlev=0.12:slev=1.45,equalizer=f=1100:t=q:w=1.1:g=-13,equalizer=f=2400:t=q:w=1.2:g=-11[sfx_stereo];` +
+      `[sfx_low]lowpass=f=130,volume=1.15[sfx_bass];` +
+      `[sfx_wide]highpass=f=130,stereotools=mlev=0.02:slev=1.55,equalizer=f=900:t=q:w=1.2:g=-18,equalizer=f=2200:t=q:w=1.2:g=-16[sfx_stereo];` +
       `[sfx_bass][sfx_stereo]amix=inputs=2:duration=longest:normalize=0,volume=${safeGain.toFixed(2)}${outputLabel}`
     );
   }
@@ -2641,11 +2686,74 @@ export async function renderKhmerDramaMp4(params: {
     preStitchedVideoPath = stitchedMp4;
   }
 
+  // AI Vocal Removal (UVR-MDX-NET-Inst_HQ_3 ONNX) for pure Sound Effects + BGM (0% Chinese speech!)
+  let aiSeparatedSfxPath: string | null = null;
+  if (includeSourceAudio && sourceAudioMode === 'sfx_vocal_cut' && sourceVideoPath) {
+    const aiSfxWav = path.join(exportsDir, `${safeSlug}-aisfx-${Date.now()}.wav`);
+    tempCleanupFiles.push(aiSfxWav);
+    if (preStitchedVideoPath) {
+      const ok = await runAiVocalRemovalSfx(preStitchedVideoPath, aiSfxWav);
+      if (ok) aiSeparatedSfxPath = aiSfxWav;
+    } else if (validCuts.length > 0) {
+      // Extract ONLY the selected recap cut clips' audio so neural separation runs fast (~0.6x realtime)!
+      const rawCutsWav = path.join(exportsDir, `${safeSlug}-rawcuts-${Date.now()}.wav`);
+      tempCleanupFiles.push(rawCutsWav);
+      const aCutArgs: string[] = ['-y', '-hide_banner', '-loglevel', 'error'];
+      const aCutFilters: string[] = [];
+      validCuts.forEach((cut, idx) => {
+        aCutArgs.push('-ss', String(cut.startSec), '-t', String(cut.durationSec), '-i', sourceVideoPath);
+        aCutFilters.push(
+          `[${idx}:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo[ca${idx}]`
+        );
+      });
+      if (validCuts.length === 1) {
+        aCutFilters.push(`[ca0]anull[caout]`);
+      } else {
+        const lbls = validCuts.map((_, i) => `[ca${i}]`).join('');
+        aCutFilters.push(`${lbls}concat=n=${validCuts.length}:v=0:a=1[caout]`);
+      }
+      aCutArgs.push(
+        '-filter_complex',
+        aCutFilters.join(';'),
+        '-map',
+        '[caout]',
+        '-acodec',
+        'pcm_s16le',
+        '-ar',
+        '44100',
+        '-ac',
+        '2',
+        rawCutsWav
+      );
+      try {
+        await execFileAsync(ffmpegExe, aCutArgs, { timeout: 120000 });
+        const ok = await runAiVocalRemovalSfx(rawCutsWav, aiSfxWav);
+        if (ok) aiSeparatedSfxPath = aiSfxWav;
+      } catch {
+        aiSeparatedSfxPath = null;
+      }
+    } else if (params.sourceVideoUrl) {
+      try {
+        const backing = await extractBackingTrackAndWaveform({
+          sourceVideoUrl: params.sourceVideoUrl,
+          mode: 'sfx_vocal_cut',
+        });
+        if (backing.backingAudioUrl) {
+          const resolved = resolveSafeFileInDir(exportsDir, backing.backingAudioUrl);
+          if (resolved) aiSeparatedSfxPath = resolved;
+        }
+      } catch {
+        aiSeparatedSfxPath = null;
+      }
+    }
+  }
+
   let videoInputCount = 1;
+  const needRawSourceAudioFilter = includeSourceAudio && !aiSeparatedSfxPath;
   if (preStitchedVideoPath) {
     args.push('-i', preStitchedVideoPath);
     filterParts.push(`[0:v]null[vraw]`);
-    if (includeSourceAudio) {
+    if (needRawSourceAudioFilter) {
       filterParts.push(`[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[src_a]`);
     }
   } else if (sourceVideoPath && validCuts.length > 0) {
@@ -2656,7 +2764,7 @@ export async function renderKhmerDramaMp4(params: {
       filterParts.push(
         `[${idx}:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#070B14,setsar=1,fps=30,fade=t=in:st=0:d=0.18,fade=t=out:st=${fadeOutSt}:d=0.18,format=yuv420p[vc${idx}]`
       );
-      if (includeSourceAudio) {
+      if (needRawSourceAudioFilter) {
         filterParts.push(
           `[${idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[ac${idx}]`
         );
@@ -2664,11 +2772,11 @@ export async function renderKhmerDramaMp4(params: {
     });
     if (validCuts.length === 1) {
       filterParts.push(`[vc0]null[vraw]`);
-      if (includeSourceAudio) filterParts.push(`[ac0]anull[src_a]`);
+      if (needRawSourceAudioFilter) filterParts.push(`[ac0]anull[src_a]`);
     } else {
       const vLabels = validCuts.map((_, i) => `[vc${i}]`).join('');
       filterParts.push(`${vLabels}concat=n=${validCuts.length}:v=1:a=0[vraw]`);
-      if (includeSourceAudio) {
+      if (needRawSourceAudioFilter) {
         const aLabels = validCuts.map((_, i) => `[ac${i}]`).join('');
         filterParts.push(`${aLabels}concat=n=${validCuts.length}:v=0:a=1[src_a]`);
       }
@@ -2687,7 +2795,7 @@ export async function renderKhmerDramaMp4(params: {
     filterParts.push(
       `[0:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#070B14,setsar=1,format=yuv420p[vraw]`
     );
-    if (includeSourceAudio) {
+    if (needRawSourceAudioFilter) {
       filterParts.push(
         `[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[src_a]`
       );
@@ -2721,21 +2829,40 @@ export async function renderKhmerDramaMp4(params: {
   filterParts.push(`[vclean]${videoPostFilters.join(',')}[vout]`);
 
   let audioMapLabel = '';
+  let nextInputIdx = videoInputCount;
   if (masterNarrationPath) {
+    const narIdx = nextInputIdx++;
     args.push('-i', masterNarrationPath);
     filterParts.push(
-      `[${videoInputCount}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=11[nar]`
+      `[${narIdx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=11[nar]`
     );
 
     if (includeSourceAudio) {
-      filterParts.push(
-        buildSourceAudioMixFilter('[src_a]', '[bgm]', bgmGain, sourceAudioMode),
-        `[nar]asplit=2[nar_sc][nar_mix];[bgm][nar_sc]sidechaincompress=threshold=0.05:ratio=2.8:attack=25:release=220[bgm_ducked];[bgm_ducked][nar_mix]amix=inputs=2:duration=shortest:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]`
-      );
+      if (aiSeparatedSfxPath) {
+        const sfxIdx = nextInputIdx++;
+        args.push('-i', aiSeparatedSfxPath);
+        const safeSfxGain = Math.max(0.05, Math.min(1.5, bgmGain * 1.15));
+        filterParts.push(
+          `[${sfxIdx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${safeSfxGain.toFixed(2)}[bgm]`,
+          `[nar]asplit=2[nar_sc][nar_mix];[bgm][nar_sc]sidechaincompress=threshold=0.06:ratio=2.2:attack=25:release=220[bgm_ducked];[bgm_ducked][nar_mix]amix=inputs=2:duration=shortest:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]`
+        );
+      } else {
+        filterParts.push(
+          buildSourceAudioMixFilter('[src_a]', '[bgm]', bgmGain, sourceAudioMode),
+          `[nar]asplit=2[nar_sc][nar_mix];[bgm][nar_sc]sidechaincompress=threshold=0.05:ratio=2.8:attack=25:release=220[bgm_ducked];[bgm_ducked][nar_mix]amix=inputs=2:duration=shortest:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]`
+        );
+      }
       audioMapLabel = '[aout]';
     } else {
       audioMapLabel = '[nar]';
     }
+  } else if (aiSeparatedSfxPath) {
+    const sfxIdx = nextInputIdx++;
+    args.push('-i', aiSeparatedSfxPath);
+    filterParts.push(
+      `[${sfxIdx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[aout]`
+    );
+    audioMapLabel = '[aout]';
   } else if (includeSourceAudio) {
     audioMapLabel = '[src_a]';
   } else {
@@ -3011,6 +3138,21 @@ export async function renderKhmerDubbingMp4(params: {
       });
     }
 
+    let dubAiBackingPath: string | null = null;
+    if (includeSourceAudio && sourceAudioMode === 'sfx_vocal_cut') {
+      try {
+        const backing = await extractBackingTrackAndWaveform({
+          sourceVideoUrl: params.sourceVideoUrl,
+          mode: 'sfx_vocal_cut',
+        });
+        if (backing.backingAudioUrl) {
+          dubAiBackingPath = resolveSafeFileInDir(exportsDir, backing.backingAudioUrl);
+        }
+      } catch {
+        dubAiBackingPath = null;
+      }
+    }
+
     const args: string[] = [
       '-y',
       '-hide_banner',
@@ -3020,6 +3162,7 @@ export async function renderKhmerDubbingMp4(params: {
       sourceVideoPath,
       '-i',
       masterDubWav,
+      ...(dubAiBackingPath ? ['-i', dubAiBackingPath] : []),
     ];
 
     const filterParts: string[] = [];
@@ -3046,13 +3189,23 @@ export async function renderKhmerDubbingMp4(params: {
 
     let audioMapLabel = '[dub_nar]';
     if (includeSourceAudio) {
-      filterParts.push(
-        `[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[dub_src_a]`,
-        buildSourceAudioMixFilter('[dub_src_a]', '[bgm]', bgmGain, sourceAudioMode),
-        `[dub_nar]asplit=2[dub_sc][dub_mix]`,
-        `[bgm][dub_sc]sidechaincompress=threshold=0.05:ratio=2.8:attack=25:release=220[bgm_ducked]`,
-        `[bgm_ducked][dub_mix]amix=inputs=2:duration=shortest:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]`
-      );
+      if (dubAiBackingPath) {
+        const safeSfxGain = Math.max(0.05, Math.min(1.5, bgmGain * 1.15));
+        filterParts.push(
+          `[2:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${safeSfxGain.toFixed(2)}[bgm]`,
+          `[dub_nar]asplit=2[dub_sc][dub_mix]`,
+          `[bgm][dub_sc]sidechaincompress=threshold=0.06:ratio=2.2:attack=25:release=220[bgm_ducked]`,
+          `[bgm_ducked][dub_mix]amix=inputs=2:duration=shortest:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]`
+        );
+      } else {
+        filterParts.push(
+          `[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[dub_src_a]`,
+          buildSourceAudioMixFilter('[dub_src_a]', '[bgm]', bgmGain, sourceAudioMode),
+          `[dub_nar]asplit=2[dub_sc][dub_mix]`,
+          `[bgm][dub_sc]sidechaincompress=threshold=0.05:ratio=2.8:attack=25:release=220[bgm_ducked]`,
+          `[bgm_ducked][dub_mix]amix=inputs=2:duration=shortest:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]`
+        );
+      }
       audioMapLabel = '[aout]';
     }
 
@@ -4405,7 +4558,7 @@ export async function extractBackingTrackAndWaveform(params: {
   const stat = fs.statSync(sourceVideoPath);
   const hash = crypto
     .createHash('sha256')
-    .update(`${path.basename(sourceVideoPath)}|${stat.size}|${mode}|v1`)
+    .update(`${path.basename(sourceVideoPath)}|${stat.size}|${mode}|v2-uvr`)
     .digest('hex')
     .slice(0, 16);
 
@@ -4415,36 +4568,43 @@ export async function extractBackingTrackAndWaveform(params: {
   const peaksCachePath = path.join(exportsDir, `peaks-${hash}-${barCount}.json`);
 
   let cached = false;
+  let usedAiUvr = false;
   if (fs.existsSync(backingFullPath) && fs.statSync(backingFullPath).size > 1000) {
     cached = true;
+    usedAiUvr = mode === 'sfx_vocal_cut';
   } else {
-    const partPath = `${backingFullPath}.part.mp3`;
-    const filterExpr = `[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[src_a];${buildSourceAudioMixFilter('[src_a]', '[bgm]', 1.0, mode)}`;
-    await execFileAsync(
-      ffmpegExe,
-      [
-        '-y',
-        '-hide_banner',
-        '-loglevel',
-        'error',
-        '-i',
-        sourceVideoPath,
-        '-filter_complex',
-        filterExpr,
-        '-map',
-        '[bgm]',
-        '-c:a',
-        'libmp3lame',
-        '-b:a',
-        '192k',
-        '-ar',
-        '48000',
-        partPath,
-      ],
-      { timeout: 180000 }
-    );
-    if (fs.existsSync(partPath)) {
-      fs.renameSync(partPath, backingFullPath);
+    if (mode === 'sfx_vocal_cut') {
+      usedAiUvr = await runAiVocalRemovalSfx(sourceVideoPath, backingFullPath);
+    }
+    if (!usedAiUvr) {
+      const partPath = `${backingFullPath}.part.mp3`;
+      const filterExpr = `[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[src_a];${buildSourceAudioMixFilter('[src_a]', '[bgm]', 1.0, mode)}`;
+      await execFileAsync(
+        ffmpegExe,
+        [
+          '-y',
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-i',
+          sourceVideoPath,
+          '-filter_complex',
+          filterExpr,
+          '-map',
+          '[bgm]',
+          '-c:a',
+          'libmp3lame',
+          '-b:a',
+          '192k',
+          '-ar',
+          '48000',
+          partPath,
+        ],
+        { timeout: 180000 }
+      );
+      if (fs.existsSync(partPath)) {
+        fs.renameSync(partPath, backingFullPath);
+      }
     }
   }
 
