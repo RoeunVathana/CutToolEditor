@@ -599,49 +599,82 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       fileName: string;
       provider: string;
       durationSec: number;
-    }> = [];
-    const beatFilePaths: string[] = [];
-    for (const b of beats) {
-      const tts = await synthesizeKhmerVoice({
-        text: b.narration_km,
-        voice,
-      });
-      const fullAudioPath = path.join(getDramaTtsDir(), tts.fileName);
-      let clipDurSec = Math.max(2, (b.estimated_duration_ms || 4500) / 1000);
-      try {
-        const p = await probeMediaWithFfmpeg(fullAudioPath);
-        if (p.durationSec > 0.3) clipDurSec = p.durationSec;
-      } catch {
-        // keep estimated duration
-      }
-      beatAudioUrls.push({
-        segment_id: b.segment_id,
-        audioUrl: tts.audioUrl,
-        fileName: tts.fileName,
-        provider: tts.provider,
-        durationSec: Number(clipDurSec.toFixed(2)),
-      });
-      beatFilePaths.push(fullAudioPath);
+    }> = new Array(beats.length);
+    const beatFilePaths: string[] = new Array(beats.length);
+
+    // Bounded parallel worker pool (concurrency = 4) for fast long-form multi-minute Khmer TTS
+    const ttsConcurrency = 4;
+    for (let i = 0; i < beats.length; i += ttsConcurrency) {
+      const batch = beats.slice(i, i + ttsConcurrency);
+      await Promise.all(
+        batch.map(async (b, bi) => {
+          const idx = i + bi;
+          const tts = await synthesizeKhmerVoice({
+            text: b.narration_km,
+            voice,
+          });
+          const fullAudioPath = path.join(getDramaTtsDir(), tts.fileName);
+          let clipDurSec = Math.max(2, (b.estimated_duration_ms || 4500) / 1000);
+          try {
+            const p = await probeMediaWithFfmpeg(fullAudioPath);
+            if (p.durationSec > 0.3) clipDurSec = p.durationSec;
+          } catch {
+            // keep estimated duration
+          }
+          beatAudioUrls[idx] = {
+            segment_id: b.segment_id,
+            audioUrl: tts.audioUrl,
+            fileName: tts.fileName,
+            provider: tts.provider,
+            durationSec: Number(clipDurSec.toFixed(2)),
+          };
+          beatFilePaths[idx] = fullAudioPath;
+        })
+      );
     }
 
     const ffmpegExe = await resolveFfmpegBinary();
     if (!ffmpegExe) throw new Error('FFmpeg is required to assemble narration.wav.');
     const narrationWavPath = path.join(dir, 'narration.wav');
-    const args: string[] = ['-y', '-hide_banner', '-loglevel', 'error'];
-    const filterParts: string[] = [];
-    const labels: string[] = [];
-    beatFilePaths.forEach((fp, idx) => {
-      args.push('-i', fp);
-      filterParts.push(`[${idx}:a]aresample=48000,aformat=sample_fmts=s16:channel_layouts=stereo[a${idx}]`);
-      labels.push(`[a${idx}]`);
-    });
-    if (labels.length === 1) {
-      filterParts.push(`${labels[0]}anull[out]`);
-    } else {
-      filterParts.push(`${labels.join('')}concat=n=${labels.length}:v=0:a=1[out]`);
+    const ttsListPath = path.join(dir, 'narration_concat.txt');
+    fs.writeFileSync(
+      ttsListPath,
+      beatFilePaths.map((fp) => `file '${fp.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'),
+      'utf8'
+    );
+    try {
+      await execFileAsync(
+        ffmpegExe,
+        [
+          '-y',
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-f',
+          'concat',
+          '-safe',
+          '0',
+          '-i',
+          ttsListPath,
+          '-acodec',
+          'pcm_s16le',
+          '-ar',
+          '48000',
+          '-ac',
+          '2',
+          narrationWavPath,
+        ],
+        { timeout: 180000 }
+      );
+    } finally {
+      if (fs.existsSync(ttsListPath)) {
+        try {
+          fs.unlinkSync(ttsListPath);
+        } catch {
+          // ignore
+        }
+      }
     }
-    args.push('-filter_complex', filterParts.join(';'), '-map', '[out]', '-acodec', 'pcm_s16le', '-ar', '48000', narrationWavPath);
-    await execFileAsync(ffmpegExe, args, { timeout: 60000 });
     const wavProbe = await probeMediaWithFfmpeg(narrationWavPath);
     if (!fs.existsSync(narrationWavPath) || wavProbe.sizeBytes < 4000 || wavProbe.durationSec < 0.3) {
       throw new Error('Step 06 failed output validation: narration.wav is empty or unreadable.');

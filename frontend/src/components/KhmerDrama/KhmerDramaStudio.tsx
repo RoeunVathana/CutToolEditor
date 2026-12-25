@@ -127,9 +127,10 @@ const DURATION_OPTIONS = [
   { label: '1 min', sec: 60 },
   { label: '3 min', sec: 180 },
   { label: '5 min', sec: 300 },
-  { label: '8 min', sec: 480 },
   { label: '10 min', sec: 600 },
   { label: '15 min', sec: 900 },
+  { label: '20 min', sec: 1200 },
+  { label: '30 min', sec: 1800 },
 ];
 
 const DRAMA_DRAFT_KEY = 'cuttool_khmer_drama_draft_v2';
@@ -3688,8 +3689,13 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       </div>
                     </div>
                     <div>
-                      <label className="prop-field-label">Target Recap Length</label>
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 4 }}>
+                      <label className="prop-field-label">
+                        <span>Target Recap Length</span>
+                        <span style={{ fontFamily: 'var(--mono)', color: '#9AF2C1' }}>
+                          {Math.max(1, Math.round(targetDurationSec / 60))} min
+                        </span>
+                      </label>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 5 }}>
                         {DURATION_OPTIONS.map((opt) => (
                           <button
                             key={opt.sec}
@@ -3701,6 +3707,22 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                             {opt.label.replace(' min', 'm')}
                           </button>
                         ))}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 3, background: 'rgba(12,18,32,0.85)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 9, padding: '0 5px' }}>
+                          <input
+                            type="number"
+                            min={1}
+                            max={60}
+                            aria-label="Custom recap minutes"
+                            value={Math.max(1, Math.round(targetDurationSec / 60))}
+                            onChange={(e) => {
+                              const mins = Math.max(1, Math.min(60, Number(e.target.value) || 1));
+                              setTargetDurationSec(mins * 60);
+                            }}
+                            style={{ width: '100%', background: 'transparent', border: 'none', color: '#F8FAFC', fontSize: 11, fontFamily: 'var(--mono)', textAlign: 'center', outline: 'none' }}
+                            title="Custom length (1–60 minutes)"
+                          />
+                          <span style={{ fontSize: 9.5, color: '#64748B', fontFamily: 'var(--mono)' }}>m</span>
+                        </div>
                       </div>
                     </div>
                     <div>

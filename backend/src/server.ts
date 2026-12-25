@@ -66,7 +66,9 @@ app.use('/api/media', mediaRoutes);
 app.use(errorHandler);
 
 void initDatabase().finally(() => {
-  app.listen(PORT, () => {
+  const server = app.listen(PORT, () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });
+  server.requestTimeout = 1800000;
+  server.headersTimeout = 1810000;
 });

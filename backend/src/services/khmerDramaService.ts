@@ -958,13 +958,13 @@ export async function generateStoryRecapPlan(params: {
     analyzedScenes = [],
   } = params;
   const safeMediaMs = Math.max(15000, mediaDurationMs || 120000);
-  // Calibrate beat count & Khmer character budget to Edge-TTS Khmer speaking speed (~13.5 chars/sec)
-  // so 1m -> ~60s, 3m -> ~180s, 5m -> ~300s (instead of falling short at 33s!)
-  const clampedTargetSec = Math.max(20, Math.min(900, Math.round(targetDurationSec || 60)));
-  const targetSegmentCount = Math.max(5, Math.min(36, Math.round(clampedTargetSec / 11)));
-  const targetCharsPerBeat = Math.max(
-    145,
-    Math.min(280, Math.round((clampedTargetSec / targetSegmentCount) * 14.5))
+  // Calibrate beat count & multi-chapter chunking to Edge-TTS Khmer speaking speed (~13.5 chars/sec)
+  // Supports 1 min up to 60 min (3600s) long-form Cambodian movie recaps without LLM truncation!
+  const clampedTargetSec = Math.max(20, Math.min(3600, Math.round(targetDurationSec || 60)));
+  const chapterCount = Math.max(1, Math.min(18, Math.ceil(clampedTargetSec / 130)));
+  const totalTargetBeats = Math.max(
+    5,
+    Math.min(144, Math.round(clampedTargetSec / (clampedTargetSec >= 180 ? 14 : 11)))
   );
   const ai = getAiClient();
 
@@ -979,143 +979,221 @@ export async function generateStoryRecapPlan(params: {
 
   if (ai && (segments.length > 0 || analyzedScenes.length > 0)) {
     try {
-      const MAX_SAMPLE = 90;
-      const sampledSegments =
-        segments.length <= MAX_SAMPLE
-          ? segments
-          : Array.from({ length: MAX_SAMPLE }, (_, i) => {
-              const idx = Math.min(
-                segments.length - 1,
-                Math.floor((i * (segments.length - 1)) / (MAX_SAMPLE - 1))
-              );
-              return segments[idx]!;
-            });
-
-      const sceneEvidence = analyzedScenes.map((sc) => ({
-        scene_id: sc.scene_id || `scene_${sc.sceneIndex}`,
-        start_ms: sc.start_ms,
-        end_ms: sc.end_ms,
-        location: sc.location,
-        on_screen_ocr_text: sc.on_screen_ocr_text || '',
-        visual_description: sc.visual_description,
-      }));
-
       const isNonDrama =
         contentType === 'educational' ||
         contentType === 'conversation' ||
         contentType === 'documentary';
 
-      const prompt = [
-        `You are a TOP Cambodian YouTube & TikTok Video Recap Narrator (អ្នកសម្រាយរឿងដ៏ល្បី និងទាក់ទាញ).`,
-        `DETECTED CONTENT TYPE: "${contentType}". Requested Style: "${style}".`,
-        `CRITICAL ACCURACY & VIRAL KHMER STORYTELLING RULES:`,
-        `1. NEVER mention or copy the source filename ("${title}") in the narration.`,
-        `2. NEVER invent character names that are not in the transcript/scenes. NEVER use unrelated names.`,
-        `3. NEVER leave ANY Chinese, Thai, or stray English characters inside Khmer narration. Write 100% pure, natural spoken Cambodian Khmer.`,
-        isNonDrama
-          ? `4. This is an "${contentType}" video — narrate with warm, lively, easy-to-follow Cambodian Khmer storytelling (like a friendly Khmer YouTuber walking viewers through each real moment). Use neutral/informative emotion labels ("hook", "lesson", "example", "highlight", "summary"). NEVER invent fake romance/violence/drama.`
-          : `4. Narrate like a viral Cambodian movie recap channel: start Beat 1 with an engaging Hook grounded in the real opening conflict, then flow chronologically with natural Cambodian transitions ("បន្ទាប់មក...", "មិនទាន់អស់ទេ...", "ពេលនោះដែរ...", "ចុងក្រោយ...") through key turning points, climax, and ending.`,
-        `5. DURATION BUDGET (CRITICAL): Target total spoken duration is ${clampedTargetSec} seconds. Generate EXACTLY ${targetSegmentCount} beats, and write 3 to 4 rich, natural spoken Cambodian sentences (~${targetCharsPerBeat} Khmer characters) in EVERY SINGLE BEAT so the final Edge-TTS voice reaches ~${clampedTargetSec} seconds — do NOT write short 1-sentence summaries! Avoid stiff robotic words like "អន្តរកម្ម", "ដំណើរការប្រព្រឹត្តទៅ", or "សកម្មភាពប្រចាំថ្ងៃបញ្ចប់ទៅដោយ".`,
-        `6. Every narration beat MUST cite exact start_ms/end_ms within [0, ${safeMediaMs}] matching the visual scene and evidence_ids from the transcript.`,
-        `7. Report what characters actually say or do directly. Only describe emotions when explicitly supported by visual or audio evidence — NEVER invent off-screen plot events.`,
-        `Target Duration: ${clampedTargetSec} seconds (${targetSegmentCount} beats × ~${Math.round(clampedTargetSec / targetSegmentCount)}s each).`,
-        'Verified Character Glossary (only characters present in this video):',
-        relevantGlossary.map((g) => `${g.zh} -> ${g.km}`).join(', ') || 'None — refer to speakers naturally (e.g., បុរសវ័យក្មេង, នារីម្នាក់, អ្នកលក់, តួប្រុស, តួស្រី)',
-        'Visual Scene Evidence:',
-        JSON.stringify(sceneEvidence),
-        'Evenly Sampled Dialogue Across Full Video (timestamps in ms):',
-        JSON.stringify(sampledSegments),
-      ].join('\n');
+      const segById = new Map(segments.map((sg) => [sg.id, sg]));
+      const allClamped: RecapSegmentPlan[] = [];
+      let prevClosingLine = '';
 
-      const response = await ai.models.generateContent({
-        model: GEMINI_DRAMA_MODEL,
-        contents: prompt,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                segment_id: { type: Type.STRING },
-                narration_km: { type: Type.STRING },
-                start_ms: { type: Type.INTEGER },
-                end_ms: { type: Type.INTEGER },
-                emotion: { type: Type.STRING },
-                estimated_duration_ms: { type: Type.INTEGER },
-                evidence_ids: { type: Type.ARRAY, items: { type: Type.INTEGER } },
+      for (let ch = 0; ch < chapterCount; ch++) {
+        const chapterStartMs = Math.round((ch * safeMediaMs) / chapterCount);
+        const chapterEndMs = Math.round(((ch + 1) * safeMediaMs) / chapterCount);
+        const chapterTargetSec = Math.round(clampedTargetSec / chapterCount);
+        const beatsThisChapter = Math.max(
+          4,
+          Math.min(12, Math.round(totalTargetBeats / chapterCount))
+        );
+        const charsPerBeat = Math.max(
+          145,
+          Math.min(260, Math.round((chapterTargetSec / beatsThisChapter) * 14.5))
+        );
+
+        const chapterSegsRaw = segments.filter(
+          (s) => s.end_ms >= chapterStartMs && s.start_ms <= chapterEndMs
+        );
+        const segPool = chapterSegsRaw.length > 0 ? chapterSegsRaw : segments;
+        const MAX_SAMPLE = 75;
+        const sampledSegments =
+          segPool.length <= MAX_SAMPLE
+            ? segPool
+            : Array.from({ length: MAX_SAMPLE }, (_, i) => {
+                const idx = Math.min(
+                  segPool.length - 1,
+                  Math.floor((i * (segPool.length - 1)) / (MAX_SAMPLE - 1))
+                );
+                return segPool[idx]!;
+              });
+
+        const chapterScenes = analyzedScenes
+          .filter((sc) => sc.end_ms >= chapterStartMs && sc.start_ms <= chapterEndMs)
+          .map((sc) => ({
+            scene_id: sc.scene_id || `scene_${sc.sceneIndex}`,
+            start_ms: sc.start_ms,
+            end_ms: sc.end_ms,
+            location: sc.location,
+            on_screen_ocr_text: sc.on_screen_ocr_text || '',
+            visual_description: sc.visual_description,
+          }));
+        const sceneEvidence =
+          chapterScenes.length > 0
+            ? chapterScenes
+            : analyzedScenes.map((sc) => ({
+                scene_id: sc.scene_id || `scene_${sc.sceneIndex}`,
+                start_ms: sc.start_ms,
+                end_ms: sc.end_ms,
+                location: sc.location,
+                on_screen_ocr_text: sc.on_screen_ocr_text || '',
+                visual_description: sc.visual_description,
+              }));
+
+        const chapterRole =
+          chapterCount === 1
+            ? 'Full video recap (Hook -> Key Events -> Climax -> Ending).'
+            : ch === 0
+              ? `Chapter 1 of ${chapterCount} (Opening Hook & Early Events: ${Math.round(chapterStartMs / 1000)}s–${Math.round(chapterEndMs / 1000)}s). Do NOT end the whole story yet.`
+              : ch === chapterCount - 1
+                ? `Final Chapter ${chapterCount} of ${chapterCount} (Climax & Conclusion: ${Math.round(chapterStartMs / 1000)}s–${Math.round(chapterEndMs / 1000)}s). Continue seamlessly from previous narration.`
+                : `Chapter ${ch + 1} of ${chapterCount} (Middle Story Progression: ${Math.round(chapterStartMs / 1000)}s–${Math.round(chapterEndMs / 1000)}s). Continue seamlessly without restarting an intro or ending the story.`;
+
+        const prompt = [
+          `You are a TOP Cambodian YouTube & TikTok Long-Form Video Recap Narrator (អ្នកសម្រាយរឿងដ៏ល្បី និងទាក់ទាញ).`,
+          `DETECTED CONTENT TYPE: "${contentType}". Requested Style: "${style}".`,
+          `CHAPTER SCOPE: ${chapterRole}`,
+          prevClosingLine ? `PREVIOUS CHAPTER ENDED WITH: "${prevClosingLine}" — continue smoothly from here!` : '',
+          `CRITICAL ACCURACY & VIRAL KHMER STORYTELLING RULES:`,
+          `1. NEVER mention or copy the source filename ("${title}") in the narration.`,
+          `2. NEVER invent character names that are not in the transcript/scenes. NEVER use unrelated names.`,
+          `3. NEVER leave ANY Chinese, Thai, Indic, or stray English characters inside Khmer narration. Write 100% pure, natural spoken Cambodian Khmer.`,
+          isNonDrama
+            ? `4. This is an "${contentType}" video — narrate with warm, lively, easy-to-follow Cambodian Khmer storytelling (like a friendly Khmer YouTuber walking viewers through each real moment). Use neutral/informative emotion labels ("hook", "lesson", "example", "highlight", "summary"). NEVER invent fake romance/violence/drama.`
+            : `4. Narrate like a viral Cambodian movie recap channel with natural Cambodian transitions ("បន្ទាប់មក...", "មិនទាន់អស់ទេ...", "ពេលនោះដែរ...", "ចុងក្រោយ...") grounded strictly in the real dialogue and visuals.`,
+          `5. DURATION BUDGET (CRITICAL): This chapter targets ~${chapterTargetSec} seconds. Generate EXACTLY ${beatsThisChapter} beats, writing 3 to 4 rich, natural spoken Cambodian sentences (~${charsPerBeat} Khmer characters) in EVERY SINGLE BEAT so the narrator tells the story thoroughly — do NOT write short 1-sentence summaries! Avoid stiff robotic words like "អន្តរកម្ម", "ដំណើរការប្រព្រឹត្តទៅ", or "សកម្មភាពប្រចាំថ្ងៃបញ្ចប់ទៅដោយ".`,
+          `6. Every narration beat MUST cite exact start_ms/end_ms within [${chapterStartMs}, ${chapterEndMs}] (clamped to [0, ${safeMediaMs}]) matching the visual scene and evidence_ids from the transcript.`,
+          `7. Report what characters actually say or do directly. Only describe emotions when explicitly supported by visual or audio evidence — NEVER invent off-screen plot events.`,
+          'Verified Character Glossary (only characters present in this video):',
+          relevantGlossary.map((g) => `${g.zh} -> ${g.km}`).join(', ') ||
+            'None — refer to speakers naturally (e.g., បុរសវ័យក្មេង, នារីម្នាក់, អ្នកលក់, តួប្រុស, តួស្រី)',
+          'Visual Scene Evidence:',
+          JSON.stringify(sceneEvidence),
+          'Chronological Dialogue For This Chapter (timestamps in ms):',
+          JSON.stringify(sampledSegments),
+        ]
+          .filter(Boolean)
+          .join('\n');
+
+        const response = await ai.models.generateContent({
+          model: GEMINI_DRAMA_MODEL,
+          contents: prompt,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  segment_id: { type: Type.STRING },
+                  narration_km: { type: Type.STRING },
+                  start_ms: { type: Type.INTEGER },
+                  end_ms: { type: Type.INTEGER },
+                  emotion: { type: Type.STRING },
+                  estimated_duration_ms: { type: Type.INTEGER },
+                  evidence_ids: { type: Type.ARRAY, items: { type: Type.INTEGER } },
+                },
+                required: [
+                  'segment_id',
+                  'narration_km',
+                  'start_ms',
+                  'end_ms',
+                  'emotion',
+                  'estimated_duration_ms',
+                ],
               },
-              required: ['segment_id', 'narration_km', 'start_ms', 'end_ms', 'emotion', 'estimated_duration_ms'],
             },
           },
-        },
-      });
-
-      const raw = JSON.parse(response.text || '[]') as Array<{
-        segment_id: string;
-        narration_km: string;
-        start_ms: number;
-        end_ms: number;
-        emotion: string;
-        estimated_duration_ms: number;
-        evidence_ids?: number[];
-      }>;
-
-      if (Array.isArray(raw) && raw.length > 0) {
-        const segById = new Map(segments.map((sg) => [sg.id, sg]));
-        const clamped: RecapSegmentPlan[] = raw.map((item, idx) => {
-          const evIds = Array.isArray(item.evidence_ids)
-            ? item.evidence_ids.filter((id) => segById.has(id))
-            : [];
-          const evSegs = evIds
-            .map((id) => segById.get(id))
-            .filter((x): x is SubtitleSegmentInput => Boolean(x));
-          // Keep authoritative source timestamps anchored to verified transcript evidence when available
-          const authStart =
-            evSegs.length > 0
-              ? Math.max(0, Math.min(safeMediaMs - 1500, evSegs[0]!.start_ms))
-              : Math.max(0, Math.min(safeMediaMs - 2000, Math.round(item.start_ms || 0)));
-          const authEnd =
-            evSegs.length > 0
-              ? Math.max(
-                  authStart + 1500,
-                  Math.min(safeMediaMs, Math.max(evSegs[evSegs.length - 1]!.end_ms, item.end_ms || authStart + 5000))
-                )
-              : Math.max(authStart + 1500, Math.min(safeMediaMs, Math.round(item.end_ms || authStart + 6000)));
-          const cleanKm = sanitizeKhmerNarrationText(item.narration_km);
-          const matchingSceneIds = analyzedScenes
-            .filter((sc) => sc.end_ms >= authStart && sc.start_ms <= authEnd)
-            .map((sc) => sc.scene_id || `scene_${String(sc.sceneIndex).padStart(3, '0')}`);
-          const charSet = new Set<string>();
-          for (const sg of evSegs) {
-            if (sg.speaker) charSet.add(sg.speaker);
-          }
-          for (const sc of analyzedScenes) {
-            if (sc.end_ms >= authStart && sc.start_ms <= authEnd) {
-              for (const ch of sc.detected_characters || []) charSet.add(ch);
-            }
-          }
-          const origZh = evSegs.map((sg) => sg.source_text).join(' ').trim();
-          const transKm = evSegs.map((sg) => sg.translated_text || '').filter(Boolean).join(' ').trim();
-          const hasKhmer = /[\u1780-\u17FF]/.test(cleanKm);
-          return {
-            segment_id: item.segment_id || `recap_${String(idx + 1).padStart(3, '0')}`,
-            narration_km: cleanKm || item.narration_km,
-            source_clips: [{ start_ms: authStart, end_ms: authEnd }],
-            source_start_ms: authStart,
-            source_end_ms: authEnd,
-            emotion: isNonDrama ? (item.emotion || 'informative') : (item.emotion || style),
-            estimated_duration_ms: Math.max(2500, Math.min(25000, item.estimated_duration_ms || 6500)),
-            evidence_ids: evIds,
-            transcript_segment_ids: evIds,
-            visual_evidence_ids: matchingSceneIds,
-            ...(origZh ? { original_dialogue_zh: origZh } : {}),
-            ...(transKm ? { translated_dialogue_km: transKm } : {}),
-            character_ids: Array.from(charSet),
-            validation_status: hasKhmer && (evIds.length > 0 || matchingSceneIds.length > 0) ? 'valid' : 'needs_review',
-          };
         });
-        return { recapSegments: clamped, provider: 'gemini', contentType };
+
+        const raw = JSON.parse(response.text || '[]') as Array<{
+          segment_id: string;
+          narration_km: string;
+          start_ms: number;
+          end_ms: number;
+          emotion: string;
+          estimated_duration_ms: number;
+          evidence_ids?: number[];
+        }>;
+
+        if (Array.isArray(raw) && raw.length > 0) {
+          for (const item of raw) {
+            const globalIdx = allClamped.length;
+            const evIds = Array.isArray(item.evidence_ids)
+              ? item.evidence_ids.filter((id) => segById.has(id))
+              : [];
+            const evSegs = evIds
+              .map((id) => segById.get(id))
+              .filter((x): x is SubtitleSegmentInput => Boolean(x));
+            const authStart =
+              evSegs.length > 0
+                ? Math.max(0, Math.min(safeMediaMs - 1500, evSegs[0]!.start_ms))
+                : Math.max(
+                    chapterStartMs,
+                    Math.min(safeMediaMs - 2000, Math.round(item.start_ms || chapterStartMs))
+                  );
+            const authEnd =
+              evSegs.length > 0
+                ? Math.max(
+                    authStart + 1500,
+                    Math.min(
+                      safeMediaMs,
+                      Math.max(evSegs[evSegs.length - 1]!.end_ms, item.end_ms || authStart + 5000)
+                    )
+                  )
+                : Math.max(
+                    authStart + 1500,
+                    Math.min(safeMediaMs, Math.round(item.end_ms || authStart + 6000))
+                  );
+            const cleanKm = sanitizeKhmerNarrationText(item.narration_km);
+            const matchingSceneIds = analyzedScenes
+              .filter((sc) => sc.end_ms >= authStart && sc.start_ms <= authEnd)
+              .map((sc) => sc.scene_id || `scene_${String(sc.sceneIndex).padStart(3, '0')}`);
+            const charSet = new Set<string>();
+            for (const sg of evSegs) {
+              if (sg.speaker) charSet.add(sg.speaker);
+            }
+            for (const sc of analyzedScenes) {
+              if (sc.end_ms >= authStart && sc.start_ms <= authEnd) {
+                for (const c of sc.detected_characters || []) charSet.add(c);
+              }
+            }
+            const origZh = evSegs.map((sg) => sg.source_text).join(' ').trim();
+            const transKm = evSegs
+              .map((sg) => sg.translated_text || '')
+              .filter(Boolean)
+              .join(' ')
+              .trim();
+            const hasKhmer = /[\u1780-\u17FF]/.test(cleanKm);
+            const finalText = cleanKm || item.narration_km;
+            allClamped.push({
+              segment_id: `recap_${String(globalIdx + 1).padStart(3, '0')}`,
+              narration_km: finalText,
+              source_clips: [{ start_ms: authStart, end_ms: authEnd }],
+              source_start_ms: authStart,
+              source_end_ms: authEnd,
+              emotion: isNonDrama ? item.emotion || 'informative' : item.emotion || style,
+              estimated_duration_ms: Math.max(
+                3500,
+                Math.min(35000, Math.round((finalText.length / 13.5) * 1000))
+              ),
+              evidence_ids: evIds,
+              transcript_segment_ids: evIds,
+              visual_evidence_ids: matchingSceneIds,
+              ...(origZh ? { original_dialogue_zh: origZh } : {}),
+              ...(transKm ? { translated_dialogue_km: transKm } : {}),
+              character_ids: Array.from(charSet),
+              validation_status:
+                hasKhmer && (evIds.length > 0 || matchingSceneIds.length > 0)
+                  ? 'valid'
+                  : 'needs_review',
+            });
+            prevClosingLine = finalText.slice(-120);
+          }
+        }
+      }
+
+      if (allClamped.length > 0) {
+        return { recapSegments: allClamped, provider: 'gemini', contentType };
       }
     } catch {
       // Fall through to transcript-grounded translation
@@ -1124,7 +1202,7 @@ export async function generateStoryRecapPlan(params: {
 
   // Build a real, transcript-grounded chronological Khmer recap from actual transcribed segments
   if (segments.length > 0) {
-    const chapterCount = Math.min(8, Math.max(4, Math.min(segments.length, targetSegmentCount)));
+    const chapterCount = Math.min(8, Math.max(4, Math.min(segments.length, totalTargetBeats)));
     const emotions = ['intro', 'part_2', 'part_3', 'part_4', 'part_5', 'part_6', 'part_7', 'summary'];
     const perChapter = Math.max(1, Math.ceil(segments.length / chapterCount));
     const chapterZhSummaries: string[] = [];
@@ -1506,7 +1584,7 @@ export async function renderKhmerDramaMp4(params: {
   const targetDurSec = Math.max(
     2,
     Math.min(
-      1800,
+      3600,
       totalNarrationSec || sourceProbe?.durationSec || params.fallbackDurationSec || 6
     )
   );
@@ -1524,12 +1602,14 @@ export async function renderKhmerDramaMp4(params: {
   const args: string[] = ['-y', '-hide_banner', '-loglevel', 'error'];
   const filterParts: string[] = [];
 
-  // TRUE AI STORY RECAP MODE: Dynamic multi-shot visual cuts (sub-cutting long beats into 3–4.5s shots)
-  // anchored strictly inside each beat's real source window for viral CapCut/TikTok pacing!
+  // TRUE AI STORY RECAP MODE: Supports 1 min to 60 min long-form recaps!
+  // Short recaps (<= 12 beats) use 2–3× dynamic multi-shot cuts; long recaps (> 12 beats) use 1 clean cut per beat
+  // and render in memory-safe concat batches when > 18 cuts.
   const expandedCuts: Array<{ startSec: number; durationSec: number }> = [];
   if (sourceVideoPath && Array.isArray(params.recapCutClips) && params.recapCutClips.length > 0) {
-    for (const c of params.recapCutClips.slice(0, 48)) {
-      const totalBeatDur = Math.max(1.2, Math.min(35, Number(c.durationSec) || 4));
+    const allowSubCuts = params.recapCutClips.length <= 12;
+    for (const c of params.recapCutClips.slice(0, 160)) {
+      const totalBeatDur = Math.max(1.2, Math.min(45, Number(c.durationSec) || 4));
       const beatStart = Math.max(0, Math.min(Math.max(0, srcDur - 1.5), Number(c.startSec) || 0));
       const windowEnd = Math.min(
         srcDur - 0.1,
@@ -1537,28 +1617,73 @@ export async function renderKhmerDramaMp4(params: {
       );
       const windowSpan = Math.max(totalBeatDur, windowEnd - beatStart);
 
-      // Sub-cut beats longer than 6.5s into 2–3 fresh visual shots from the same scene window
-      if (totalBeatDur >= 6.5 && windowSpan >= totalBeatDur + 3) {
+      if (allowSubCuts && totalBeatDur >= 6.5 && windowSpan >= totalBeatDur + 3) {
         const subCount = totalBeatDur >= 11 ? 3 : 2;
         const subDur = Number((totalBeatDur / subCount).toFixed(2));
         const stride = (windowSpan - subDur) / Math.max(1, subCount - 1);
         for (let sIdx = 0; sIdx < subCount; sIdx++) {
-          const sStart = Math.max(0, Math.min(Math.max(0, srcDur - subDur - 0.1), beatStart + sIdx * stride));
+          const sStart = Math.max(
+            0,
+            Math.min(Math.max(0, srcDur - subDur - 0.1), beatStart + sIdx * stride)
+          );
           expandedCuts.push({ startSec: Number(sStart.toFixed(2)), durationSec: subDur });
         }
       } else {
         const maxStart = Math.max(0, srcDur - totalBeatDur - 0.1);
         const start = Math.max(0, Math.min(maxStart, beatStart));
-        expandedCuts.push({ startSec: Number(start.toFixed(2)), durationSec: Number(totalBeatDur.toFixed(2)) });
+        expandedCuts.push({
+          startSec: Number(start.toFixed(2)),
+          durationSec: Number(totalBeatDur.toFixed(2)),
+        });
       }
     }
   }
-  const validCuts = expandedCuts.slice(0, 80);
+  const validCuts = expandedCuts.slice(0, 160);
+
+  // Pre-assemble long narration track into a single WAV via concat demuxer so FFmpeg never hits CLI arg limits
+  const tempCleanupFiles: string[] = [];
+  let masterNarrationPath: string | null = null;
+  if (narrationPaths.length > 1) {
+    const narListPath = path.join(exportsDir, `${safeSlug}-nar-${Date.now()}.txt`);
+    const narMasterWav = path.join(exportsDir, `${safeSlug}-nar-${Date.now()}.wav`);
+    tempCleanupFiles.push(narListPath, narMasterWav);
+    const listBody = narrationPaths
+      .map((fp) => `file '${fp.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`)
+      .join('\n');
+    fs.writeFileSync(narListPath, listBody, 'utf8');
+    await execFileAsync(
+      ffmpegExe,
+      [
+        '-y',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-f',
+        'concat',
+        '-safe',
+        '0',
+        '-i',
+        narListPath,
+        '-acodec',
+        'pcm_s16le',
+        '-ar',
+        '48000',
+        '-ac',
+        '2',
+        narMasterWav,
+      ],
+      { timeout: 180000 }
+    );
+    masterNarrationPath = narMasterWav;
+  } else if (narrationPaths.length === 1) {
+    masterNarrationPath = narrationPaths[0]!;
+  }
 
   // Optional burned-in Noto Sans Khmer ASS captions
   let assCaptionPath: string | null = null;
   if (Array.isArray(params.burnCaptions) && params.burnCaptions.length > 0) {
     assCaptionPath = path.join(exportsDir, `${safeSlug}-${Date.now()}.ass`);
+    tempCleanupFiles.push(assCaptionPath);
     writeBurnInKhmerAssFile({
       filePath: assCaptionPath,
       width,
@@ -1568,8 +1693,94 @@ export async function renderKhmerDramaMp4(params: {
     });
   }
 
+  // For long recaps (> 16 cuts), render video cuts in clean batches of 12 to MPEG-TS and concat demux them!
+  let preStitchedVideoPath: string | null = null;
+  if (sourceVideoPath && validCuts.length > 16) {
+    const batchTsPaths: string[] = [];
+    const batchSize = 12;
+    for (let bStart = 0; bStart < validCuts.length; bStart += batchSize) {
+      const batch = validCuts.slice(bStart, bStart + batchSize);
+      const batchTs = path.join(exportsDir, `${safeSlug}-batch-${bStart}-${Date.now()}.ts`);
+      tempCleanupFiles.push(batchTs);
+      const bArgs: string[] = ['-y', '-hide_banner', '-loglevel', 'error'];
+      const bFilters: string[] = [];
+      batch.forEach((cut, idx) => {
+        bArgs.push('-ss', String(cut.startSec), '-t', String(cut.durationSec), '-i', sourceVideoPath);
+        bFilters.push(
+          `[${idx}:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#070B14,setsar=1,fps=30,format=yuv420p[vc${idx}]`
+        );
+        if (includeSourceAudio) {
+          bFilters.push(
+            `[${idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[ac${idx}]`
+          );
+        }
+      });
+      const vLbls = batch.map((_, i) => `[vc${i}]`).join('');
+      bFilters.push(batch.length === 1 ? `[vc0]null[vb]` : `${vLbls}concat=n=${batch.length}:v=1:a=0[vb]`);
+      if (includeSourceAudio) {
+        const aLbls = batch.map((_, i) => `[ac${i}]`).join('');
+        bFilters.push(batch.length === 1 ? `[ac0]anull[ab]` : `${aLbls}concat=n=${batch.length}:v=0:a=1[ab]`);
+      }
+      bArgs.push(
+        '-filter_complex',
+        bFilters.join(';'),
+        '-map',
+        '[vb]',
+        ...(includeSourceAudio ? ['-map', '[ab]', '-c:a', 'aac', '-b:a', '128k'] : ['-an']),
+        '-c:v',
+        'libx264',
+        '-preset',
+        'ultrafast',
+        '-crf',
+        '21',
+        '-pix_fmt',
+        'yuv420p',
+        '-f',
+        'mpegts',
+        batchTs
+      );
+      await execFileAsync(ffmpegExe, bArgs, { timeout: 240000 });
+      batchTsPaths.push(batchTs);
+    }
+
+    const vidListPath = path.join(exportsDir, `${safeSlug}-vidlist-${Date.now()}.txt`);
+    const stitchedMp4 = path.join(exportsDir, `${safeSlug}-stitched-${Date.now()}.mp4`);
+    tempCleanupFiles.push(vidListPath, stitchedMp4);
+    fs.writeFileSync(
+      vidListPath,
+      batchTsPaths.map((fp) => `file '${fp.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'),
+      'utf8'
+    );
+    await execFileAsync(
+      ffmpegExe,
+      [
+        '-y',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-f',
+        'concat',
+        '-safe',
+        '0',
+        '-i',
+        vidListPath,
+        '-c',
+        'copy',
+        stitchedMp4,
+      ],
+      { timeout: 120000 }
+    );
+    preStitchedVideoPath = stitchedMp4;
+  }
+
   let videoInputCount = 1;
-  if (sourceVideoPath && validCuts.length > 0) {
+  if (preStitchedVideoPath) {
+    args.push('-i', preStitchedVideoPath);
+    filterParts.push(`[0:v]null[vraw]`);
+    if (includeSourceAudio) {
+      filterParts.push(`[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[src_a]`);
+    }
+  } else if (sourceVideoPath && validCuts.length > 0) {
     videoInputCount = validCuts.length;
     validCuts.forEach((cut, idx) => {
       args.push('-ss', String(cut.startSec), '-t', String(cut.durationSec), '-i', sourceVideoPath);
@@ -1622,28 +1833,12 @@ export async function renderKhmerDramaMp4(params: {
   }
   filterParts.push(`[vraw]${videoPostFilters.join(',')}[vout]`);
 
-  for (const np of narrationPaths) {
-    args.push('-i', np);
-  }
-
   let audioMapLabel = '';
-  if (narrationPaths.length > 0) {
-    const normLabels: string[] = [];
-    for (let i = 0; i < narrationPaths.length; i++) {
-      const idx = videoInputCount + i;
-      const lbl = `n${i}`;
-      filterParts.push(
-        `[${idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[${lbl}]`
-      );
-      normLabels.push(`[${lbl}]`);
-    }
-    if (normLabels.length === 1) {
-      filterParts.push(`${normLabels[0]}loudnorm=I=-16:TP=-1.5:LRA=11[nar]`);
-    } else {
-      filterParts.push(
-        `${normLabels.join('')}concat=n=${normLabels.length}:v=0:a=1,loudnorm=I=-16:TP=-1.5:LRA=11[nar]`
-      );
-    }
+  if (masterNarrationPath) {
+    args.push('-i', masterNarrationPath);
+    filterParts.push(
+      `[${videoInputCount}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=11[nar]`
+    );
 
     if (includeSourceAudio) {
       filterParts.push(
@@ -1688,7 +1883,7 @@ export async function renderKhmerDramaMp4(params: {
   );
 
   try {
-    await execFileAsync(ffmpegExe, args, { timeout: 240000 });
+    await execFileAsync(ffmpegExe, args, { timeout: 600000 });
     if (!fs.existsSync(partPath) || fs.statSync(partPath).size < 2000) {
       throw new Error('FFmpeg finished but produced an empty or corrupted MP4.');
     }
@@ -1703,11 +1898,13 @@ export async function renderKhmerDramaMp4(params: {
     }
     throw err;
   } finally {
-    if (assCaptionPath && fs.existsSync(assCaptionPath)) {
-      try {
-        fs.unlinkSync(assCaptionPath);
-      } catch {
-        // ignore cleanup
+    for (const tf of tempCleanupFiles) {
+      if (fs.existsSync(tf)) {
+        try {
+          fs.unlinkSync(tf);
+        } catch {
+          // ignore cleanup
+        }
       }
     }
   }
