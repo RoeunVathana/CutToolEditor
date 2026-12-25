@@ -2893,8 +2893,8 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                                     {(st.durationMs / 1000).toFixed(1)}s
                                   </span>
                                 )}
-                                {st.provider && (
-                                  <span style={{ fontSize: 9, fontFamily: 'var(--mono)', color: '#94A3B8' }}>
+                                {showWorkflowLogs && st.provider && (
+                                  <span style={{ fontSize: 9, fontFamily: 'var(--mono)', color: '#64748B', width: '100%' }}>
                                     {st.provider}{st.model ? ` · ${st.model}` : ''}{st.artifactVersionId ? ` (${st.artifactVersionId})` : ''}
                                   </span>
                                 )}
@@ -4497,7 +4497,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         {/* Synchronized Ruler + Tracks (120fps Pointer Scrubbing + Grabbable Playhead + Non-Passive Ctrl+Wheel Zoom) */}
         <div
           ref={timelineScrollRef}
-          style={{ flex: 1, overflow: 'auto', position: 'relative', padding: '0 12px 6px', display: 'flex', flexDirection: 'column', touchAction: 'none', userSelect: 'none' }}
+          style={{ flex: 1, overflow: 'auto', position: 'relative', padding: '0 12px 6px 0', display: 'flex', flexDirection: 'column', touchAction: 'none', userSelect: 'none' }}
           onPointerDown={(e) => {
             const container = timelineScrollRef.current || e.currentTarget;
             const trackContent = container.querySelector('[data-kd-tracks-area]') as HTMLElement | null;
@@ -4524,10 +4524,19 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             window.addEventListener('pointercancel', onUp);
           }}
         >
-          <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 6, width: `${Math.max(100, Math.round(timelineZoom * 100))}%`, minWidth: '100%' }}>
+          <div
+            style={{
+              position: 'relative',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+              width: `${Math.max(100, Math.round(timelineZoom * 100))}%`,
+              minWidth: `${Math.max(760, Math.round((Math.max(recapSegments.length, 6) * 92 + 150) * Math.max(0.75, timelineZoom)))}px`,
+            }}
+          >
             {/* Zoom-Synchronized Ruler (Click or Drag anywhere to scrub playhead) */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0 3px', borderBottom: '1px solid rgba(255,255,255,0.07)', fontSize: 10, fontFamily: 'var(--mono)', color: '#64748B', position: 'sticky', top: 0, zIndex: 5, background: '#0B101B', cursor: 'ew-resize' }}>
-              <div style={{ width: 114, flexShrink: 0, color: '#9AF2C1', fontWeight: 700, position: 'sticky', left: 0, background: '#0B101B', zIndex: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '5px 0 4px', borderBottom: '1px solid rgba(255,255,255,0.08)', fontSize: 10, fontFamily: 'var(--mono)', color: '#64748B', position: 'sticky', top: 0, zIndex: 32, background: '#0A0F1C', cursor: 'ew-resize' }}>
+              <div style={{ width: 126, flexShrink: 0, paddingLeft: 12, paddingRight: 10, color: '#9AF2C1', fontWeight: 700, position: 'sticky', left: 0, background: '#0A0F1C', borderRight: '1px solid rgba(255,255,255,0.09)', boxShadow: '6px 0 14px rgba(0,0,0,0.45)', zIndex: 38 }}>
                 {formatClockShort(playheadMs)}
               </div>
               <div data-kd-tracks-area="true" style={{ flex: 1, display: 'flex', justifyContent: 'space-between', minWidth: 320 }}>
@@ -4542,7 +4551,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             { key: 'subtitles', label: 'Subtitles', dot: '#F59E0B' },
           ].map((track) => (
             <div key={track.key} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div style={{ width: 114, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11, color: '#CBD5E1', position: 'sticky', left: 0, zIndex: 4, background: '#0B101B', paddingRight: 4 }}>
+              <div style={{ width: 126, height: 32, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11, fontWeight: 600, color: '#CBD5E1', position: 'sticky', left: 0, zIndex: 35, background: '#0A0F1C', paddingLeft: 12, paddingRight: 10, borderRight: '1px solid rgba(255,255,255,0.09)', boxShadow: '6px 0 14px rgba(0,0,0,0.45)' }}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                   <span style={{ width: 6, height: 6, borderRadius: '50%', background: track.dot }} />
                   {track.label}
@@ -4593,7 +4602,8 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                           }
                         }}
                         style={{
-                          flex: 1,
+                          flex: '1 0 84px',
+                          minWidth: 84,
                           cursor: timelineTool === 'razor' ? 'crosshair' : 'pointer',
                           background: thumbUrl
                             ? `linear-gradient(90deg, rgba(15,23,42,0.72), rgba(30,58,138,0.68)), url(${thumbUrl}) center/cover`
@@ -4635,7 +4645,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                           ev.stopPropagation();
                           setSelectedTimelineItem({ kind: 'narration', id: r.segment_id });
                         }}
-                        style={{ flex: 1, background: 'linear-gradient(90deg, #0D9488, #059669)', color: '#ECFDF5' }}
+                        style={{ flex: '1 0 84px', minWidth: 84, background: 'linear-gradient(90deg, #0D9488, #059669)', color: '#ECFDF5' }}
                       >
                         {realPeaks && (
                           <span
@@ -4786,7 +4796,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
               position: 'absolute',
               top: 4,
               bottom: 2,
-              left: 124,
+              left: 136,
               right: 0,
               pointerEvents: 'none',
               zIndex: 25,
