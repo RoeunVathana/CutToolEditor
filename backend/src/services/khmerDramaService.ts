@@ -1547,6 +1547,182 @@ export async function renderKhmerDramaMp4(params: {
 }
 
 /**
+ * Real AI Character Dubbing FFmpeg Engine:
+ * Preserves the FULL ORIGINAL VIDEO timeline 1:1, synthesizes each character line in its
+ * assigned Khmer voice (Piseth / Sreymom), fits duration with gentle atempo (<=1.5x),
+ * and places every line at its exact original start_ms using FFmpeg adelay!
+ */
+export async function renderKhmerDubbingMp4(params: {
+  title: string;
+  sourceVideoUrl: string;
+  dubSegments: Array<{
+    id: number;
+    start_ms: number;
+    end_ms: number;
+    translated_text: string;
+    voice?: string;
+  }>;
+  aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
+  resolution?: '720p' | '1080p' | '4k';
+  bgmDuckPercent?: number;
+}): Promise<RenderedMp4Result> {
+  const ffmpegExe = await resolveFfmpegBinary();
+  if (!ffmpegExe) {
+    throw new Error('FFmpeg is not available for AI Dubbing export.');
+  }
+  const sourceVideoPath = resolveSafeFileInDir(getMediaUploadDir(), params.sourceVideoUrl);
+  if (!sourceVideoPath) {
+    throw new Error('Uploaded source video not found on server for AI Dubbing.');
+  }
+  const validLines = (params.dubSegments || [])
+    .filter((s) => (s.translated_text || '').trim().length > 0)
+    .slice(0, 30);
+  if (validLines.length === 0) {
+    throw new Error('No translated Khmer dialogue lines available for AI Dubbing.');
+  }
+
+  const aspect = params.aspectRatio || '16:9';
+  const resPreset = params.resolution || '720p';
+  const { width, height } = getTargetDimensions(aspect, resPreset);
+  const bgmGain = Math.max(0, Math.min(1, (params.bgmDuckPercent ?? 0) / 100));
+  const sourceProbe = await probeMediaWithFfmpeg(sourceVideoPath);
+  const includeSourceAudio = Boolean(sourceProbe.hasAudio && bgmGain > 0.005);
+
+  const ttsDir = getDramaTtsDir();
+  const exportsDir = getDramaExportsDir();
+
+  // Synthesize each character line in its assigned voice & measure real audio duration
+  const preparedLines: Array<{
+    filePath: string;
+    startMs: number;
+    atempo: number;
+  }> = [];
+
+  for (const line of validLines) {
+    const tts = await synthesizeKhmerVoice({
+      text: line.translated_text,
+      voice: line.voice || 'km-KH-PisethNeural',
+    });
+    const fullPath = path.join(ttsDir, tts.fileName);
+    const slotSec = Math.max(0.8, (line.end_ms - line.start_ms) / 1000);
+    let actualSec = slotSec;
+    try {
+      const p = await probeMediaWithFfmpeg(fullPath);
+      if (p.durationSec > 0.2) actualSec = p.durationSec;
+    } catch {
+      // keep slotSec
+    }
+    const atempo = actualSec > slotSec ? Math.min(1.5, Number((actualSec / slotSec).toFixed(2))) : 1;
+    preparedLines.push({
+      filePath: fullPath,
+      startMs: Math.max(0, Math.round(line.start_ms)),
+      atempo,
+    });
+  }
+
+  const safeSlug =
+    (params.title || 'khmer-dubbed')
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 44) || 'khmer-dubbed';
+  const fileName = `${safeSlug}-dubbed-${Date.now()}.mp4`;
+  const finalPath = path.join(exportsDir, fileName);
+  const partPath = path.join(exportsDir, `${fileName}.part.mp4`);
+
+  const args: string[] = ['-y', '-hide_banner', '-loglevel', 'error', '-i', sourceVideoPath];
+  for (const pl of preparedLines) {
+    args.push('-i', pl.filePath);
+  }
+
+  const filterParts: string[] = [];
+  filterParts.push(
+    `[0:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#070B14,setsar=1,format=yuv420p[vout]`
+  );
+
+  const mixInputs: string[] = [];
+  if (includeSourceAudio) {
+    filterParts.push(
+      `[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${bgmGain.toFixed(2)}[bgm]`
+    );
+    mixInputs.push('[bgm]');
+  }
+
+  preparedLines.forEach((pl, idx) => {
+    const inIdx = idx + 1;
+    const tempoPart = pl.atempo > 1.02 ? `atempo=${pl.atempo},` : '';
+    const delayPart = pl.startMs > 0 ? `,adelay=${pl.startMs}|${pl.startMs}` : '';
+    filterParts.push(
+      `[${inIdx}:a]${tempoPart}aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo${delayPart}[d${idx}]`
+    );
+    mixInputs.push(`[d${idx}]`);
+  });
+
+  if (mixInputs.length === 1) {
+    filterParts.push(`${mixInputs[0]}alimiter=limit=0.95[aout]`);
+  } else {
+    filterParts.push(
+      `${mixInputs.join('')}amix=inputs=${mixInputs.length}:duration=longest:dropout_transition=0:normalize=0,alimiter=limit=0.95[aout]`
+    );
+  }
+
+  args.push(
+    '-filter_complex',
+    filterParts.join(';'),
+    '-map',
+    '[vout]',
+    '-map',
+    '[aout]',
+    '-c:v',
+    'libx264',
+    '-preset',
+    'veryfast',
+    '-crf',
+    '22',
+    '-pix_fmt',
+    'yuv420p',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '192k',
+    '-ar',
+    '48000',
+    '-movflags',
+    '+faststart',
+    '-shortest',
+    partPath
+  );
+
+  try {
+    await execFileAsync(ffmpegExe, args, { timeout: 240000 });
+    if (!fs.existsSync(partPath) || fs.statSync(partPath).size < 2000) {
+      throw new Error('FFmpeg AI Dubbing render produced an empty or corrupted MP4.');
+    }
+    fs.renameSync(partPath, finalPath);
+  } catch (err) {
+    if (fs.existsSync(partPath)) {
+      try {
+        fs.unlinkSync(partPath);
+      } catch {
+        // ignore
+      }
+    }
+    throw err;
+  }
+
+  const outProbe = await probeMediaWithFfmpeg(finalPath);
+  return {
+    downloadUrl: `/uploads/drama-exports/${fileName}`,
+    fileName,
+    outputPath: finalPath,
+    sizeBytes: outProbe.sizeBytes,
+    videoCodecUsed: 'libx264',
+    narrationClipCount: preparedLines.length,
+    probe: outProbe,
+  };
+}
+
+/**
  * Real FFmpeg Scene Boundary Detection + Keyframe JPEG Extraction:
  * Runs FFmpeg select='gt(scene,threshold)',showinfo to find real shot cuts,
  * then extracts real JPEG keyframes for every detected scene.

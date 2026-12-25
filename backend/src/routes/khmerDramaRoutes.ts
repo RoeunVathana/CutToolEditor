@@ -16,6 +16,7 @@ import {
   probeMediaWithFfmpeg,
   regenerateSingleRecapBeat,
   renderKhmerDramaMp4,
+  renderKhmerDubbingMp4,
   resolveSafeFileInDir,
   saveAndVerifyGeminiApiKey,
   synthesizeKhmerVoice,
@@ -448,6 +449,46 @@ router.post('/pipeline/step', async (req: Request, res: Response) => {
       error: {
         code: 'PIPELINE_STEP_ERROR',
         message: err instanceof Error ? err.message : `Pipeline step ${step} failed.`,
+      },
+    });
+  }
+});
+
+router.post('/render-dubbing-mp4', async (req: Request, res: Response) => {
+  const body = req.body as {
+    title?: string;
+    sourceVideoUrl?: string;
+    dubSegments?: Array<{
+      id: number;
+      start_ms: number;
+      end_ms: number;
+      translated_text: string;
+      voice?: string;
+    }>;
+    aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
+    resolution?: '720p' | '1080p' | '4k';
+    bgmDuckPercent?: number;
+  };
+  if (!body.sourceVideoUrl) {
+    return res.status(400).json({
+      error: { code: 'VALIDATION_ERROR', message: 'sourceVideoUrl is required for AI Dubbing MP4.' },
+    });
+  }
+  try {
+    const result = await renderKhmerDubbingMp4({
+      title: String(body.title || 'khmer-dubbed'),
+      sourceVideoUrl: body.sourceVideoUrl,
+      dubSegments: Array.isArray(body.dubSegments) ? body.dubSegments : [],
+      aspectRatio: body.aspectRatio || '16:9',
+      resolution: body.resolution || '720p',
+      bgmDuckPercent: typeof body.bgmDuckPercent === 'number' ? body.bgmDuckPercent : 0,
+    });
+    return res.json({ data: result });
+  } catch (err) {
+    return res.status(500).json({
+      error: {
+        code: 'RENDER_DUBBING_ERROR',
+        message: err instanceof Error ? err.message : 'FFmpeg AI Dubbing render failed.',
       },
     });
   }

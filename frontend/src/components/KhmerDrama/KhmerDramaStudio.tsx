@@ -2016,6 +2016,63 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     }
   };
 
+  const handleRenderRealDubbingMp4 = async () => {
+    const serverVideoUrl =
+      videoFileUrl && videoFileUrl.includes('/uploads/media/') ? videoFileUrl : undefined;
+    if (!serverVideoUrl) {
+      flashToast('Import a video first to render AI Character Dubbing MP4.');
+      return;
+    }
+    const dubSegments = segments
+      .filter((s) => s.translated_text.trim().length > 0)
+      .map((s) => ({
+        id: s.id,
+        start_ms: s.start_ms,
+        end_ms: s.end_ms,
+        translated_text: s.translated_text.trim(),
+        voice: s.voice || selectedVoice,
+      }));
+    if (dubSegments.length === 0) {
+      flashToast('Translate subtitles to Khmer first (Step 02 or Translate Subs) before AI Dubbing.');
+      return;
+    }
+    setIsRenderingMp4(true);
+    setLastRenderedMp4(null);
+    appendLog(
+      `Starting real FFmpeg AI Character Dubbing MP4 render (${dubSegments.length} timestamp-synced lines · ${aspectRatio} · ${exportResolution})…`
+    );
+    try {
+      const res = await apiPost<{ data: RenderedMp4Info }>('/api/drama/render-dubbing-mp4', {
+        title: `${projectTitle}-dubbed`,
+        sourceVideoUrl: serverVideoUrl,
+        dubSegments,
+        aspectRatio,
+        resolution: exportResolution,
+        bgmDuckPercent,
+      });
+      if (res.data?.downloadUrl) {
+        setLastRenderedMp4(res.data);
+        const fullDownload = `${API_BASE_URL}${res.data.downloadUrl}`;
+        const a = document.createElement('a');
+        a.href = fullDownload;
+        a.download = res.data.fileName;
+        a.click();
+        appendLog(
+          `Rendered AI Dubbing MP4 "${res.data.fileName}" (${(res.data.sizeBytes / 1024 / 1024).toFixed(2)} MB · ${res.data.probe.width}x${res.data.probe.height} · ${res.data.probe.videoCodec}/${res.data.probe.audioCodec}).`
+        );
+        flashToast(
+          `Exported AI Dubbing MP4 (${(res.data.sizeBytes / 1024 / 1024).toFixed(2)} MB)!`
+        );
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'FFmpeg AI Dubbing MP4 render failed.';
+      appendLog(`FFmpeg AI Dubbing render error: ${msg}`);
+      flashToast(msg);
+    } finally {
+      setIsRenderingMp4(false);
+    }
+  };
+
   const handleRenderDirectVideo = async () => {
     if (typeof MediaRecorder === 'undefined') {
       flashToast('Browser MediaRecorder unavailable — use Video Editor export.');
@@ -4343,22 +4400,66 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 ))}
               </div>
             </div>
-            {hasStaleRequiredSteps && (
+            {hasStaleRequiredSteps && workMode === 'recap' && (
               <div style={{ padding: '8px 10px', borderRadius: 9, background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.35)', color: '#FDE68A', fontSize: 11 }}>
-                <strong>Export blocked — STALE artifacts detected:</strong> Re-run stale pipeline steps so final MP4 uses fresh narration, scenes, and mixed audio.
+                <strong>Recap export blocked — STALE artifacts detected:</strong> Re-run stale pipeline steps so final Recap MP4 uses fresh narration, scenes, and mixed audio.
               </div>
             )}
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={hasStaleRequiredSteps || isRenderingMp4 || isExportingVideo || (!videoFileUrl && recapSegments.length === 0)}
-              onClick={() => void handleRenderRealMp4()}
-            >
-              {isRenderingMp4 ? <Loader2 size={15} className="spin" /> : <Download size={15} />}
-              {isRenderingMp4
-                ? 'Rendering H.264 MP4 with FFmpeg + Khmer Voice…'
-                : `Render Real MP4 (FFmpeg H.264 ${exportResolution} + Khmer Voice)`}
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '7px 10px', borderRadius: 8, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', fontSize: 11 }}>
+              <span style={{ color: 'var(--text-secondary)' }}>Active Studio Mode</span>
+              <span style={{ fontWeight: 700, color: workMode === 'dubbing' ? '#C4B5FD' : '#9AF2C1' }}>
+                {workMode === 'dubbing'
+                  ? 'AI Dubbing (Full Video + Character Voices)'
+                  : 'AI Story Recap (Cut Scenes + Narrator)'}
+              </span>
+            </div>
+            {workMode === 'dubbing' ? (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={isRenderingMp4 || isExportingVideo || !videoFileUrl || !segments.some((s) => s.translated_text.trim().length > 0)}
+                  onClick={() => void handleRenderRealDubbingMp4()}
+                >
+                  {isRenderingMp4 ? <Loader2 size={15} className="spin" /> : <Download size={15} />}
+                  {isRenderingMp4
+                    ? 'Rendering AI Dubbing MP4 (Character Voices + Timestamps)…'
+                    : `Render AI Dubbing MP4 (${exportResolution} · Full Video + Character Voices)`}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={hasStaleRequiredSteps || isRenderingMp4 || isExportingVideo || (!videoFileUrl && recapSegments.length === 0)}
+                  onClick={() => void handleRenderRealMp4()}
+                >
+                  <Film size={15} />
+                  {`Render AI Story Recap MP4 (${exportResolution} · Cut Scenes + Narrator)`}
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={hasStaleRequiredSteps || isRenderingMp4 || isExportingVideo || (!videoFileUrl && recapSegments.length === 0)}
+                  onClick={() => void handleRenderRealMp4()}
+                >
+                  {isRenderingMp4 ? <Loader2 size={15} className="spin" /> : <Download size={15} />}
+                  {isRenderingMp4
+                    ? 'Rendering AI Story Recap MP4 with FFmpeg + Khmer Voice…'
+                    : `Render AI Story Recap MP4 (${exportResolution} · Cut Scenes + Narrator)`}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={isRenderingMp4 || isExportingVideo || !videoFileUrl || !segments.some((s) => s.translated_text.trim().length > 0)}
+                  onClick={() => void handleRenderRealDubbingMp4()}
+                >
+                  <Mic size={15} />
+                  {`Render AI Dubbing MP4 (${exportResolution} · Full Video + Character Voices)`}
+                </button>
+              </>
+            )}
             {lastRenderedMp4 && (
               <div style={{ padding: 10, borderRadius: 10, background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.35)', fontSize: 11.5, display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <div style={{ fontWeight: 700, color: '#8DE9B8' }}>
