@@ -1570,6 +1570,195 @@ function escapeFfmpegAssPath(filePath: string): string {
   return filePath.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
 }
 
+export interface ChineseTextRemovalConfig {
+  mode: 'off' | 'blur' | 'delogo' | 'crop' | 'bar';
+  bottomPct?: number;
+  topPct?: number;
+}
+
+/**
+ * Builds an FFmpeg filtergraph chain that removes hardcoded Chinese subtitles (bottom band)
+ * and/or Chinese drama titles (top band) from a scaled width×height video stream.
+ */
+export function buildChineseTextRemovalFilters(params: {
+  inputLabel: string;
+  outputLabel: string;
+  width: number;
+  height: number;
+  config?: ChineseTextRemovalConfig | undefined;
+}): string[] {
+  const { inputLabel, outputLabel, width, height, config } = params;
+  if (!config || config.mode === 'off') {
+    return [`${inputLabel}null${outputLabel}`];
+  }
+  const bottomPct = Math.max(0, Math.min(35, Number(config.bottomPct ?? 15)));
+  const topPct = Math.max(0, Math.min(20, Number(config.topPct ?? 0)));
+  const toEven = (n: number) => Math.max(0, Math.floor(n / 2) * 2);
+  const bottomPx = bottomPct >= 2 ? Math.max(16, Math.min(height - 32, toEven((height * bottomPct) / 100))) : 0;
+  const topPx = topPct >= 2 ? Math.max(16, Math.min(height - bottomPx - 32, toEven((height * topPct) / 100))) : 0;
+
+  if (bottomPx === 0 && topPx === 0) {
+    return [`${inputLabel}null${outputLabel}`];
+  }
+
+  if (config.mode === 'crop') {
+    const keepH = Math.max(64, toEven(height - topPx - bottomPx));
+    return [
+      `${inputLabel}crop=${width}:${keepH}:0:${topPx},scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1${outputLabel}`,
+    ];
+  }
+
+  if (config.mode === 'bar') {
+    const boxes: string[] = [];
+    if (bottomPx > 0) {
+      boxes.push(`drawbox=x=0:y=${height - bottomPx}:w=${width}:h=${bottomPx}:color=#070B14@0.92:t=fill`);
+    }
+    if (topPx > 0) {
+      boxes.push(`drawbox=x=0:y=0:w=${width}:h=${topPx}:color=#070B14@0.92:t=fill`);
+    }
+    return [`${inputLabel}${boxes.join(',')}${outputLabel}`];
+  }
+
+  if (config.mode === 'delogo') {
+    const ops: string[] = [];
+    if (bottomPx > 0) {
+      const y = Math.max(2, height - bottomPx);
+      const h = Math.max(8, Math.min(height - y - 2, bottomPx - 2));
+      ops.push(`delogo=x=2:y=${y}:w=${Math.max(16, width - 4)}:h=${h}`);
+    }
+    if (topPx > 0) {
+      const h = Math.max(8, Math.min(height - 4, topPx - 2));
+      ops.push(`delogo=x=2:y=2:w=${Math.max(16, width - 4)}:h=${h}`);
+    }
+    return [`${inputLabel}${ops.join(',')}${outputLabel}`];
+  }
+
+  // Default: 'blur' (Smooth Frosted Gaussian Blur over Chinese subtitle/title strips)
+  const parts: string[] = [];
+  if (bottomPx > 0 && topPx > 0) {
+    parts.push(`${inputLabel}split=3[rm_base][rm_bot_src][rm_top_src]`);
+    parts.push(`[rm_bot_src]crop=${width}:${bottomPx}:0:${height - bottomPx},gblur=sigma=18[rm_bot_blur]`);
+    parts.push(`[rm_top_src]crop=${width}:${topPx}:0:0,gblur=sigma=18[rm_top_blur]`);
+    parts.push(`[rm_base][rm_bot_blur]overlay=0:${height - bottomPx}[rm_mid]`);
+    parts.push(`[rm_mid][rm_top_blur]overlay=0:0${outputLabel}`);
+    return parts;
+  }
+  if (bottomPx > 0) {
+    parts.push(`${inputLabel}split=2[rm_base][rm_bot_src]`);
+    parts.push(`[rm_bot_src]crop=${width}:${bottomPx}:0:${height - bottomPx},gblur=sigma=18[rm_bot_blur]`);
+    parts.push(`[rm_base][rm_bot_blur]overlay=0:${height - bottomPx}${outputLabel}`);
+    return parts;
+  }
+  parts.push(`${inputLabel}split=2[rm_base][rm_top_src]`);
+  parts.push(`[rm_top_src]crop=${width}:${topPx}:0:0,gblur=sigma=18[rm_top_blur]`);
+  parts.push(`[rm_base][rm_top_blur]overlay=0:0${outputLabel}`);
+  return parts;
+}
+
+/**
+ * Standalone FFmpeg processor: removes hardcoded Chinese subtitles / Chinese top titles
+ * from an imported video and saves a clean MP4 into uploads/media/ ready for immediate preview & editing.
+ */
+export async function removeChineseTextFromVideo(params: {
+  sourceVideoUrl: string;
+  mode: 'blur' | 'delogo' | 'crop' | 'bar';
+  bottomPct?: number;
+  topPct?: number;
+}): Promise<{
+  cleanedVideoUrl: string;
+  fileName: string;
+  mode: string;
+  bottomPct: number;
+  topPct: number;
+  probe: MediaProbeResult;
+}> {
+  const ffmpegExe = await resolveFfmpegBinary();
+  if (!ffmpegExe) {
+    throw new Error('FFmpeg is required to remove Chinese text from video.');
+  }
+  const mediaDir = getMediaUploadDir();
+  const srcPath = resolveSafeFileInDir(mediaDir, params.sourceVideoUrl);
+  if (!srcPath) {
+    throw new Error('Uploaded video not found on server.');
+  }
+  const srcProbe = await probeMediaWithFfmpeg(srcPath);
+  const w = Math.max(320, Math.floor((srcProbe.width || 1280) / 2) * 2);
+  const h = Math.max(240, Math.floor((srcProbe.height || 720) / 2) * 2);
+  const bottomPct = Math.max(0, Math.min(35, Number(params.bottomPct ?? 15)));
+  const topPct = Math.max(0, Math.min(20, Number(params.topPct ?? 0)));
+
+  const baseName = path
+    .basename(srcPath, path.extname(srcPath))
+    .replace(/[^a-z0-9_-]+/gi, '-')
+    .slice(0, 36);
+  const outFileName = `clean-${params.mode}-${baseName}-${Date.now()}.mp4`;
+  const outPath = path.join(mediaDir, outFileName);
+  const partPath = `${outPath}.part.mp4`;
+
+  const filterParts = [
+    `[0:v]scale=${w}:${h},setsar=1,format=yuv420p[vscaled]`,
+    ...buildChineseTextRemovalFilters({
+      inputLabel: '[vscaled]',
+      outputLabel: '[vclean]',
+      width: w,
+      height: h,
+      config: { mode: params.mode, bottomPct, topPct },
+    }),
+  ];
+
+  const args: string[] = [
+    '-y',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-i',
+    srcPath,
+    '-filter_complex',
+    filterParts.join(';'),
+    '-map',
+    '[vclean]',
+    ...(srcProbe.hasAudio ? ['-map', '0:a?', '-c:a', 'copy'] : ['-an']),
+    '-c:v',
+    'libx264',
+    '-preset',
+    'veryfast',
+    '-crf',
+    '21',
+    '-pix_fmt',
+    'yuv420p',
+    '-movflags',
+    '+faststart',
+    partPath,
+  ];
+
+  try {
+    await execFileAsync(ffmpegExe, args, { timeout: 600000 });
+    if (!fs.existsSync(partPath) || fs.statSync(partPath).size < 2000) {
+      throw new Error('FFmpeg finished without producing a valid cleaned MP4.');
+    }
+    fs.renameSync(partPath, outPath);
+  } catch (err) {
+    if (fs.existsSync(partPath)) {
+      try {
+        fs.unlinkSync(partPath);
+      } catch {
+        // ignore
+      }
+    }
+    throw err;
+  }
+
+  const outProbe = await probeMediaWithFfmpeg(outPath);
+  return {
+    cleanedVideoUrl: `/uploads/media/${outFileName}`,
+    fileName: outFileName,
+    mode: params.mode,
+    bottomPct,
+    topPct,
+    probe: outProbe,
+  };
+}
+
 /**
  * Real FFmpeg H.264 MP4 rendering engine:
  * Combines uploaded source video + dynamic multi-shot cuts + real Edge-TTS Khmer narration MP3s
@@ -1582,6 +1771,7 @@ export async function renderKhmerDramaMp4(params: {
   narrationAudioUrls: string[];
   recapCutClips?: Array<{ startSec: number; durationSec: number; windowEndSec?: number }>;
   burnCaptions?: Array<{ startSec: number; endSec: number; text: string }>;
+  chineseTextRemoval?: ChineseTextRemovalConfig;
   aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
   resolution?: '720p' | '1080p' | '4k';
   bgmDuckPercent?: number;
@@ -1873,13 +2063,28 @@ export async function renderKhmerDramaMp4(params: {
     }
   }
 
+  // Optional Chinese hardcoded subtitle/title removal BEFORE burning crisp Noto Sans Khmer captions!
+  if (params.chineseTextRemoval && params.chineseTextRemoval.mode !== 'off') {
+    filterParts.push(
+      ...buildChineseTextRemovalFilters({
+        inputLabel: '[vraw]',
+        outputLabel: '[vclean]',
+        width,
+        height,
+        config: params.chineseTextRemoval,
+      })
+    );
+  } else {
+    filterParts.push(`[vraw]null[vclean]`);
+  }
+
   // Smooth fade-in/out + burned-in Noto Sans Khmer bold captions directly inside final video
   const fadeOutStart = Math.max(0.5, Number((targetDurSec - 0.45).toFixed(2)));
   const videoPostFilters = [`fade=t=in:st=0:d=0.35`, `fade=t=out:st=${fadeOutStart}:d=0.45`];
   if (assCaptionPath) {
     videoPostFilters.push(`ass='${escapeFfmpegAssPath(assCaptionPath)}'`);
   }
-  filterParts.push(`[vraw]${videoPostFilters.join(',')}[vout]`);
+  filterParts.push(`[vclean]${videoPostFilters.join(',')}[vout]`);
 
   let audioMapLabel = '';
   if (masterNarrationPath) {
@@ -1989,6 +2194,7 @@ export async function renderKhmerDubbingMp4(params: {
     translated_text: string;
     voice?: string;
   }>;
+  chineseTextRemoval?: ChineseTextRemovalConfig;
   aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
   resolution?: '720p' | '1080p' | '4k';
   bgmDuckPercent?: number;
@@ -2064,7 +2270,14 @@ export async function renderKhmerDubbingMp4(params: {
 
   const filterParts: string[] = [];
   filterParts.push(
-    `[0:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#070B14,setsar=1,format=yuv420p[vout]`
+    `[0:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#070B14,setsar=1,format=yuv420p[vdub_raw]`,
+    ...buildChineseTextRemovalFilters({
+      inputLabel: '[vdub_raw]',
+      outputLabel: '[vout]',
+      width,
+      height,
+      config: params.chineseTextRemoval,
+    })
   );
 
   const mixInputs: string[] = [];

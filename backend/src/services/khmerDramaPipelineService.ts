@@ -16,6 +16,7 @@ import {
   synthesizeKhmerVoice,
   transcribeMediaChineseAsr,
   translateSubtitlesZeroDrift,
+  type ChineseTextRemovalConfig,
   type DetectedVideoScene,
   type DramaGlossaryEntry,
   type RecapSegmentPlan,
@@ -77,6 +78,7 @@ export interface PipelineStepRequest {
   aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
   resolution?: '720p' | '1080p' | '4k';
   bgmDuckPercent?: number;
+  chineseTextRemoval?: ChineseTextRemovalConfig;
   segments?: SubtitleSegmentInput[];
   recapSegments?: RecapSegmentPlan[];
   glossary?: DramaGlossaryEntry[];
@@ -907,6 +909,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       narrationAudioUrls,
       ...(recapCutClips.length > 0 ? { recapCutClips } : {}),
       ...(burnCaptions.length > 0 ? { burnCaptions } : {}),
+      ...(req.chineseTextRemoval ? { chineseTextRemoval: req.chineseTextRemoval } : {}),
       aspectRatio: req.aspectRatio || '16:9',
       resolution: '720p',
       bgmDuckPercent: req.bgmDuckPercent ?? 0,
@@ -979,6 +982,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       narrationAudioUrls,
       ...(recapCutClips.length > 0 ? { recapCutClips } : {}),
       ...(burnCaptions10.length > 0 ? { burnCaptions: burnCaptions10 } : {}),
+      ...(req.chineseTextRemoval ? { chineseTextRemoval: req.chineseTextRemoval } : {}),
       aspectRatio: req.aspectRatio || '9:16',
       resolution: req.resolution || '720p',
       bgmDuckPercent: req.bgmDuckPercent ?? 0,

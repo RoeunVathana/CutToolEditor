@@ -315,6 +315,10 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const [exportResolution, setExportResolution] = useState<'720p' | '1080p' | '4k'>('720p');
   const [isRenderingMp4, setIsRenderingMp4] = useState<boolean>(false);
   const [lastRenderedMp4, setLastRenderedMp4] = useState<RenderedMp4Info | null>(null);
+  const [chineseRemoveMode, setChineseRemoveMode] = useState<'off' | 'blur' | 'delogo' | 'crop' | 'bar'>('off');
+  const [chineseRemoveBottomPct, setChineseRemoveBottomPct] = useState<number>(15);
+  const [chineseRemoveTopPct, setChineseRemoveTopPct] = useState<number>(0);
+  const [isRemovingChineseText, setIsRemovingChineseText] = useState<boolean>(false);
 
   const [segments, setSegments] = useState<DramaSubtitleSegment[]>(
     Array.isArray(initialDraft?.segments) ? initialDraft.segments : []
@@ -1421,6 +1425,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         aspectRatio,
         resolution: exportResolution,
         bgmDuckPercent,
+        chineseTextRemoval: {
+          mode: chineseRemoveMode,
+          bottomPct: chineseRemoveBottomPct,
+          topPct: chineseRemoveTopPct,
+        },
         segments: segments.map((s) => ({
           id: s.id,
           start_ms: s.start_ms,
@@ -2093,6 +2102,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         title: projectTitle,
         ...(serverVideoUrl ? { sourceVideoUrl: serverVideoUrl } : {}),
         narrationAudioUrls: audioUrls,
+        chineseTextRemoval: {
+          mode: chineseRemoveMode,
+          bottomPct: chineseRemoveBottomPct,
+          topPct: chineseRemoveTopPct,
+        },
         aspectRatio,
         resolution: exportResolution,
         bgmDuckPercent,
@@ -2150,6 +2164,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         title: `${projectTitle}-dubbed`,
         sourceVideoUrl: serverVideoUrl,
         dubSegments,
+        chineseTextRemoval: {
+          mode: chineseRemoveMode,
+          bottomPct: chineseRemoveBottomPct,
+          topPct: chineseRemoveTopPct,
+        },
         aspectRatio,
         resolution: exportResolution,
         bgmDuckPercent,
@@ -2174,6 +2193,55 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       flashToast(msg);
     } finally {
       setIsRenderingMp4(false);
+    }
+  };
+
+  const handleRemoveChineseTextNow = async () => {
+    const serverVideoUrl =
+      videoFileUrl && videoFileUrl.includes('/uploads/media/') ? videoFileUrl : undefined;
+    if (!serverVideoUrl) {
+      flashToast('Import a video first to remove Chinese text/title.');
+      return;
+    }
+    const activeMode = chineseRemoveMode === 'off' ? 'blur' : chineseRemoveMode;
+    if (chineseRemoveMode === 'off') setChineseRemoveMode('blur');
+    setIsRemovingChineseText(true);
+    appendLog(
+      `Removing Chinese text/title with FFmpeg (mode=${activeMode}, bottom=${chineseRemoveBottomPct}%, top=${chineseRemoveTopPct}%)…`
+    );
+    try {
+      const res = await apiPost<{
+        data: {
+          cleanedVideoUrl: string;
+          fileName: string;
+          mode: string;
+          probe: MediaProbeInfo;
+        };
+      }>('/api/drama/remove-chinese-text', {
+        sourceVideoUrl: serverVideoUrl,
+        mode: activeMode,
+        bottomPct: chineseRemoveBottomPct,
+        topPct: chineseRemoveTopPct,
+      });
+      if (res.data?.cleanedVideoUrl) {
+        const cleanFull = `${API_BASE_URL}${res.data.cleanedVideoUrl}`;
+        setVideoFileUrl(cleanFull);
+        setVideoFileName(res.data.fileName);
+        setMediaProbe(res.data.probe);
+        setPreviewModeSource('source');
+        // Turn off live overlay since pixels are now permanently cleaned in the new source MP4
+        setChineseRemoveMode('off');
+        appendLog(
+          `Cleaned Chinese text/title → ${res.data.fileName} (${res.data.probe.width}×${res.data.probe.height} · ${(res.data.probe.sizeBytes / 1024 / 1024).toFixed(1)} MB).`
+        );
+        flashToast(`Removed Chinese text (${activeMode})! Clean video loaded on stage.`);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to remove Chinese text.';
+      appendLog(`Remove Chinese text error: ${msg}`);
+      flashToast(msg);
+    } finally {
+      setIsRemovingChineseText(false);
     }
   };
 
@@ -3467,6 +3535,80 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 )}
               </div>
 
+              {/* Live Visual Guide / Preview Mask for Chinese Text & Title Removal */}
+              {chineseRemoveMode !== 'off' && (videoFileUrl || previewVideoUrl) && previewModeSource === 'source' && (
+                <>
+                  {chineseRemoveBottomPct >= 2 && (
+                    <div
+                      aria-hidden="true"
+                      style={{
+                        position: 'absolute',
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: `${chineseRemoveBottomPct}%`,
+                        pointerEvents: 'none',
+                        zIndex: 5,
+                        background:
+                          chineseRemoveMode === 'bar'
+                            ? 'rgba(7, 11, 20, 0.92)'
+                            : chineseRemoveMode === 'crop'
+                              ? 'rgba(239, 68, 68, 0.24)'
+                              : 'rgba(15, 23, 42, 0.26)',
+                        backdropFilter:
+                          chineseRemoveMode === 'blur' || chineseRemoveMode === 'delogo'
+                            ? 'blur(12px)'
+                            : 'none',
+                        borderTop: '1px dashed rgba(154, 242, 193, 0.72)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: 10,
+                        fontFamily: 'var(--mono)',
+                        color: 'rgba(154, 242, 193, 0.9)',
+                      }}
+                    >
+                      {chineseRemoveMode === 'crop'
+                        ? `CROP BOTTOM ${chineseRemoveBottomPct}%`
+                        : `REMOVE ZH SUB (${chineseRemoveMode.toUpperCase()} · ${chineseRemoveBottomPct}%)`}
+                    </div>
+                  )}
+                  {chineseRemoveTopPct >= 2 && (
+                    <div
+                      aria-hidden="true"
+                      style={{
+                        position: 'absolute',
+                        left: 0,
+                        right: 0,
+                        top: 0,
+                        height: `${chineseRemoveTopPct}%`,
+                        pointerEvents: 'none',
+                        zIndex: 5,
+                        background:
+                          chineseRemoveMode === 'bar'
+                            ? 'rgba(7, 11, 20, 0.92)'
+                            : chineseRemoveMode === 'crop'
+                              ? 'rgba(239, 68, 68, 0.24)'
+                              : 'rgba(15, 23, 42, 0.26)',
+                        backdropFilter:
+                          chineseRemoveMode === 'blur' || chineseRemoveMode === 'delogo'
+                            ? 'blur(12px)'
+                            : 'none',
+                        borderBottom: '1px dashed rgba(154, 242, 193, 0.72)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: 10,
+                        fontFamily: 'var(--mono)',
+                        color: 'rgba(154, 242, 193, 0.9)',
+                      }}
+                    >
+                      {`REMOVE TOP TITLE (${chineseRemoveMode.toUpperCase()} · ${chineseRemoveTopPct}%)`}
+                    </div>
+                  )}
+                </>
+              )}
+
               {/* Floating Delete Video Container button right on the Preview Monitor */}
               {(videoFileUrl || previewVideoUrl) && (
                 <button
@@ -3834,6 +3976,75 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                         </button>
                       </div>
                     </div>
+                  </div>
+
+                  <div className="panel-section">
+                    <div className="panel-title">
+                      <span>REMOVE CHINESE TEXT / TITLE</span>
+                      <span style={{ fontFamily: 'var(--mono)', fontSize: 10, color: chineseRemoveMode === 'off' ? '#64748B' : '#9AF2C1', textTransform: 'uppercase' }}>
+                        {chineseRemoveMode}
+                      </span>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 4 }}>
+                      {([
+                        { id: 'off', label: 'Off' },
+                        { id: 'blur', label: 'Blur' },
+                        { id: 'delogo', label: 'Delogo' },
+                        { id: 'crop', label: 'Crop' },
+                        { id: 'bar', label: 'Bar' },
+                      ] as const).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`kd-dur-pill${chineseRemoveMode === opt.id ? ' active' : ''}`}
+                          style={{ fontSize: 10 }}
+                          onClick={() => setChineseRemoveMode(opt.id)}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    {chineseRemoveMode !== 'off' && (
+                      <>
+                        <div>
+                          <label className="prop-field-label">
+                            <span>Bottom Chinese Subtitle Zone</span>
+                            <span style={{ fontFamily: 'var(--mono)', color: '#9AF2C1' }}>{chineseRemoveBottomPct}%</span>
+                          </label>
+                          <input
+                            type="range"
+                            min={0}
+                            max={35}
+                            value={chineseRemoveBottomPct}
+                            onChange={(e) => setChineseRemoveBottomPct(Number(e.target.value))}
+                          />
+                        </div>
+                        <div>
+                          <label className="prop-field-label">
+                            <span>Top Chinese Title Zone</span>
+                            <span style={{ fontFamily: 'var(--mono)', color: '#9AF2C1' }}>{chineseRemoveTopPct}%</span>
+                          </label>
+                          <input
+                            type="range"
+                            min={0}
+                            max={20}
+                            value={chineseRemoveTopPct}
+                            onChange={(e) => setChineseRemoveTopPct(Number(e.target.value))}
+                          />
+                        </div>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ width: '100%', fontSize: 11 }}
+                      disabled={isRemovingChineseText || !videoFileUrl}
+                      onClick={() => void handleRemoveChineseTextNow()}
+                      title="Clean hardcoded Chinese subtitles/titles directly on the video using FFmpeg"
+                    >
+                      {isRemovingChineseText ? <Loader2 size={12} className="spin" /> : <Sparkles size={12} color="#9AF2C1" />}
+                      {isRemovingChineseText ? 'Removing Chinese Text (FFmpeg)…' : 'Clean Video Now (Remove ZH Text)'}
+                    </button>
                   </div>
 
                   <div className="panel-section">

@@ -15,6 +15,7 @@ import {
   isLiveGeminiKeyConfigured,
   probeMediaWithFfmpeg,
   regenerateSingleRecapBeat,
+  removeChineseTextFromVideo,
   renderKhmerDramaMp4,
   renderKhmerDubbingMp4,
   resolveSafeFileInDir,
@@ -22,6 +23,7 @@ import {
   synthesizeKhmerVoice,
   transcribeMediaChineseAsr,
   translateSubtitlesZeroDrift,
+  type ChineseTextRemovalConfig,
   type DramaGlossaryEntry,
   type SubtitleSegmentInput,
 } from '../services/khmerDramaService';
@@ -439,6 +441,7 @@ router.post('/pipeline/step', async (req: Request, res: Response) => {
       ...(body.aspectRatio ? { aspectRatio: body.aspectRatio } : {}),
       ...(body.resolution ? { resolution: body.resolution } : {}),
       ...(typeof body.bgmDuckPercent === 'number' ? { bgmDuckPercent: body.bgmDuckPercent } : {}),
+      ...(body.chineseTextRemoval ? { chineseTextRemoval: body.chineseTextRemoval } : {}),
       ...(Array.isArray(body.segments) ? { segments: body.segments } : {}),
       ...(Array.isArray(body.recapSegments) ? { recapSegments: body.recapSegments } : {}),
       ...(Array.isArray(body.glossary) ? { glossary: body.glossary } : {}),
@@ -449,6 +452,42 @@ router.post('/pipeline/step', async (req: Request, res: Response) => {
       error: {
         code: 'PIPELINE_STEP_ERROR',
         message: err instanceof Error ? err.message : `Pipeline step ${step} failed.`,
+      },
+    });
+  }
+});
+
+router.post('/remove-chinese-text', async (req: Request, res: Response) => {
+  const body = req.body as {
+    sourceVideoUrl?: string;
+    mode?: 'blur' | 'delogo' | 'crop' | 'bar';
+    bottomPct?: number;
+    topPct?: number;
+  };
+  if (!body.sourceVideoUrl) {
+    return res.status(400).json({
+      error: { code: 'VALIDATION_ERROR', message: 'sourceVideoUrl is required to remove Chinese text.' },
+    });
+  }
+  const mode = body.mode || 'blur';
+  if (!['blur', 'delogo', 'crop', 'bar'].includes(mode)) {
+    return res.status(400).json({
+      error: { code: 'VALIDATION_ERROR', message: 'mode must be blur, delogo, crop, or bar.' },
+    });
+  }
+  try {
+    const result = await removeChineseTextFromVideo({
+      sourceVideoUrl: body.sourceVideoUrl,
+      mode,
+      ...(typeof body.bottomPct === 'number' ? { bottomPct: body.bottomPct } : {}),
+      ...(typeof body.topPct === 'number' ? { topPct: body.topPct } : {}),
+    });
+    return res.json({ data: result });
+  } catch (err) {
+    return res.status(500).json({
+      error: {
+        code: 'REMOVE_TEXT_ERROR',
+        message: err instanceof Error ? err.message : 'Failed to remove Chinese text from video.',
       },
     });
   }
@@ -465,6 +504,7 @@ router.post('/render-dubbing-mp4', async (req: Request, res: Response) => {
       translated_text: string;
       voice?: string;
     }>;
+    chineseTextRemoval?: ChineseTextRemovalConfig;
     aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
     resolution?: '720p' | '1080p' | '4k';
     bgmDuckPercent?: number;
@@ -479,6 +519,7 @@ router.post('/render-dubbing-mp4', async (req: Request, res: Response) => {
       title: String(body.title || 'khmer-dubbed'),
       sourceVideoUrl: body.sourceVideoUrl,
       dubSegments: Array.isArray(body.dubSegments) ? body.dubSegments : [],
+      ...(body.chineseTextRemoval ? { chineseTextRemoval: body.chineseTextRemoval } : {}),
       aspectRatio: body.aspectRatio || '16:9',
       resolution: body.resolution || '720p',
       bgmDuckPercent: typeof body.bgmDuckPercent === 'number' ? body.bgmDuckPercent : 0,
@@ -499,6 +540,7 @@ router.post('/render-mp4', async (req: Request, res: Response) => {
     title?: string;
     sourceVideoUrl?: string;
     narrationAudioUrls?: string[];
+    chineseTextRemoval?: ChineseTextRemovalConfig;
     aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
     resolution?: '720p' | '1080p' | '4k';
     bgmDuckPercent?: number;
@@ -509,6 +551,7 @@ router.post('/render-mp4', async (req: Request, res: Response) => {
       title: String(body.title || 'khmer-drama-recap'),
       ...(body.sourceVideoUrl ? { sourceVideoUrl: body.sourceVideoUrl } : {}),
       narrationAudioUrls: Array.isArray(body.narrationAudioUrls) ? body.narrationAudioUrls : [],
+      ...(body.chineseTextRemoval ? { chineseTextRemoval: body.chineseTextRemoval } : {}),
       aspectRatio: body.aspectRatio || '9:16',
       resolution: body.resolution || '720p',
       bgmDuckPercent: typeof body.bgmDuckPercent === 'number' ? body.bgmDuckPercent : 18,
