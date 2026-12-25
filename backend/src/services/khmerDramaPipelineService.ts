@@ -4,7 +4,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { getMediaUploadDir } from '../routes/mediaRoutes';
 import {
-  analyzeVideoScenesWithFfmpeg,
+  analyzeScenesMultimodalWithGemini,
   generateStoryRecapPlan,
   getDramaTtsDir,
   probeMediaWithFfmpeg,
@@ -14,9 +14,11 @@ import {
   synthesizeKhmerVoice,
   transcribeMediaChineseAsr,
   translateSubtitlesZeroDrift,
+  type DetectedVideoScene,
   type DramaGlossaryEntry,
   type RecapSegmentPlan,
   type SubtitleSegmentInput,
+  type VideoContentType,
 } from './khmerDramaService';
 
 const execFileAsync = promisify(execFile);
@@ -230,19 +232,35 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
   }
 
   if (req.step === 3) {
-    // 03. AI Scene Analysis -> scenes.json + characters.json
+    // 03. Multimodal AI Scene Analysis + Content Classification -> scenes.json + characters.json
     const srcUrl = req.sourceVideoUrl || '';
     if (!srcUrl) {
       throw new Error('Step 03 depends on Step 01: import a video first.');
     }
-    const sceneRes = await analyzeVideoScenesWithFfmpeg({
+    let transcriptSegs: SubtitleSegmentInput[] = Array.isArray(req.segments) ? req.segments : [];
+    if (transcriptSegs.length === 0 && fs.existsSync(path.join(dir, 'transcript.json'))) {
+      const tr = JSON.parse(fs.readFileSync(path.join(dir, 'transcript.json'), 'utf8')) as {
+        segments?: SubtitleSegmentInput[];
+      };
+      if (Array.isArray(tr.segments)) transcriptSegs = tr.segments;
+    }
+
+    const sceneRes = await analyzeScenesMultimodalWithGemini({
       mediaUrl: srcUrl,
+      segments: transcriptSegs,
       maxScenes: 6,
     });
-    const characters = Array.isArray(req.glossary) ? req.glossary : [];
+    const mergedChars = [
+      ...sceneRes.characters,
+      ...(Array.isArray(req.glossary)
+        ? req.glossary.map((g) => ({ name: g.km || g.zh, role: g.role, description: g.notes || '' }))
+        : []),
+    ];
     writeJsonAtomic(path.join(dir, 'scenes.json'), sceneRes);
     writeJsonAtomic(path.join(dir, 'characters.json'), {
-      characters,
+      contentType: sceneRes.contentType,
+      recommendedStyle: sceneRes.recommendedStyle,
+      characters: mergedChars,
       updatedAt: now,
     });
     const art: PipelineStepArtifact = {
@@ -250,17 +268,23 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       status: 'completed',
       outputFiles: ['scenes.json', 'characters.json'],
       outputUrls: [`${urlBase}/scenes.json`, `${urlBase}/characters.json`],
-      summary: `Detected ${sceneRes.scenes.length} real scenes (${sceneRes.method}) & ${characters.length} characters`,
+      summary: `${sceneRes.visualProvider}: ${sceneRes.scenes.length} scenes · type="${sceneRes.contentType}" · style="${sceneRes.recommendedStyle}"`,
       durationMs: elapsedMs(),
       updatedAt: now,
-      data: { scenes: sceneRes.scenes, method: sceneRes.method },
+      data: {
+        scenes: sceneRes.scenes,
+        method: sceneRes.method,
+        contentType: sceneRes.contentType,
+        recommendedStyle: sceneRes.recommendedStyle,
+        visualProvider: sceneRes.visualProvider,
+      },
     };
     saveManifestStep(safeId, art);
     return art;
   }
 
   if (req.step === 4) {
-    // 04. AI Story Recap -> recap.json
+    // 04. Evidence-Grounded AI Story Recap -> recap.json
     let segments: SubtitleSegmentInput[] = Array.isArray(req.segments) ? req.segments : [];
     if (segments.length === 0 && fs.existsSync(path.join(dir, 'transcript.json'))) {
       const tr = JSON.parse(fs.readFileSync(path.join(dir, 'transcript.json'), 'utf8')) as {
@@ -277,13 +301,26 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       if (meta.probe?.durationSec) mediaDurationMs = Math.round(meta.probe.durationSec * 1000);
     }
 
+    let detectedContentType: VideoContentType = 'other';
+    let analyzedScenes: DetectedVideoScene[] = [];
+    if (fs.existsSync(path.join(dir, 'scenes.json'))) {
+      const sc = JSON.parse(fs.readFileSync(path.join(dir, 'scenes.json'), 'utf8')) as {
+        contentType?: VideoContentType;
+        scenes?: DetectedVideoScene[];
+      };
+      if (sc.contentType) detectedContentType = sc.contentType;
+      if (Array.isArray(sc.scenes)) analyzedScenes = sc.scenes;
+    }
+
     const recap = await generateStoryRecapPlan({
-      title: req.title || 'Chinese Drama Episode',
+      title: req.title || 'Video',
       style: req.narrationStyle || 'Cinematic',
       targetDurationSec: req.targetDurationSec || 120,
       mediaDurationMs,
       segments,
       glossary: Array.isArray(req.glossary) ? req.glossary : [],
+      contentType: detectedContentType,
+      analyzedScenes,
     });
     writeJsonAtomic(path.join(dir, 'recap.json'), recap);
     const art: PipelineStepArtifact = {
@@ -291,10 +328,14 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       status: 'completed',
       outputFiles: ['recap.json'],
       outputUrls: [`${urlBase}/recap.json`],
-      summary: `Generated ${recap.recapSegments.length}-beat Khmer recap (${recap.provider})`,
+      summary: `Generated ${recap.recapSegments.length}-beat Khmer recap (${recap.provider}, type="${recap.contentType}")`,
       durationMs: elapsedMs(),
       updatedAt: now,
-      data: { recapSegments: recap.recapSegments, provider: recap.provider },
+      data: {
+        recapSegments: recap.recapSegments,
+        provider: recap.provider,
+        contentType: recap.contentType,
+      },
     };
     saveManifestStep(safeId, art);
     return art;
@@ -413,7 +454,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
   }
 
   if (req.step === 7) {
-    // 07. Smart Video Editing -> timeline.json
+    // 07. Evidence-Based Semantic Video Editing -> timeline.json (separate source vs output timestamps)
     const approvedPath = path.join(dir, 'approved_script.json');
     const scenesPath = path.join(dir, 'scenes.json');
     let beats: RecapSegmentPlan[] = Array.isArray(req.recapSegments) ? req.recapSegments : [];
@@ -426,26 +467,63 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     if (beats.length === 0) {
       throw new Error('Step 07 depends on Step 05/06: approved script beats are required.');
     }
-    let detectedScenes: Array<{ sceneIndex: number; start_ms: number; end_ms: number; keyframeUrl: string }> = [];
+    let detectedScenes: DetectedVideoScene[] = [];
     if (fs.existsSync(scenesPath)) {
       const sc = JSON.parse(fs.readFileSync(scenesPath, 'utf8')) as {
-        scenes?: Array<{ sceneIndex: number; start_ms: number; end_ms: number; keyframeUrl: string }>;
+        scenes?: DetectedVideoScene[];
       };
       if (Array.isArray(sc.scenes)) detectedScenes = sc.scenes;
     }
+    const { manifest } = getProjectPipelineManifest(safeId);
+    const step6 = manifest['6']?.data as
+      | { beatAudioUrls?: Array<{ durationSec?: number }> }
+      | undefined;
+    const beatAudios = step6?.beatAudioUrls || [];
 
     let cursorMs = 0;
     const timelineClips = beats.map((b, idx) => {
-      const matchedScene = detectedScenes[idx % Math.max(1, detectedScenes.length)];
-      const durMs = Math.max(2500, b.estimated_duration_ms || 4500);
+      const beatStart = b.source_clips[0]?.start_ms ?? idx * 10000;
+      const beatEnd = b.source_clips[0]?.end_ms ?? beatStart + 6000;
+      const evSet = new Set(b.evidence_ids || []);
+
+      // Rank candidate scenes by evidence_id overlap + timestamp overlap (zero blind modulo!)
+      let bestScene: DetectedVideoScene | null = null;
+      let bestScore = -1;
+      for (const sc of detectedScenes) {
+        let score = 0;
+        const scIds = sc.transcript_segment_ids || [];
+        let evMatches = 0;
+        for (const id of scIds) {
+          if (evSet.has(id)) evMatches += 1;
+        }
+        if (evSet.size > 0) score += (evMatches / evSet.size) * 0.65;
+        const overlapMs = Math.max(0, Math.min(beatEnd, sc.end_ms) - Math.max(beatStart, sc.start_ms));
+        if (overlapMs > 0) {
+          score += Math.min(0.35, (overlapMs / Math.max(1000, beatEnd - beatStart)) * 0.35);
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          bestScene = sc;
+        }
+      }
+
+      const audioDurSec = beatAudios[idx]?.durationSec;
+      const durMs =
+        audioDurSec && audioDurSec > 0.5
+          ? Math.round(audioDurSec * 1000)
+          : Math.max(2500, b.estimated_duration_ms || 4500);
       const clip = {
         clipIndex: idx + 1,
         segment_id: b.segment_id,
+        matchedSceneId: bestScene?.scene_id || `scene_${String(idx + 1).padStart(3, '0')}`,
+        matchScore: Number(Math.max(0.25, Math.min(1, bestScore > 0 ? bestScore : 0.6)).toFixed(2)),
         timelineStartMs: cursorMs,
         timelineEndMs: cursorMs + durMs,
-        sourceStartMs: matchedScene?.start_ms ?? b.source_clips[0]?.start_ms ?? idx * 4000,
-        sourceEndMs: matchedScene?.end_ms ?? b.source_clips[0]?.end_ms ?? (idx + 1) * 4000,
-        keyframeUrl: matchedScene?.keyframeUrl || null,
+        sourceStartMs: beatStart,
+        sourceEndMs: beatStart + durMs,
+        keyframeUrl: bestScene?.keyframeUrl || null,
+        visualDescription: bestScene?.visual_description || '',
+        evidenceIds: b.evidence_ids || [],
         narration_km: b.narration_km,
         emotion: b.emotion,
       };
@@ -454,7 +532,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     });
 
     writeJsonAtomic(path.join(dir, 'timeline.json'), {
-      aspectRatio: req.aspectRatio || '9:16',
+      aspectRatio: req.aspectRatio || '16:9',
       totalDurationMs: cursorMs,
       clips: timelineClips,
       builtAt: now,
@@ -465,7 +543,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       status: 'completed',
       outputFiles: ['timeline.json'],
       outputUrls: [`${urlBase}/timeline.json`],
-      summary: `Matched ${timelineClips.length} real video scenes (${(cursorMs / 1000).toFixed(1)}s timeline)`,
+      summary: `Semantically matched ${timelineClips.length} scenes → ${(cursorMs / 1000).toFixed(1)}s recap timeline`,
       durationMs: elapsedMs(),
       updatedAt: now,
       data: { clips: timelineClips, totalDurationMs: cursorMs },
@@ -531,62 +609,51 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
   }
 
   if (req.step === 9) {
-    // 09. Preview & Review -> preview.mp4 (fast preview mux)
-    const mixedWavPath = path.join(dir, 'mixed_audio.wav');
-    const narrationWavPath = path.join(dir, 'narration.wav');
-    const audioSource = fs.existsSync(mixedWavPath)
-      ? mixedWavPath
-      : fs.existsSync(narrationWavPath)
-        ? narrationWavPath
-        : null;
-    if (!audioSource) {
-      throw new Error('Step 09 depends on Step 08 (mixed_audio.wav) or Step 06 (narration.wav).');
-    }
-    const ffmpegExe = await resolveFfmpegBinary();
-    if (!ffmpegExe) throw new Error('FFmpeg is required for preview.mp4.');
-    const srcVideoPath = resolveSourceVideo();
-    const previewPath = path.join(dir, 'preview.mp4');
-    const previewW = req.aspectRatio === '16:9' ? 854 : 480;
-    const previewH = req.aspectRatio === '16:9' ? 480 : 854;
+    // 09. Preview & Review -> preview.mp4 (TRUE cut & stitched recap timeline, NOT unedited source video!)
+    const { manifest } = getProjectPipelineManifest(safeId);
+    const step6 = manifest['6']?.data as
+      | { beatAudioUrls?: Array<{ audioUrl: string; durationSec?: number }> }
+      | undefined;
+    const beatAudios = step6?.beatAudioUrls || [];
+    const narrationAudioUrls = beatAudios.map((b) => b.audioUrl);
 
-    const args: string[] = ['-y', '-hide_banner', '-loglevel', 'error'];
-    if (srcVideoPath) {
-      args.push('-i', srcVideoPath);
-    } else {
-      args.push('-f', 'lavfi', '-i', `color=c=#070B14:s=${previewW}x${previewH}:r=24:d=8`);
+    const approvedPath = path.join(dir, 'approved_script.json');
+    let beats: RecapSegmentPlan[] = Array.isArray(req.recapSegments) ? req.recapSegments : [];
+    if (beats.length === 0 && fs.existsSync(approvedPath)) {
+      const app = JSON.parse(fs.readFileSync(approvedPath, 'utf8')) as {
+        recapSegments?: RecapSegmentPlan[];
+      };
+      if (Array.isArray(app.recapSegments)) beats = app.recapSegments;
     }
-    args.push(
-      '-i',
-      audioSource,
-      '-vf',
-      `scale=${previewW}:${previewH}:force_original_aspect_ratio=decrease,pad=${previewW}:${previewH}:(ow-iw)/2:(oh-ih)/2:color=#070B14,setsar=1,format=yuv420p`,
-      '-map',
-      '0:v:0',
-      '-map',
-      '1:a:0',
-      '-c:v',
-      'libx264',
-      '-preset',
-      'ultrafast',
-      '-crf',
-      '28',
-      '-c:a',
-      'aac',
-      '-b:a',
-      '128k',
-      '-movflags',
-      '+faststart',
-      '-shortest',
-      previewPath
-    );
-    await execFileAsync(ffmpegExe, args, { timeout: 90000 });
-    const prevProbe = await probeMediaWithFfmpeg(previewPath);
+
+    const recapCutClips = beats.map((b, idx) => {
+      const durSec =
+        beatAudios[idx]?.durationSec && beatAudios[idx]!.durationSec! > 0.5
+          ? beatAudios[idx]!.durationSec!
+          : Math.max(2.5, (b.estimated_duration_ms || 4500) / 1000);
+      const startSec = Math.max(0, (b.source_clips[0]?.start_ms ?? idx * 10000) / 1000);
+      return { startSec, durationSec: durSec };
+    });
+
+    const rendered = await renderKhmerDramaMp4({
+      title: `${safeId}-preview`,
+      ...(req.sourceVideoUrl ? { sourceVideoUrl: req.sourceVideoUrl } : {}),
+      narrationAudioUrls,
+      ...(recapCutClips.length > 0 ? { recapCutClips } : {}),
+      aspectRatio: req.aspectRatio || '16:9',
+      resolution: '720p',
+      bgmDuckPercent: req.bgmDuckPercent ?? 18,
+    });
+    const previewPath = path.join(dir, 'preview.mp4');
+    fs.copyFileSync(rendered.outputPath, previewPath);
+    const prevProbe = rendered.probe;
+
     const art: PipelineStepArtifact = {
       step: 9,
       status: 'completed',
       outputFiles: ['preview.mp4'],
       outputUrls: [`${urlBase}/preview.mp4`],
-      summary: `Preview ready: preview.mp4 (${prevProbe.width}×${prevProbe.height} · ${prevProbe.durationSec}s)`,
+      summary: `Recap preview ready: preview.mp4 (${prevProbe.width}×${prevProbe.height} · ${prevProbe.durationSec}s cut recap)`,
       durationMs: elapsedMs(),
       updatedAt: now,
       data: { previewUrl: `${urlBase}/preview.mp4`, probe: prevProbe },

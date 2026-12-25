@@ -265,6 +265,10 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const [encoderChoice, setEncoderChoice] = useState<'h264_nvenc' | 'h264_qsv' | 'h264_amf' | 'libx264'>('libx264');
 
   const [videoFileUrl, setVideoFileUrl] = useState<string>(initialDraft?.videoFileUrl || '');
+  const [previewVideoUrl, setPreviewVideoUrl] = useState<string>('');
+  const [previewModeSource, setPreviewModeSource] = useState<'recap' | 'source'>('source');
+  const [detectedContentType, setDetectedContentType] = useState<string>('');
+  const [recapDurationMs, setRecapDurationMs] = useState<number>(0);
   const [videoFileName, setVideoFileName] = useState<string>(
     initialDraft?.videoFileName || 'No video imported yet'
   );
@@ -1117,20 +1121,39 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       } else if (stepNum === 3 && Array.isArray(art.data?.scenes)) {
         const scList = art.data.scenes as Array<{ keyframeUrl: string }>;
         setVideoThumbs(scList.map((s) => `${API_BASE_URL}${s.keyframeUrl}`));
+        if (typeof art.data?.contentType === 'string') {
+          setDetectedContentType(art.data.contentType);
+        }
       } else if (stepNum === 4 && Array.isArray(art.data?.recapSegments)) {
         setRecapSegments(art.data.recapSegments as DramaRecapSegment[]);
+        if (typeof art.data?.contentType === 'string') {
+          setDetectedContentType(art.data.contentType);
+        }
       } else if (stepNum === 6 && Array.isArray(art.data?.beatAudioUrls)) {
         const audioMap = new Map(
-          (art.data.beatAudioUrls as Array<{ segment_id: string; audioUrl: string }>).map((a) => [
+          (art.data.beatAudioUrls as Array<{ segment_id: string; audioUrl: string; durationSec?: number }>).map((a) => [
             a.segment_id,
-            `${API_BASE_URL}${a.audioUrl}`,
+            { url: `${API_BASE_URL}${a.audioUrl}`, durMs: a.durationSec ? Math.round(a.durationSec * 1000) : undefined },
           ])
         );
         setRecapSegments((prev) =>
-          prev.map((r) => ({ ...r, audioUrl: audioMap.get(r.segment_id) || r.audioUrl }))
+          prev.map((r) => {
+            const hit = audioMap.get(r.segment_id);
+            return hit
+              ? { ...r, audioUrl: hit.url, ...(hit.durMs ? { estimated_duration_ms: hit.durMs } : {}) }
+              : r;
+          })
         );
+        if (typeof art.data?.narrationDurationSec === 'number') {
+          setRecapDurationMs(Math.round(art.data.narrationDurationSec * 1000));
+        }
       } else if (stepNum === 9 && typeof art.data?.previewUrl === 'string') {
-        flashToast('Preview MP4 ready — click preview.mp4 to inspect or play!');
+        const cacheBust = `${API_BASE_URL}${art.data.previewUrl}?t=${Date.now()}`;
+        setPreviewVideoUrl(cacheBust);
+        setPreviewModeSource('recap');
+        const pr = art.data.probe as MediaProbeInfo | undefined;
+        if (pr?.durationSec) setRecapDurationMs(Math.round(pr.durationSec * 1000));
+        flashToast('Switched monitor to Cut Recap Preview (preview.mp4)!');
       } else if (stepNum === 10 && typeof art.data?.finalMp4Url === 'string') {
         const pr = art.data.probe as MediaProbeInfo | undefined;
         if (pr) {
@@ -2653,9 +2676,33 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span className="badge" style={{ fontFamily: 'var(--mono)', fontSize: 10.5, color: '#9AF2C1' }}>
-                {activePipelineStage >= 0 ? `Stage 0${activePipelineStage + 1}/06` : `BGM ${bgmDuckPercent}%`}
-              </span>
+              {detectedContentType && (
+                <span className="badge" style={{ fontFamily: 'var(--mono)', fontSize: 10, color: '#BCA6FF', textTransform: 'capitalize' }}>
+                  {detectedContentType.replace(/_/g, ' ')}
+                </span>
+              )}
+              {previewVideoUrl && (
+                <div className="pill-tabs" style={{ padding: 2 }}>
+                  <button
+                    type="button"
+                    className={`pill-tab${previewModeSource === 'recap' ? ' active' : ''}`}
+                    style={{ padding: '3px 7px', fontSize: 10 }}
+                    onClick={() => setPreviewModeSource('recap')}
+                    title="Play generated cut-scene Recap Preview (preview.mp4)"
+                  >
+                    Recap {recapDurationMs > 0 ? formatClockShort(recapDurationMs) : ''}
+                  </button>
+                  <button
+                    type="button"
+                    className={`pill-tab${previewModeSource === 'source' ? ' active' : ''}`}
+                    style={{ padding: '3px 7px', fontSize: 10 }}
+                    onClick={() => setPreviewModeSource('source')}
+                    title="Play original unedited source video"
+                  >
+                    Source {formatClockShort(mediaDurationMs)}
+                  </button>
+                </div>
+              )}
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
@@ -2732,15 +2779,21 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   willChange: 'transform',
                 }}
               >
-                {videoFileUrl ? (
+                {(previewModeSource === 'recap' && previewVideoUrl) || videoFileUrl ? (
                   <video
                     ref={videoRef}
-                    src={videoFileUrl}
-                    muted={Boolean(mutedTracks.bgm)}
+                    src={previewModeSource === 'recap' && previewVideoUrl ? previewVideoUrl : videoFileUrl}
+                    muted={previewModeSource === 'recap' ? false : Boolean(mutedTracks.bgm)}
                     playsInline
                     onLoadedMetadata={(e) => {
                       const d = e.currentTarget.duration;
-                      if (Number.isFinite(d) && d > 0) setMediaDurationMs(Math.round(d * 1000));
+                      if (Number.isFinite(d) && d > 0) {
+                        if (previewModeSource === 'recap' && previewVideoUrl) {
+                          setRecapDurationMs(Math.round(d * 1000));
+                        } else {
+                          setMediaDurationMs(Math.round(d * 1000));
+                        }
+                      }
                     }}
                     style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                   />

@@ -93,11 +93,41 @@ export interface RenderedMp4Result {
 
 export interface DetectedVideoScene {
   sceneIndex: number;
+  scene_id?: string;
   start_ms: number;
   end_ms: number;
   keyframeUrl: string;
   keyframeFile: string;
   detectionMethod: 'ffmpeg-scene-cut' | 'interval-fallback';
+  transcript_segment_ids?: number[];
+  detected_characters?: string[];
+  location?: string;
+  observed_actions?: string[];
+  dialogue_summary?: string;
+  visual_description?: string;
+  confidence_score?: number;
+}
+
+export type VideoContentType =
+  | 'chinese_drama'
+  | 'romance'
+  | 'action'
+  | 'comedy'
+  | 'educational'
+  | 'documentary'
+  | 'conversation'
+  | 'animation'
+  | 'historical_drama'
+  | 'other';
+
+export interface MultimodalSceneAnalysisResult {
+  contentType: VideoContentType;
+  recommendedStyle: string;
+  visualProvider: 'gemini-multimodal' | 'ffmpeg-keyframes-only';
+  characters: Array<{ name: string; role: string; description: string }>;
+  scenes: DetectedVideoScene[];
+  mediaDurationSec: number;
+  method: 'ffmpeg-scene-cut' | 'interval-fallback';
 }
 
 export interface AsrTranscriptionResult {
@@ -651,6 +681,201 @@ export async function translateSubtitlesZeroDrift(params: {
   return { translations: results, provider, repairedCount };
 }
 
+/**
+ * Removes stray CJK/Thai leakage artifacts from Khmer narration while preserving
+ * Khmer Unicode, approved Latin acronyms/numbers, and punctuation.
+ */
+export function sanitizeKhmerNarrationText(text: string): string {
+  return String(text || '')
+    // Strip stray Thai characters (U+0E00-U+0E7F) and CJK ideographs/punctuation (U+3000-U+303F, U+4E00-U+9FFF)
+    .replace(/[\u0E00-\u0E7F\u3000-\u303F\u4E00-\u9FFF]+/g, '')
+    // Remove accidental inline Latin fragments glued inside Khmer words (e.g., "ប្រទេសច、in")
+    .replace(/([\u1780-\u17FF])[a-z]{1,3}(?=\s|$|[។.,!?])/gi, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+export async function analyzeScenesMultimodalWithGemini(params: {
+  mediaUrl: string;
+  segments?: SubtitleSegmentInput[];
+  threshold?: number;
+  maxScenes?: number;
+}): Promise<MultimodalSceneAnalysisResult> {
+  const base = await analyzeVideoScenesWithFfmpeg({
+    mediaUrl: params.mediaUrl,
+    ...(typeof params.threshold === 'number' ? { threshold: params.threshold } : {}),
+    ...(typeof params.maxScenes === 'number' ? { maxScenes: params.maxScenes } : {}),
+  });
+
+  const segments = Array.isArray(params.segments) ? params.segments : [];
+  const enrichedBase: DetectedVideoScene[] = base.scenes.map((sc) => {
+    const overlapping = segments.filter(
+      (seg) => seg.start_ms < sc.end_ms && seg.end_ms > sc.start_ms
+    );
+    return {
+      ...sc,
+      scene_id: `scene_${String(sc.sceneIndex).padStart(3, '0')}`,
+      transcript_segment_ids: overlapping.map((s) => s.id),
+      dialogue_summary: overlapping
+        .slice(0, 4)
+        .map((s) => s.source_text)
+        .join(' '),
+      detected_characters: [],
+      location: 'Unknown',
+      observed_actions: [],
+      visual_description: 'Keyframe extracted via FFmpeg (Gemini multimodal pending).',
+      confidence_score: 0.4,
+    };
+  });
+
+  const ai = getAiClient();
+  if (!ai || enrichedBase.length === 0) {
+    return {
+      contentType: 'other',
+      recommendedStyle: 'Neutral Documentary',
+      visualProvider: 'ffmpeg-keyframes-only',
+      characters: [],
+      scenes: enrichedBase,
+      mediaDurationSec: base.mediaDurationSec,
+      method: base.method,
+    };
+  }
+
+  try {
+    const scenesDir = getDramaScenesDir();
+    const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [
+      {
+        text: [
+          'You are a multimodal video analyst. Inspect the attached keyframes and matching Chinese transcript slices.',
+          'CRITICAL RULES:',
+          '1. Classify the ACTUAL content_type strictly from visual & dialogue evidence: one of ["chinese_drama","romance","action","comedy","educational","documentary","conversation","animation","historical_drama","other"].',
+          '2. If this is an educational/language lesson or daily conversation video, classify as "educational" or "conversation" — NEVER label it as action, suspense, or romance drama.',
+          '3. For each scene, describe ONLY what is actually visible in its keyframe and spoken in its transcript. Never invent characters or events.',
+          '4. Return strict JSON matching the schema.',
+        ].join('\n'),
+      },
+    ];
+
+    for (const sc of enrichedBase) {
+      parts.push({
+        text: `Scene ${sc.sceneIndex} (${sc.scene_id}, ${sc.start_ms}ms–${sc.end_ms}ms) Transcript: ${sc.dialogue_summary || '(no speech)'}`,
+      });
+      const imgPath = path.join(scenesDir, sc.keyframeFile);
+      if (fs.existsSync(imgPath)) {
+        const b64 = fs.readFileSync(imgPath).toString('base64');
+        parts.push({ inlineData: { mimeType: 'image/jpeg', data: b64 } });
+      }
+    }
+
+    const response = await ai.models.generateContent({
+      model: GEMINI_DRAMA_MODEL,
+      contents: [{ role: 'user', parts }],
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            content_type: { type: Type.STRING },
+            recommended_style: { type: Type.STRING },
+            characters: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  name: { type: Type.STRING },
+                  role: { type: Type.STRING },
+                  description: { type: Type.STRING },
+                },
+                required: ['name', 'role', 'description'],
+              },
+            },
+            scenes: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  scene_index: { type: Type.INTEGER },
+                  location: { type: Type.STRING },
+                  detected_characters: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  observed_actions: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  visual_description: { type: Type.STRING },
+                  confidence_score: { type: Type.NUMBER },
+                },
+                required: ['scene_index', 'location', 'visual_description', 'confidence_score'],
+              },
+            },
+          },
+          required: ['content_type', 'recommended_style', 'scenes'],
+        },
+      },
+    });
+
+    const parsed = JSON.parse(response.text || '{}') as {
+      content_type?: string;
+      recommended_style?: string;
+      characters?: Array<{ name: string; role: string; description: string }>;
+      scenes?: Array<{
+        scene_index: number;
+        location: string;
+        detected_characters?: string[];
+        observed_actions?: string[];
+        visual_description: string;
+        confidence_score: number;
+      }>;
+    };
+
+    const allowedTypes = new Set<VideoContentType>([
+      'chinese_drama',
+      'romance',
+      'action',
+      'comedy',
+      'educational',
+      'documentary',
+      'conversation',
+      'animation',
+      'historical_drama',
+      'other',
+    ]);
+    const contentType = allowedTypes.has(parsed.content_type as VideoContentType)
+      ? (parsed.content_type as VideoContentType)
+      : 'other';
+
+    const byIdx = new Map((parsed.scenes || []).map((s) => [s.scene_index, s]));
+    const mergedScenes: DetectedVideoScene[] = enrichedBase.map((sc) => {
+      const m = byIdx.get(sc.sceneIndex);
+      if (!m) return sc;
+      return {
+        ...sc,
+        location: m.location || sc.location || 'Unknown',
+        detected_characters: Array.isArray(m.detected_characters) ? m.detected_characters : [],
+        observed_actions: Array.isArray(m.observed_actions) ? m.observed_actions : [],
+        visual_description: m.visual_description || sc.visual_description || '',
+        confidence_score: Math.max(0, Math.min(1, Number(m.confidence_score) || 0.75)),
+      };
+    });
+
+    return {
+      contentType,
+      recommendedStyle: parsed.recommended_style || 'Neutral Documentary',
+      visualProvider: 'gemini-multimodal',
+      characters: Array.isArray(parsed.characters) ? parsed.characters : [],
+      scenes: mergedScenes,
+      mediaDurationSec: base.mediaDurationSec,
+      method: base.method,
+    };
+  } catch {
+    return {
+      contentType: 'other',
+      recommendedStyle: 'Neutral Documentary',
+      visualProvider: 'ffmpeg-keyframes-only',
+      characters: [],
+      scenes: enrichedBase,
+      mediaDurationSec: base.mediaDurationSec,
+      method: base.method,
+    };
+  }
+}
+
 export async function generateStoryRecapPlan(params: {
   title: string;
   style: string;
@@ -658,9 +883,12 @@ export async function generateStoryRecapPlan(params: {
   mediaDurationMs: number;
   segments: SubtitleSegmentInput[];
   glossary: DramaGlossaryEntry[];
+  contentType?: VideoContentType;
+  analyzedScenes?: DetectedVideoScene[];
 }): Promise<{
   recapSegments: RecapSegmentPlan[];
   provider: 'gemini' | 'google-translate' | 'local-fallback';
+  contentType: VideoContentType;
 }> {
   const {
     title,
@@ -669,14 +897,15 @@ export async function generateStoryRecapPlan(params: {
     mediaDurationMs,
     segments,
     glossary,
+    contentType = 'other',
+    analyzedScenes = [],
   } = params;
   const safeMediaMs = Math.max(15000, mediaDurationMs || 120000);
-  const targetSegmentCount = Math.max(3, Math.min(12, Math.round(targetDurationSec / 18)));
+  const targetSegmentCount = Math.max(4, Math.min(10, Math.round(targetDurationSec / 20)));
   const ai = getAiClient();
 
   if (ai && segments.length > 0) {
     try {
-      // Sample evenly across the ENTIRE video (beginning, middle, climax, ending) instead of only the first 60 lines
       const MAX_SAMPLE = 90;
       const sampledSegments =
         segments.length <= MAX_SAMPLE
@@ -689,20 +918,36 @@ export async function generateStoryRecapPlan(params: {
               return segments[idx]!;
             });
 
+      const sceneEvidence = analyzedScenes.map((sc) => ({
+        scene_id: sc.scene_id || `scene_${sc.sceneIndex}`,
+        start_ms: sc.start_ms,
+        end_ms: sc.end_ms,
+        location: sc.location,
+        visual_description: sc.visual_description,
+      }));
+
+      const isNonDrama =
+        contentType === 'educational' ||
+        contentType === 'conversation' ||
+        contentType === 'documentary';
+
       const prompt = [
-        `You are a professional Cambodian Movie/Drama Recap Storyteller (អ្នកសម្រាយរឿង).`,
-        `CRITICAL RULE: AI Story Recap is NOT subtitle translation (AI Dubbing).`,
-        `- DO NOT translate individual dialogue lines literally.`,
-        `- ANALYZE the whole story from beginning to end, write BRAND-NEW third-person Cambodian storytelling narration (Hook -> Key Events -> Conflict/Climax -> Ending), and choose the most important source video scene timestamps [start_ms, end_ms] that visually match each narration beat.`,
-        `Title: "${title}"`,
-        `Narration Style: ${style}`,
-        `Target Duration: ${targetDurationSec} seconds (${targetSegmentCount} narration beats).`,
-        `Media Total Duration: ${safeMediaMs} ms.`,
+        `You are a professional Cambodian Video Recap Narrator (អ្នកសម្រាយវីដេអូ).`,
+        `DETECTED CONTENT TYPE: "${contentType}".`,
+        `CRITICAL ACCURACY RULES:`,
+        `1. NEVER mention or copy the source filename ("${title}") in the narration.`,
+        `2. NEVER leave ANY Chinese, Thai, or stray English characters inside Khmer narration. Write 100% pure, natural Cambodian Khmer.`,
+        isNonDrama
+          ? `3. This is an "${contentType}" video — use clear, informative, friendly Cambodian Khmer narration and neutral/informative emotion labels ("intro", "lesson", "example", "summary"). NEVER invent romance, action, suspense, or fictional drama!`
+          : `3. Summarize the actual story chronologically (Hook -> Key Events -> Climax -> Ending) in natural third-person Cambodian storytelling. Never invent characters or events not in the transcript/scenes.`,
+        `4. Every narration beat MUST cite exact start_ms/end_ms within [0, ${safeMediaMs}] matching the visual scene and evidence_ids from the transcript.`,
+        `Target Duration: ${targetDurationSec} seconds (${targetSegmentCount} beats).`,
         'Series Glossary:',
         glossary.map((g) => `${g.zh} -> ${g.km}`).join(', ') || 'None',
+        'Visual Scene Evidence:',
+        JSON.stringify(sceneEvidence),
         'Evenly Sampled Dialogue Across Full Video (timestamps in ms):',
         JSON.stringify(sampledSegments),
-        'Return a chronological JSON array of Khmer storytelling beats. Every beat must cite valid start_ms/end_ms within [0, mediaDurationMs] from across the video and evidence_ids from the transcript.',
       ].join('\n');
 
       const response = await ai.models.generateContent({
@@ -743,26 +988,27 @@ export async function generateStoryRecapPlan(params: {
         const clamped: RecapSegmentPlan[] = raw.map((item, idx) => {
           const s = Math.max(0, Math.min(safeMediaMs - 2000, Math.round(item.start_ms || 0)));
           const e = Math.max(s + 1500, Math.min(safeMediaMs, Math.round(item.end_ms || s + 6000)));
+          const cleanKm = sanitizeKhmerNarrationText(item.narration_km);
           return {
             segment_id: item.segment_id || `recap_${String(idx + 1).padStart(3, '0')}`,
-            narration_km: item.narration_km,
+            narration_km: cleanKm || item.narration_km,
             source_clips: [{ start_ms: s, end_ms: e }],
-            emotion: item.emotion || style,
+            emotion: isNonDrama ? (item.emotion || 'informative') : (item.emotion || style),
             estimated_duration_ms: Math.max(2500, Math.min(25000, item.estimated_duration_ms || 6500)),
             evidence_ids: Array.isArray(item.evidence_ids) ? item.evidence_ids : [],
           };
         });
-        return { recapSegments: clamped, provider: 'gemini' };
+        return { recapSegments: clamped, provider: 'gemini', contentType };
       }
     } catch {
-      // Fall back to deterministic chronological beat builder
+      // Fall through to transcript-grounded translation
     }
   }
 
-  // Build a real, transcript-grounded chronological Khmer recap from actual transcribed segments!
+  // Build a real, transcript-grounded chronological Khmer recap from actual transcribed segments
   if (segments.length > 0) {
     const chapterCount = Math.min(8, Math.max(4, Math.min(segments.length, targetSegmentCount)));
-    const emotions = ['opening', 'dialogue', 'development', 'highlight', 'turning_point', 'climax', 'resolution', 'closing'];
+    const emotions = ['intro', 'part_2', 'part_3', 'part_4', 'part_5', 'part_6', 'part_7', 'summary'];
     const perChapter = Math.max(1, Math.ceil(segments.length / chapterCount));
     const chapterZhSummaries: string[] = [];
     const chapterMeta: Array<{ startMs: number; endMs: number; evidenceIds: number[]; emotion: string }> = [];
@@ -781,7 +1027,7 @@ export async function generateStoryRecapPlan(params: {
         startMs,
         endMs,
         evidenceIds: slice.slice(0, 6).map((s) => s.id),
-        emotion: emotions[c % emotions.length] || style.toLowerCase(),
+        emotion: emotions[c % emotions.length] || 'informative',
       });
     }
 
@@ -789,7 +1035,7 @@ export async function generateStoryRecapPlan(params: {
     if (translatedChapters.ok && chapterMeta.length > 0) {
       const perDurMs = Math.max(4000, Math.round((targetDurationSec * 1000) / chapterMeta.length));
       const recapSegments: RecapSegmentPlan[] = chapterMeta.map((meta, idx) => {
-        const kmText = (translatedChapters.translated[idx] || '').trim();
+        const kmText = sanitizeKhmerNarrationText(translatedChapters.translated[idx] || '');
         return {
           segment_id: `recap_${String(idx + 1).padStart(3, '0')}`,
           narration_km: kmText || `វគ្គទី ${idx + 1}៖ សាច់រឿងបន្តដំណើរទៅមុខ។`,
@@ -799,48 +1045,13 @@ export async function generateStoryRecapPlan(params: {
           evidence_ids: meta.evidenceIds,
         };
       });
-      return { recapSegments, provider: 'google-translate' };
+      return { recapSegments, provider: 'google-translate', contentType };
     }
   }
 
-  const beats = [
-    {
-      narration_km: `នៅដើមសាច់រឿង «${title}» តួអង្គសំខាន់បានប្រឈមមុខនឹងការសាកល្បងដ៏ធំមួយដែលផ្លាស់ប្ដូរជីវិតរបស់គាត់ទាំងស្រុង។`,
-      emotion: 'suspense',
-    },
-    {
-      narration_km: 'កិច្ចសន្យាដ៏មានតម្លៃសាមសិបលានបានក្លាយជាចំណុចចាប់ផ្ដើមនៃជម្លោះដ៏តានតឹងរវាងភាគីទាំងពីរ។',
-      emotion: 'dramatic',
-    },
-    {
-      narration_km: 'បើទោះបីជាមានការមើលងាយ និងឧបសគ្គជាច្រើនក៏ដោយ ក៏ការពិតត្រូវបានលាតត្រដាងបន្តិចម្ដងៗ។',
-      emotion: 'emotional',
-    },
-    {
-      narration_km: 'នៅទីបញ្ចប់ ការសម្រេចចិត្តដ៏ក្លាហានបានបើកទំព័រថ្មីមួយដ៏គួរឲ្យចាប់អារម្មណ៍សម្រាប់ភាគបន្ទាប់។',
-      emotion: 'climax',
-    },
-  ];
-
-  const count = Math.min(beats.length, Math.max(3, targetSegmentCount));
-  const sliceMs = Math.floor(safeMediaMs / count);
-  const perDurMs = Math.max(3500, Math.round((targetDurationSec * 1000) / count));
-  const recapSegments: RecapSegmentPlan[] = Array.from({ length: count }, (_, idx) => {
-    const beat = beats[idx % beats.length] ?? beats[0]!;
-    const startMs = idx * sliceMs;
-    const endMs = Math.min(safeMediaMs, startMs + Math.min(sliceMs, 8500));
-    const ev = segments[idx]?.id;
-    return {
-      segment_id: `recap_${String(idx + 1).padStart(3, '0')}`,
-      narration_km: beat.narration_km,
-      source_clips: [{ start_ms: startMs, end_ms: Math.max(startMs + 2000, endMs) }],
-      emotion: beat.emotion,
-      estimated_duration_ms: perDurMs,
-      evidence_ids: typeof ev === 'number' ? [ev] : [],
-    };
-  });
-
-  return { recapSegments, provider: 'local-fallback' };
+  throw new Error(
+    'BLOCKED: No transcribed dialogue segments available. Run Step 02 (AI Transcription) first — template recap fallback is disabled in production mode.'
+  );
 }
 
 /**

@@ -5,7 +5,6 @@
 ## 1. Frontend Unit & Engine Tests (`vitest run`)
 - **Command:** `Set-Location frontend; npm test`
 - **Result:** **37 / 37 test files passed (126 / 126 tests passed)**
-- Includes `dramaPipelineWorkflow.test.ts` (4 tests verifying 10-step outputs, dependency validation, `STALE` downstream invalidation, and estimated remaining time).
 
 ## 2. Frontend Linter & Production Build
 - **Linter (`npm run lint` / `oxlint`):** **0 warnings, 0 errors** across 119 files.
@@ -15,17 +14,14 @@
 - **Command:** `Set-Location backend; npx tsc --noEmit`
 - **Result:** **0 errors** (with `exactOptionalPropertyTypes: true`).
 
-## 4. Live 10-Step HTTP Pipeline E2E Verification (`POST /api/drama/pipeline/step`)
-- **Step 01:** `completed` → `source.mp4`, `source_meta.json` (`1280×720 · 30fps · 5.09s · h264/aac`)
-- **Step 02:** `completed` → `transcript.json`, `source.srt` (`Faster-Whisper 1.2.1`, `lang=zh`, `3` segments)
-- **Step 03:** `completed` → `scenes.json`, `characters.json` (`3` real scenes + JPEG keyframes)
-- **Step 04:** `completed` → `recap.json` (`4`-beat Khmer recap)
-- **Step 05:** `completed` → `approved_script.json` (`4` approved beats + Undo/Redo/Shorten/Expand)
-- **Step 06:** `completed` → `narration.wav` (`27.72s`, 4 real Edge-TTS Khmer Neural clips)
-- **Step 07:** `completed` → `timeline.json` (`4` matched video scenes)
-- **Step 08:** `completed` (`188ms`) → `mixed_audio.wav` (`27.72s`, FFmpeg `sidechaincompress=threshold=0.03:ratio=8:attack=20:release=250` + `alimiter`)
-- **Step 09:** `completed` → `preview.mp4` (`480×854 · 5.07s`)
-- **Step 10:** `completed` (`719ms`) → `final.mp4`, `mixed_audio.wav`, `khmer.srt`, `project.json` (`0.47 MB · 720×1280 · h264/aac · +faststart`)
+## 4. Live Multimodal Accuracy & Regression Test (17m23s Real HSK Chinese Educational Video)
+- **Source Video:** `1280×720`, `30fps`, `1043.49s` (`17m23s`), `h264/aac`
+- **Step 02 (Faster-Whisper 1.2.1 + Auto Khmer Translation):** `25.9s` → **458 real Chinese segments** transcribed & translated to Khmer.
+- **Step 03 (Gemini 3.5 Flash Lite Multimodal Keyframe Analysis):** `7.5s` → `visualProvider="gemini-multimodal"`, `6` evidence-based scenes, accurately classified `contentType="educational"` (`"animated instructional video style with pinyin subtitles"`).
+- **Step 04 (Evidence-Grounded Khmer Recap):** `6.6s` → `provider="gemini"`, `6` pure Cambodian Khmer beats (`intro`, `lesson`, `example`, `summary`), **0 filename leakage**, **0 stray Chinese/Thai characters**, **0 fake drama/action labels**.
+- **Step 07 (Semantic Evidence Matching):** `3ms` → ranked & matched `6` scenes by `evidence_ids` + timestamp overlap → `42.3s` recap timeline.
+- **Step 09 (True Cut-Recap Preview):** `3.0s` → `preview.mp4` (`1280×720 · 42.27s cut recap`, `h264/aac`).
+- **Step 10 (True Cut-Recap Final Export):** `3.3s` → `final.mp4` (`2.80 MB · 1280×720 · h264/aac · +faststart`) + `mixed_audio.wav` + `khmer.srt` + `project.json`.
 
 ## 5. Python Engine Unit Tests
 - **Command:** `python -m unittest discover -s tests -v`
