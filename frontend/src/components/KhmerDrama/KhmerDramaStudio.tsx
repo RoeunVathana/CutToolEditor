@@ -1088,7 +1088,16 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         if (pr.durationSec > 0) setMediaDurationMs(Math.round(pr.durationSec * 1000));
       } else if (stepNum === 2 && art.data?.asr) {
         const asr = art.data.asr as {
-          segments?: Array<{ id: number; start_ms: number; end_ms: number; source_text: string }>;
+          segments?: Array<{
+            id: number;
+            start_ms: number;
+            end_ms: number;
+            source_text: string;
+            translated_text?: string;
+            speaker?: string;
+            status?: 'valid' | 'needs_review' | 'pending';
+            warnings?: string[];
+          }>;
         };
         if (Array.isArray(asr.segments) && asr.segments.length > 0) {
           setSegments(
@@ -1097,11 +1106,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
               start_ms: s.start_ms,
               end_ms: s.end_ms,
               source_text: s.source_text,
-              translated_text: '',
-              speaker: 'Speaker 1',
+              translated_text: s.translated_text || '',
+              speaker: s.speaker || 'Speaker 1',
               voice: selectedVoice,
-              status: 'pending',
-              warnings: [],
+              status: s.status || (s.translated_text ? 'valid' : 'pending'),
+              warnings: Array.isArray(s.warnings) ? s.warnings : [],
             }))
           );
         }

@@ -13,6 +13,7 @@ import {
   resolveSafeFileInDir,
   synthesizeKhmerVoice,
   transcribeMediaChineseAsr,
+  translateSubtitlesZeroDrift,
   type DramaGlossaryEntry,
   type RecapSegmentPlan,
   type SubtitleSegmentInput,
@@ -175,7 +176,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
   }
 
   if (req.step === 2) {
-    // 02. AI Transcription -> transcript.json + source.srt
+    // 02. AI Transcription + Auto Khmer Translation -> transcript.json + source.srt + khmer_subtitles.srt
     const srcUrl = req.sourceVideoUrl || '';
     if (!srcUrl) {
       throw new Error('Step 02 depends on Step 01: import a Chinese drama video first.');
@@ -185,23 +186,44 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       language: 'zh',
       model: 'tiny',
     });
-    writeJsonAtomic(path.join(dir, 'transcript.json'), asr);
-    const srtContent = asr.segments
+
+    // Automatically translate every transcribed Chinese line into Khmer (Zero-Drift)
+    const tr = await translateSubtitlesZeroDrift({
+      segments: asr.segments,
+      glossary: Array.isArray(req.glossary) ? req.glossary : [],
+      style: req.narrationStyle || 'natural spoken Khmer',
+    });
+
+    const enrichedAsr = {
+      ...asr,
+      translationProvider: tr.provider,
+      segments: tr.translations,
+    };
+
+    writeJsonAtomic(path.join(dir, 'transcript.json'), enrichedAsr);
+    const srtContent = tr.translations
       .map(
         (s, idx) =>
           `${idx + 1}\n${toSrtTimestamp(s.start_ms)} --> ${toSrtTimestamp(s.end_ms)}\n${s.source_text}`
       )
       .join('\n\n');
+    const khmerSrtContent = tr.translations
+      .map(
+        (s, idx) =>
+          `${idx + 1}\n${toSrtTimestamp(s.start_ms)} --> ${toSrtTimestamp(s.end_ms)}\n${s.translated_text}`
+      )
+      .join('\n\n');
     fs.writeFileSync(path.join(dir, 'source.srt'), srtContent, 'utf8');
+    fs.writeFileSync(path.join(dir, 'khmer_subtitles.srt'), khmerSrtContent, 'utf8');
     const art: PipelineStepArtifact = {
       step: 2,
       status: 'completed',
-      outputFiles: ['transcript.json', 'source.srt'],
-      outputUrls: [`${urlBase}/transcript.json`, `${urlBase}/source.srt`],
-      summary: `Faster-Whisper transcribed ${asr.segments.length} Chinese segments (${asr.language})`,
+      outputFiles: ['transcript.json', 'source.srt', 'khmer_subtitles.srt'],
+      outputUrls: [`${urlBase}/transcript.json`, `${urlBase}/source.srt`, `${urlBase}/khmer_subtitles.srt`],
+      summary: `Transcribed ${asr.segments.length} Chinese lines & translated all to Khmer (${tr.provider})`,
       durationMs: elapsedMs(),
       updatedAt: now,
-      data: { asr },
+      data: { asr: enrichedAsr },
     };
     saveManifestStep(safeId, art);
     return art;

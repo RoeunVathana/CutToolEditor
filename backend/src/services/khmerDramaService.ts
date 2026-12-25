@@ -435,13 +435,102 @@ function fallbackTranslateSegment(
   return 'នេះគឺជាការសន្ទនាសំខាន់ក្នុងសាច់រឿង។';
 }
 
+async function translateChunkGoogleFree(lines: string[]): Promise<string[] | null> {
+  if (lines.length === 0) return [];
+  const marker = ' ||| ';
+  const joined = lines.map((l) => l.replace(/\r?\n/g, ' ').trim() || '.').join('\n');
+  const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=zh-CN&tl=km&dt=t&q=${encodeURIComponent(joined)}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const resp = await fetch(url, { signal: controller.signal });
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as unknown[];
+    if (!Array.isArray(data) || !Array.isArray(data[0])) return null;
+    const combined = (data[0] as unknown[])
+      .map((item) => (Array.isArray(item) && typeof item[0] === 'string' ? item[0] : ''))
+      .join('');
+    const splitLines = combined.split(/\r?\n/).map((s) => s.trim());
+    if (splitLines.length === lines.length) {
+      return splitLines;
+    }
+    const delimUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=zh-CN&tl=km&dt=t&q=${encodeURIComponent(lines.map((l) => l.replace(/\r?\n/g, ' ').trim() || '.').join(marker))}`;
+    const resp2 = await fetch(delimUrl, { signal: controller.signal });
+    if (resp2.ok) {
+      const data2 = (await resp2.json()) as unknown[];
+      if (Array.isArray(data2) && Array.isArray(data2[0])) {
+        const combined2 = (data2[0] as unknown[])
+          .map((item) => (Array.isArray(item) && typeof item[0] === 'string' ? item[0] : ''))
+          .join('');
+        const parts = combined2.split(/\s*\|\|\|\s*/).map((s) => s.trim());
+        if (parts.length === lines.length) return parts;
+      }
+    }
+    return lines.map((_, idx) => splitLines[idx] || splitLines[splitLines.length - 1] || '');
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function translateLinesNeuralFree(
+  lines: string[],
+  glossary: DramaGlossaryEntry[]
+): Promise<{ translated: string[]; ok: boolean }> {
+  if (lines.length === 0) return { translated: [], ok: true };
+  const chunks: Array<{ startIdx: number; items: string[] }> = [];
+  let cur: string[] = [];
+  let curChars = 0;
+  let startIdx = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] || '';
+    if (cur.length >= 15 || (cur.length > 0 && curChars + line.length > 850)) {
+      chunks.push({ startIdx, items: cur });
+      cur = [];
+      curChars = 0;
+      startIdx = i;
+    }
+    cur.push(line);
+    curChars += line.length + 2;
+  }
+  if (cur.length > 0) chunks.push({ startIdx, items: cur });
+
+  const out: string[] = new Array(lines.length).fill('');
+  let succeededChunks = 0;
+  const CONCURRENCY = 4;
+
+  for (let i = 0; i < chunks.length; i += CONCURRENCY) {
+    const batch = chunks.slice(i, i + CONCURRENCY);
+    await Promise.all(
+      batch.map(async (chunk) => {
+        const res = await translateChunkGoogleFree(chunk.items);
+        if (res && res.length === chunk.items.length) {
+          succeededChunks += 1;
+          res.forEach((tr, offset) => {
+            let clean = tr;
+            for (const g of glossary) {
+              if (g.zh && g.km && clean.includes(g.zh)) {
+                clean = clean.split(g.zh).join(g.km);
+              }
+            }
+            out[chunk.startIdx + offset] = clean;
+          });
+        }
+      })
+    );
+  }
+
+  return { translated: out, ok: succeededChunks > 0 };
+}
+
 export async function translateSubtitlesZeroDrift(params: {
   segments: SubtitleSegmentInput[];
   glossary: DramaGlossaryEntry[];
   style?: string;
 }): Promise<{
   translations: TranslatedSubtitleResult[];
-  provider: 'gemini' | 'local-fallback';
+  provider: 'gemini' | 'google-translate' | 'local-fallback';
   repairedCount: number;
 }> {
   const { segments, glossary, style = 'natural spoken Khmer drama' } = params;
@@ -452,7 +541,7 @@ export async function translateSubtitlesZeroDrift(params: {
     .join('\n');
 
   const translatedMap = new Map<number, { text: string; speaker: string }>();
-  let provider: 'gemini' | 'local-fallback' = 'local-fallback';
+  let provider: 'gemini' | 'google-translate' | 'local-fallback' = 'local-fallback';
 
   if (ai && segments.length > 0) {
     try {
@@ -514,6 +603,22 @@ export async function translateSubtitlesZeroDrift(params: {
     }
   }
 
+  if (provider !== 'gemini' && segments.length > 0) {
+    const freeRes = await translateLinesNeuralFree(
+      segments.map((s) => s.source_text),
+      glossary
+    );
+    if (freeRes.ok) {
+      provider = 'google-translate';
+      segments.forEach((seg, idx) => {
+        const text = (freeRes.translated[idx] || '').trim();
+        if (text) {
+          translatedMap.set(seg.id, { text, speaker: seg.speaker || 'Speaker 1' });
+        }
+      });
+    }
+  }
+
   let repairedCount = 0;
   const results: TranslatedSubtitleResult[] = segments.map((seg) => {
     const mapped = translatedMap.get(seg.id);
@@ -553,7 +658,7 @@ export async function generateStoryRecapPlan(params: {
   glossary: DramaGlossaryEntry[];
 }): Promise<{
   recapSegments: RecapSegmentPlan[];
-  provider: 'gemini' | 'local-fallback';
+  provider: 'gemini' | 'google-translate' | 'local-fallback';
 }> {
   const {
     title,
@@ -633,6 +738,50 @@ export async function generateStoryRecapPlan(params: {
       }
     } catch {
       // Fall back to deterministic chronological beat builder
+    }
+  }
+
+  // Build a real, transcript-grounded chronological Khmer recap from actual transcribed segments!
+  if (segments.length > 0) {
+    const chapterCount = Math.min(8, Math.max(4, Math.min(segments.length, targetSegmentCount)));
+    const emotions = ['opening', 'dialogue', 'development', 'highlight', 'turning_point', 'climax', 'resolution', 'closing'];
+    const perChapter = Math.max(1, Math.ceil(segments.length / chapterCount));
+    const chapterZhSummaries: string[] = [];
+    const chapterMeta: Array<{ startMs: number; endMs: number; evidenceIds: number[]; emotion: string }> = [];
+
+    for (let c = 0; c < chapterCount; c++) {
+      const slice = segments.slice(c * perChapter, (c + 1) * perChapter);
+      if (slice.length === 0) break;
+      const picked = slice.slice(0, 4).map((s) => s.source_text.trim()).filter(Boolean).join(' ');
+      chapterZhSummaries.push(picked);
+      const startMs = slice[0]?.start_ms ?? Math.round((c * safeMediaMs) / chapterCount);
+      const endMs = Math.max(
+        startMs + 2000,
+        Math.min(safeMediaMs, slice[slice.length - 1]?.end_ms ?? startMs + 8000)
+      );
+      chapterMeta.push({
+        startMs,
+        endMs,
+        evidenceIds: slice.slice(0, 6).map((s) => s.id),
+        emotion: emotions[c % emotions.length] || style.toLowerCase(),
+      });
+    }
+
+    const translatedChapters = await translateLinesNeuralFree(chapterZhSummaries, glossary);
+    if (translatedChapters.ok && chapterMeta.length > 0) {
+      const perDurMs = Math.max(4000, Math.round((targetDurationSec * 1000) / chapterMeta.length));
+      const recapSegments: RecapSegmentPlan[] = chapterMeta.map((meta, idx) => {
+        const kmText = (translatedChapters.translated[idx] || '').trim();
+        return {
+          segment_id: `recap_${String(idx + 1).padStart(3, '0')}`,
+          narration_km: kmText || `វគ្គទី ${idx + 1}៖ សាច់រឿងបន្តដំណើរទៅមុខ។`,
+          source_clips: [{ start_ms: meta.startMs, end_ms: meta.endMs }],
+          emotion: meta.emotion,
+          estimated_duration_ms: perDurMs,
+          evidence_ids: meta.evidenceIds,
+        };
+      });
+      return { recapSegments, provider: 'google-translate' };
     }
   }
 
@@ -1295,7 +1444,7 @@ export async function transcribeMediaChineseAsr(params: {
       '--model',
       params.model || 'tiny',
     ],
-    { timeout: 180000 }
+    { timeout: 900000, maxBuffer: 32 * 1024 * 1024 }
   );
 
   const lines = stdout.trim().split(/\r?\n/);
