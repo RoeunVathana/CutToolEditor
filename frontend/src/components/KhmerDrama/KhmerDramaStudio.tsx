@@ -643,6 +643,79 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             if (typeof step3.globalStorySummary === 'string') setGlobalStorySummary(step3.globalStorySummary);
           }
 
+          // Restore Step 02 transcribed/translated subtitles if current state is empty
+          const step2 = manifest['2']?.data as
+            | {
+                asr?: {
+                  segments?: Array<{
+                    id: number;
+                    start_ms: number;
+                    end_ms: number;
+                    source_text: string;
+                    translated_text?: string;
+                    speaker?: string;
+                    voice?: string;
+                  }>;
+                };
+              }
+            | undefined;
+          if (step2?.asr && Array.isArray(step2.asr.segments) && step2.asr.segments.length > 0) {
+            const restoredSubs: DramaSubtitleSegment[] = step2.asr.segments.map((s) => ({
+              id: s.id,
+              start_ms: s.start_ms,
+              end_ms: s.end_ms,
+              source_text: s.source_text,
+              translated_text: s.translated_text || '',
+              speaker: s.speaker || 'Speaker 1',
+              voice: s.voice || 'km-KH-PisethNeural',
+              status: s.translated_text ? 'valid' : 'needs_review',
+              warnings: [],
+            }));
+            setSegments((prev) => (prev.length === 0 ? restoredSubs : prev));
+          }
+
+          // Restore Step 04/05 Khmer Recap beats + Step 06 Edge-TTS audio URLs so Pre-Export QA passes after F5!
+          const step5Beats = (manifest['5']?.data as { recapSegments?: DramaRecapSegment[] } | undefined)?.recapSegments;
+          const step4Beats = (manifest['4']?.data as { recapSegments?: DramaRecapSegment[] } | undefined)?.recapSegments;
+          const rawRestoredBeats =
+            Array.isArray(step5Beats) && step5Beats.length > 0
+              ? step5Beats
+              : Array.isArray(step4Beats) && step4Beats.length > 0
+                ? step4Beats
+                : [];
+          if (rawRestoredBeats.length > 0) {
+            const step6Audios =
+              (
+                manifest['6']?.data as
+                  | {
+                      beatAudioUrls?: Array<{
+                        segment_id: string;
+                        audioUrl: string;
+                        durationSec?: number;
+                      }>;
+                    }
+                  | undefined
+              )?.beatAudioUrls || [];
+            const audioById = new Map(step6Audios.map((a) => [a.segment_id, a]));
+            const hydratedBeats: DramaRecapSegment[] = rawRestoredBeats.map((b) => {
+              const hit = audioById.get(b.segment_id);
+              const fullAudio = hit?.audioUrl
+                ? hit.audioUrl.startsWith('http')
+                  ? hit.audioUrl
+                  : `${API_BASE_URL}${hit.audioUrl}`
+                : b.audioUrl;
+              return {
+                ...b,
+                ...(fullAudio ? { audioUrl: fullAudio } : {}),
+                estimated_duration_ms:
+                  hit?.durationSec && hit.durationSec > 0.3
+                    ? Math.round(hit.durationSec * 1000)
+                    : b.estimated_duration_ms,
+              };
+            });
+            setRecapSegments((prev) => (prev.length === 0 ? hydratedBeats : prev));
+          }
+
           // Restore rendered Cut Recap preview.mp4 from Step 09 and switch monitor to Recap mode!
           const step9 = manifest['9']?.data;
           if (step9 && typeof step9.previewUrl === 'string') {
@@ -4607,23 +4680,44 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 <span style={{ color: qaReport.canExport ? '#8DE9B8' : '#FCA5A5', fontFamily: 'var(--mono)' }}>{qaReport.overall}</span>
               </div>
               {qaReport.items.map((item) => (
-                <div key={item.code} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-secondary)' }}>
-                  <span>{item.label}</span>
-                  <span style={{ fontFamily: 'var(--mono)', color: item.severity === 'FAILED' ? '#FCA5A5' : item.severity === 'WARNING' ? '#F4C56B' : '#8DE9B8' }}>{item.severity}</span>
+                <div key={item.code} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-secondary)' }}>
+                    <span>{item.label}</span>
+                    <span style={{ fontFamily: 'var(--mono)', color: item.severity === 'FAILED' ? '#FCA5A5' : item.severity === 'WARNING' ? '#F4C56B' : '#8DE9B8' }}>{item.severity}</span>
+                  </div>
+                  {item.severity !== 'PASS' && (
+                    <div style={{ fontSize: 10, color: item.severity === 'FAILED' ? '#FCA5A5' : '#FDE68A', opacity: 0.9 }}>
+                      {item.detail}
+                    </div>
+                  )}
                 </div>
               ))}
+              {recapSegments.length === 0 && videoFileUrl && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ marginTop: 4, fontSize: 11 }}
+                  disabled={isRunningPipeline}
+                  onClick={() => {
+                    setShowExportModal(false);
+                    void handleRunSinglePipelineStep(4);
+                  }}
+                >
+                  <Sparkles size={12} color="#9AF2C1" /> Generate Recap Script (Step 04)
+                </button>
+              )}
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              <button type="button" className="btn btn-secondary" disabled={!qaReport.canExport} onClick={() => downloadTextFile(serializeDramaToSrt(segments, true), 'khmer_subtitles.srt')}>
+              <button type="button" className="btn btn-secondary" disabled={segments.length === 0} onClick={() => downloadTextFile(serializeDramaToSrt(segments, true), 'khmer_subtitles.srt')}>
                 <Download size={14} /> Export .SRT
               </button>
-              <button type="button" className="btn btn-secondary" disabled={!qaReport.canExport} onClick={() => downloadTextFile(serializeDramaToVtt(segments, true), 'khmer_subtitles.vtt')}>
+              <button type="button" className="btn btn-secondary" disabled={segments.length === 0} onClick={() => downloadTextFile(serializeDramaToVtt(segments, true), 'khmer_subtitles.vtt')}>
                 <Download size={14} /> Export .VTT
               </button>
-              <button type="button" className="btn btn-secondary" disabled={!qaReport.canExport} onClick={() => downloadTextFile(serializeDramaToAss(segments, projectTitle, true), 'khmer_subtitles.ass')}>
+              <button type="button" className="btn btn-secondary" disabled={segments.length === 0} onClick={() => downloadTextFile(serializeDramaToAss(segments, projectTitle, true), 'khmer_subtitles.ass')}>
                 <Download size={14} /> Export .ASS
               </button>
-              <button type="button" className="btn btn-secondary" disabled={!qaReport.canExport} onClick={() => downloadTextFile(JSON.stringify({ projectTitle, narrationStyle, aspectRatio, directorPlan, recapSegments }, null, 2), 'khmer_recap_plan.json', 'application/json')}>
+              <button type="button" className="btn btn-secondary" disabled={recapSegments.length === 0} onClick={() => downloadTextFile(JSON.stringify({ projectTitle, narrationStyle, aspectRatio, directorPlan, recapSegments }, null, 2), 'khmer_recap_plan.json', 'application/json')}>
                 <Download size={14} /> Script .JSON
               </button>
             </div>
