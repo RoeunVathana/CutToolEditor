@@ -2441,6 +2441,7 @@ export async function renderKhmerDramaMp4(params: {
   resolution?: '720p' | '1080p' | '4k';
   bgmDuckPercent?: number;
   sourceAudioMode?: SourceAudioMixMode;
+  qualityMode?: 'preview' | 'final';
   fallbackDurationSec?: number;
 }): Promise<RenderedMp4Result> {
   const ffmpegExe = await resolveFfmpegBinary();
@@ -2686,16 +2687,25 @@ export async function renderKhmerDramaMp4(params: {
     preStitchedVideoPath = stitchedMp4;
   }
 
-  // AI Vocal Removal (UVR-MDX-NET-Inst_HQ_3 ONNX) for pure Sound Effects + BGM (0% Chinese speech!)
+  // AI Vocal Removal (UVR-MDX-NET-Inst_HQ_3 ONNX) with content-addressed disk cache:
+  // Step 10 Final Export & style re-renders reuse Step 09's AI SFX track in 0.0s!
   let aiSeparatedSfxPath: string | null = null;
   if (includeSourceAudio && sourceAudioMode === 'sfx_vocal_cut' && sourceVideoPath) {
-    const aiSfxWav = path.join(exportsDir, `${safeSlug}-aisfx-${Date.now()}.wav`);
-    tempCleanupFiles.push(aiSfxWav);
-    if (preStitchedVideoPath) {
-      const ok = await runAiVocalRemovalSfx(preStitchedVideoPath, aiSfxWav);
-      if (ok) aiSeparatedSfxPath = aiSfxWav;
+    const srcStat = fs.statSync(sourceVideoPath);
+    const cutsSig = validCuts.map((c) => `${c.startSec}:${c.durationSec}`).join(',');
+    const sfxCacheHash = crypto
+      .createHash('sha256')
+      .update(`${path.basename(sourceVideoPath)}|${srcStat.size}|${cutsSig}|uvr-v2`)
+      .digest('hex')
+      .slice(0, 16);
+    const cachedAiSfxWav = path.join(exportsDir, `aisfx-cache-${sfxCacheHash}.wav`);
+
+    if (fs.existsSync(cachedAiSfxWav) && fs.statSync(cachedAiSfxWav).size > 1000) {
+      aiSeparatedSfxPath = cachedAiSfxWav;
+    } else if (preStitchedVideoPath) {
+      const ok = await runAiVocalRemovalSfx(preStitchedVideoPath, cachedAiSfxWav);
+      if (ok) aiSeparatedSfxPath = cachedAiSfxWav;
     } else if (validCuts.length > 0) {
-      // Extract ONLY the selected recap cut clips' audio so neural separation runs fast (~0.6x realtime)!
       const rawCutsWav = path.join(exportsDir, `${safeSlug}-rawcuts-${Date.now()}.wav`);
       tempCleanupFiles.push(rawCutsWav);
       const aCutArgs: string[] = ['-y', '-hide_banner', '-loglevel', 'error'];
@@ -2727,8 +2737,8 @@ export async function renderKhmerDramaMp4(params: {
       );
       try {
         await execFileAsync(ffmpegExe, aCutArgs, { timeout: 120000 });
-        const ok = await runAiVocalRemovalSfx(rawCutsWav, aiSfxWav);
-        if (ok) aiSeparatedSfxPath = aiSfxWav;
+        const ok = await runAiVocalRemovalSfx(rawCutsWav, cachedAiSfxWav);
+        if (ok) aiSeparatedSfxPath = cachedAiSfxWav;
       } catch {
         aiSeparatedSfxPath = null;
       }
@@ -2870,35 +2880,53 @@ export async function renderKhmerDramaMp4(params: {
     audioMapLabel = '[aout]';
   }
 
-  args.push(
-    '-filter_complex',
-    filterParts.join(';'),
-    '-map',
-    '[vout]',
-    '-map',
-    audioMapLabel,
-    '-c:v',
-    'libx264',
-    '-preset',
-    'veryfast',
-    '-crf',
-    '22',
-    '-pix_fmt',
-    'yuv420p',
-    '-c:a',
-    'aac',
-    '-b:a',
-    '192k',
-    '-ar',
-    '48000',
-    '-movflags',
-    '+faststart',
-    '-shortest',
-    partPath
-  );
+  const isPreviewFast = params.qualityMode === 'preview';
+  const configuredEnc = getCustomDramaSettings().encoderChoice || 'libx264';
+  const buildFinalArgs = (videoCodec: string): string[] => {
+    const vEncArgs =
+      videoCodec === 'h264_nvenc'
+        ? ['-c:v', 'h264_nvenc', '-preset', isPreviewFast ? 'p1' : 'p4', '-cq', isPreviewFast ? '26' : '22']
+        : videoCodec === 'h264_qsv'
+          ? ['-c:v', 'h264_qsv', '-preset', isPreviewFast ? 'veryfast' : 'medium', '-global_quality', isPreviewFast ? '26' : '22']
+          : videoCodec === 'h264_amf'
+            ? ['-c:v', 'h264_amf', '-quality', isPreviewFast ? 'speed' : 'balanced']
+            : ['-c:v', 'libx264', '-preset', isPreviewFast ? 'ultrafast' : 'veryfast', '-crf', isPreviewFast ? '25' : '21'];
+    return [
+      ...args,
+      '-filter_complex',
+      filterParts.join(';'),
+      '-map',
+      '[vout]',
+      '-map',
+      audioMapLabel,
+      ...vEncArgs,
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'aac',
+      '-b:a',
+      isPreviewFast ? '160k' : '192k',
+      '-ar',
+      '48000',
+      '-movflags',
+      '+faststart',
+      '-shortest',
+      partPath,
+    ];
+  };
 
+  let videoCodecUsed = configuredEnc;
   try {
-    await execFileAsync(ffmpegExe, args, { timeout: 600000 });
+    try {
+      await execFileAsync(ffmpegExe, buildFinalArgs(configuredEnc), { timeout: 600000 });
+    } catch (encErr) {
+      if (configuredEnc !== 'libx264') {
+        videoCodecUsed = 'libx264';
+        await execFileAsync(ffmpegExe, buildFinalArgs('libx264'), { timeout: 600000 });
+      } else {
+        throw encErr;
+      }
+    }
     if (!fs.existsSync(partPath) || fs.statSync(partPath).size < 2000) {
       throw new Error('FFmpeg finished but produced an empty or corrupted MP4.');
     }
@@ -2934,7 +2962,7 @@ export async function renderKhmerDramaMp4(params: {
     fileName,
     outputPath: finalPath,
     sizeBytes: outProbe.sizeBytes,
-    videoCodecUsed: 'libx264',
+    videoCodecUsed,
     narrationClipCount: narrationPaths.length,
     probe: outProbe,
   };

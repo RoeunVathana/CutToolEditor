@@ -1048,6 +1048,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       resolution: '720p',
       bgmDuckPercent: renderBgm,
       sourceAudioMode: renderAudioMode,
+      qualityMode: 'preview',
     });
     const previewPath = path.join(dir, 'preview.mp4');
     fs.copyFileSync(rendered.outputPath, previewPath);
@@ -1157,6 +1158,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
         resolution: exportRes,
         bgmDuckPercent: exportBgm,
         sourceAudioMode: exportAudioMode,
+        qualityMode: 'final',
       });
       videoCodecUsed = rendered.videoCodecUsed;
       fs.copyFileSync(rendered.outputPath, finalMp4Path);

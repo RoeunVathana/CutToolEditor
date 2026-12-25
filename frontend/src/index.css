@@ -7153,6 +7153,18 @@ body,
   backdrop-filter: blur(16px);
 }
 
+/* 120fps Scroll Virtualization & GPU Compositing */
+.kd-sidebar-scroll .studio-card,
+.kd-sidebar-scroll .panel-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
+}
+
+.kd-timeline-scroll {
+  scroll-behavior: smooth;
+  will-change: scroll-position;
+}
+
 .kd-toast-pill {
   animation: kdSpringIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;

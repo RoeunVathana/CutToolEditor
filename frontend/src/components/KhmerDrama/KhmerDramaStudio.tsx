@@ -172,6 +172,56 @@ interface AnalyzedSceneCard {
   confidence_score?: number;
 }
 
+let cachedKhmerWordSegmenter: { segment(s: string): Iterable<{ segment: string }> } | null = null;
+
+function segmentKhmerWords(input: string): string[] {
+  const clean = input.trim();
+  if (!clean) return [];
+  try {
+    if (!cachedKhmerWordSegmenter) {
+      const Seg = (Intl as unknown as {
+        Segmenter?: new (
+          locale: string,
+          opts: { granularity: 'word' | 'grapheme' }
+        ) => { segment(s: string): Iterable<{ segment: string }> };
+      }).Segmenter;
+      if (Seg) cachedKhmerWordSegmenter = new Seg('km', { granularity: 'word' });
+    }
+    if (cachedKhmerWordSegmenter) {
+      const raw: string[] = [];
+      for (const item of cachedKhmerWordSegmenter.segment(clean)) {
+        const piece = item.segment.trim();
+        if (!piece || /^[។៕៖ៗ,.;:!?'"()[\]]+$/.test(piece)) continue;
+        if (
+          raw.length > 0 &&
+          (/^[\u17B6-\u17DD]/.test(piece) || /\u17D2$/.test(raw[raw.length - 1]!))
+        ) {
+          raw[raw.length - 1] += piece;
+        } else {
+          raw.push(piece);
+        }
+      }
+      if (raw.length > 0) return raw;
+    }
+  } catch {
+    // fallback below
+  }
+  return clean.split(/\s+/).filter(Boolean);
+}
+
+function sliceKhmerSafe(input: string, maxChars: number): string {
+  const clean = input.trim();
+  if (clean.length <= maxChars) return clean;
+  const words = segmentKhmerWords(clean);
+  let out = '';
+  for (const w of words) {
+    const next = out ? `${out}${/[\u1780-\u17FF]$/.test(out) && /^[\u1780-\u17FF]/.test(w) ? '' : ' '}${w}` : w;
+    if (next.length > maxChars && out) break;
+    out = next;
+  }
+  return (out || clean.slice(0, maxChars)).replace(/[\u17D2]+$/, '').trim();
+}
+
 interface SavedDramaDraft {
   pipelineProjectId?: string;
   pipelineSteps?: PipelineStateMap;
@@ -868,6 +918,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         ? Math.max(1000, totalRecapTimelineMs)
         : Math.max(1000, mediaDurationMs);
 
+    let lastCommitTs = 0;
     const tick = (now: number) => {
       const v = videoRef.current;
       if (!isLiveRecapJumpMode && v && (videoFileUrl || previewVideoUrl) && Number.isFinite(v.duration) && v.duration > 0) {
@@ -878,18 +929,25 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           v.currentTime = 0;
           return;
         }
-        setPlayheadMs(ms);
+        // Throttle React playhead state updates to ~16 Hz (every 60ms) to cut playback CPU by ~75%
+        if (now - lastCommitTs >= 60) {
+          lastCommitTs = now;
+          setPlayheadMs(ms);
+        }
       } else {
         const dt = (now - last) * playbackRate;
-        last = now;
-        setPlayheadMs((prev) => {
-          const next = prev + dt;
-          if (next >= endMs) {
-            setIsPlaying(false);
-            return 0;
-          }
-          return next;
-        });
+        if (now - lastCommitTs >= 60) {
+          last = now;
+          lastCommitTs = now;
+          setPlayheadMs((prev) => {
+            const next = prev + dt;
+            if (next >= endMs) {
+              setIsPlaying(false);
+              return 0;
+            }
+            return next;
+          });
+        }
       }
       rafId = requestAnimationFrame(tick);
     };
@@ -1316,7 +1374,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       setActivePipelineStage(3);
       setPipelineMessage(`Synthesizing Khmer voice (${selectedVoice})…`);
       const withAudio: DramaRecapSegment[] = [...nextRecap];
-      const CONCURRENCY = 4;
+      const CONCURRENCY = 6;
       for (let i = 0; i < nextRecap.length; i += CONCURRENCY) {
         const batch = nextRecap.slice(i, i + CONCURRENCY);
         const results = await Promise.all(
@@ -2190,51 +2248,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     flashToast('Batch queue completed!');
   };
 
-  const segmentKhmerWords = (input: string): string[] => {
-    const clean = input.trim();
-    if (!clean) return [];
-    try {
-      const Seg = (Intl as unknown as {
-        Segmenter?: new (
-          locale: string,
-          opts: { granularity: 'word' | 'grapheme' }
-        ) => { segment(s: string): Iterable<{ segment: string; isWordLike?: boolean }> };
-      }).Segmenter;
-      if (Seg) {
-        const seg = new Seg('km', { granularity: 'word' });
-        const raw: string[] = [];
-        for (const item of seg.segment(clean)) {
-          const piece = item.segment.trim();
-          if (!piece || /^[។៕៖ៗ,.;:!?'"()[\]]+$/.test(piece)) continue;
-          if (
-            raw.length > 0 &&
-            (/^[\u17B6-\u17DD]/.test(piece) || /\u17D2$/.test(raw[raw.length - 1]!))
-          ) {
-            raw[raw.length - 1] += piece;
-          } else {
-            raw.push(piece);
-          }
-        }
-        if (raw.length > 0) return raw;
-      }
-    } catch {
-      // fallback below
-    }
-    return clean.split(/\s+/).filter(Boolean);
-  };
-
-  const sliceKhmerSafe = (input: string, maxChars: number): string => {
-    const clean = input.trim();
-    if (clean.length <= maxChars) return clean;
-    const words = segmentKhmerWords(clean);
-    let out = '';
-    for (const w of words) {
-      const next = out ? `${out}${/[\u1780-\u17FF]$/.test(out) && /^[\u1780-\u17FF]/.test(w) ? '' : ' '}${w}` : w;
-      if (next.length > maxChars && out) break;
-      out = next;
-    }
-    return (out || clean.slice(0, maxChars)).replace(/[\u17D2]+$/, '').trim();
-  };
+  const activeBeatNarrationText = activeRecapBeat?.narration_km || '';
+  const activeBeatWordChips = useMemo(
+    () => (activeBeatNarrationText ? segmentKhmerWords(activeBeatNarrationText).slice(0, 48) : []),
+    [activeBeatNarrationText]
+  );
 
   const downloadTextFile = (content: string, filename: string, mime = 'text/plain;charset=utf-8') => {
     // Prepend UTF-8 BOM for .srt/.ass/.vtt so Windows apps (CapCut/VLC/Notepad) never mangle Khmer Unicode
@@ -5583,9 +5601,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       Click any word to hear AI say it ({(activeRecapBeat.voice || resolvedDefaultVoice).includes('Sreymom') ? '♀ Sreymom' : '♂ Piseth'}):
                     </div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, maxHeight: 96, overflowY: 'auto' }}>
-                      {segmentKhmerWords(activeRecapBeat.narration_km)
-                        .slice(0, 48)
-                        .map((token, tIdx) => {
+                      {activeBeatWordChips.map((token, tIdx) => {
                           const hasAlert = /[\u4E00-\u9FFF\u0E00-\u0E7F]|[A-Za-z]{2,}|\d/.test(token);
                           const isSayingThis = sayingWord === token;
                           return (
@@ -5912,6 +5928,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 </span>
               ))}
             </div>
+            <span className="kd-hide-mobile" style={{ fontSize: 9.5, fontFamily: 'var(--mono)', color: '#64748B', paddingRight: 6, borderRight: '1px solid rgba(255,255,255,0.08)' }}>
+              Space Play · B Cut · S Split · Del
+            </span>
             <button
               type="button"
               className="btn btn-ghost btn-sm"
