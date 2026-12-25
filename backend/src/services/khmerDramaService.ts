@@ -975,6 +975,7 @@ export async function generateStoryRecapPlan(params: {
           ? `3. This is an "${contentType}" video — use clear, informative, friendly Cambodian Khmer narration and neutral/informative emotion labels ("intro", "lesson", "example", "summary"). NEVER invent romance, action, suspense, or fictional drama!`
           : `3. Summarize the actual story chronologically (Hook -> Key Events -> Climax -> Ending) in natural third-person Cambodian storytelling. Never invent characters or events not in the transcript/scenes.`,
         `4. Every narration beat MUST cite exact start_ms/end_ms within [0, ${safeMediaMs}] matching the visual scene and evidence_ids from the transcript.`,
+        `5. Report what characters actually say or do directly in natural third-person Khmer (e.g., "នាងបានសួរគាត់ថា ហេតុអ្វីបានជាគាត់បោកប្រាស់នាង។"). Only describe emotions when explicitly supported by actual visual or audio evidence — NEVER invent off-screen plot events or melodramatic filler.`,
         `Target Duration: ${targetDurationSec} seconds (${targetSegmentCount} beats).`,
         'Series Glossary:',
         glossary.map((g) => `${g.zh} -> ${g.km}`).join(', ') || 'None',
