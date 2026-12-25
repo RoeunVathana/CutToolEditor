@@ -1938,7 +1938,7 @@ export async function renderKhmerDramaMp4(params: {
     const batchSize = 12;
     for (let bStart = 0; bStart < validCuts.length; bStart += batchSize) {
       const batch = validCuts.slice(bStart, bStart + batchSize);
-      const batchTs = path.join(exportsDir, `${safeSlug}-batch-${bStart}-${Date.now()}.ts`);
+      const batchTs = path.join(exportsDir, `${safeSlug}-batch-${bStart}-${Date.now()}.m2ts`);
       tempCleanupFiles.push(batchTs);
       const bArgs: string[] = ['-y', '-hide_banner', '-loglevel', 'error'];
       const bFilters: string[] = [];
