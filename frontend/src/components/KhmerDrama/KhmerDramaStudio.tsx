@@ -3219,22 +3219,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         </div>
 
         <div className="editor-topbar-center kd-topbar-center-badge" style={{ display: 'flex', alignItems: 'center', gap: 6, justifySelf: 'center' }}>
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 7,
-              padding: '5px 12px',
-              borderRadius: 999,
-              background: 'rgba(154, 242, 193, 0.1)',
-              border: '1px solid rgba(154, 242, 193, 0.28)',
-              fontSize: 12,
-              fontWeight: 700,
-              color: '#9AF2C1',
-            }}
-          >
-            <Sparkles size={13} />
-            <span>KhmerDrama AI Studio · Recap &amp; Male/Female Dub</span>
+          <div className="kd-brand-capsule">
+            <span className="kd-live-pulse-dot" />
+            <Sparkles size={13} color="#9AF2C1" />
+            <span className="kd-brand-capsule-text">KhmerDrama AI Studio</span>
+            <span className="kd-brand-capsule-sub">Recap &amp; Auto Dub</span>
           </div>
         </div>
 
@@ -4258,13 +4247,13 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           {/* Flush 54px Horizon Header */}
           <div className="video-monitor-header">
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <div className="pill-tabs" style={{ padding: 2 }}>
+              <div className="pill-tabs kd-segmented-tray">
                 {(['9:16', '16:9', '1:1', '4:5'] as DramaAspectRatio[]).map((ar) => (
                   <button
                     key={ar}
                     type="button"
                     className={`pill-tab${aspectRatio === ar ? ' active' : ''}`}
-                    style={{ padding: '4px 8px', fontSize: 11, fontFamily: 'var(--mono)' }}
+                    style={{ padding: '4px 9px', fontSize: 11, fontFamily: 'var(--mono)' }}
                     onClick={() => setAspectRatio(ar)}
                   >
                     {ar}
@@ -4300,7 +4289,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 </span>
               )}
               {previewVideoUrl && (
-                <div className="pill-tabs" style={{ padding: 2 }}>
+                <div className="pill-tabs kd-segmented-tray">
                   <button
                     type="button"
                     className={`pill-tab${previewModeSource === 'recap' ? ' active' : ''}`}
@@ -4438,10 +4427,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   : undefined,
                 maxWidth: '100%',
                 maxHeight: 'calc(100% - 74px)',
-                borderRadius: 16,
+                borderRadius: 20,
                 overflow: 'hidden',
                 position: 'relative',
-                background: 'linear-gradient(160deg, #1E293B 0%, #0F172A 65%, #090D16 100%)',
+                background:
+                  'radial-gradient(ellipse 72% 58% at 50% 24%, rgba(52, 211, 153, 0.13), transparent 64%), radial-gradient(ellipse 62% 52% at 84% 84%, rgba(167, 139, 250, 0.13), transparent 66%), linear-gradient(165deg, #10182B 0%, #0A0F1D 62%, #060912 100%)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -4508,21 +4498,23 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 ) : (
                   <div style={{ textAlign: 'center', padding: 26, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, maxWidth: 440 }}>
                     <div
+                      className="kd-empty-orb"
                       style={{
-                        width: 56,
-                        height: 56,
-                        borderRadius: 18,
-                        background: 'linear-gradient(135deg, rgba(52, 211, 153, 0.22), rgba(139, 92, 246, 0.22))',
-                        border: '1px solid rgba(154, 242, 193, 0.38)',
+                        width: 62,
+                        height: 62,
+                        borderRadius: 20,
+                        background: 'linear-gradient(140deg, rgba(154, 242, 193, 0.24), rgba(188, 166, 255, 0.22))',
+                        border: '1px solid rgba(154, 242, 193, 0.48)',
                         display: 'grid',
                         placeItems: 'center',
-                        boxShadow: '0 12px 32px rgba(52, 211, 153, 0.2)',
+                        boxShadow:
+                          'inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 14px 36px rgba(52, 211, 153, 0.24), 0 0 28px rgba(188, 166, 255, 0.18)',
                       }}
                     >
-                      <Film size={26} color="#9AF2C1" />
+                      <Film size={28} color="#9AF2C1" />
                     </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                      <div style={{ fontWeight: 800, fontSize: 17, color: '#FFFFFF', letterSpacing: '-0.01em' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                      <div className="gradient-text" style={{ fontWeight: 800, fontSize: 19, letterSpacing: 0 }}>
                         {workMode === 'recap' ? 'KhmerDrama AI Story Recap' : 'KhmerDrama AI Character Dubbing'}
                       </div>
                       <div style={{ fontSize: 12, color: '#94A3B8', lineHeight: 1.5 }}>
@@ -4626,6 +4618,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
               {(videoFileUrl || previewVideoUrl) && (
                 <button
                   type="button"
+                  className="kd-stage-delete-btn"
                   onClick={handleRemoveVideoContainer}
                   title="Delete video container from stage"
                   style={{
@@ -4636,12 +4629,8 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 5,
-                    padding: '4px 9px',
-                    borderRadius: 8,
-                    background: 'rgba(15, 23, 42, 0.82)',
-                    backdropFilter: 'blur(8px)',
-                    border: '1px solid rgba(248, 113, 113, 0.45)',
-                    color: '#FCA5A5',
+                    padding: '5px 10px',
+                    borderRadius: 999,
                     fontSize: 10.5,
                     fontWeight: 600,
                     cursor: 'pointer',
@@ -5017,7 +5006,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                             {opt.label.replace(' min', 'm')}
                           </button>
                         ))}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 3, background: 'rgba(12,18,32,0.85)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 9, padding: '0 5px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2, height: 28, background: 'rgba(12,18,32,0.85)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 9, padding: '0 6px' }}>
                           <input
                             type="number"
                             min={1}
@@ -5028,10 +5017,10 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                               const mins = Math.max(1, Math.min(60, Number(e.target.value) || 1));
                               setTargetDurationSec(mins * 60);
                             }}
-                            style={{ width: '100%', background: 'transparent', border: 'none', color: '#F8FAFC', fontSize: 11, fontFamily: 'var(--mono)', textAlign: 'center', outline: 'none' }}
+                            style={{ width: 26, background: 'transparent', border: 'none', color: '#9AF2C1', fontWeight: 700, fontSize: 11, fontFamily: 'var(--mono)', textAlign: 'center', outline: 'none' }}
                             title="Custom length (1–60 minutes)"
                           />
-                          <span style={{ fontSize: 9.5, color: '#64748B', fontFamily: 'var(--mono)' }}>m</span>
+                          <span style={{ fontSize: 10, color: '#64748B', fontFamily: 'var(--mono)' }}>m</span>
                         </div>
                       </div>
                     </div>
@@ -6027,9 +6016,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             { key: 'subtitles', label: 'Subtitles', dot: '#F59E0B' },
           ].map((track) => (
             <div key={track.key} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div style={{ width: 126, height: 32, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11, fontWeight: 600, color: '#CBD5E1', position: 'sticky', left: 0, zIndex: 35, background: '#0A0F1C', paddingLeft: 12, paddingRight: 10, borderRight: '1px solid rgba(255,255,255,0.09)', boxShadow: '6px 0 14px rgba(0,0,0,0.45)' }}>
+              <div style={{ width: 126, height: 32, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11, fontWeight: 600, color: '#CBD5E1', position: 'sticky', left: 0, zIndex: 35, background: 'linear-gradient(90deg, rgba(13, 19, 34, 0.98), rgba(9, 13, 24, 0.98))', paddingLeft: 10, paddingRight: 10, borderLeft: `3px solid ${track.dot}`, borderRight: '1px solid rgba(255,255,255,0.09)', boxShadow: '6px 0 14px rgba(0,0,0,0.45)' }}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ width: 6, height: 6, borderRadius: '50%', background: track.dot }} />
+                  <span style={{ width: 6, height: 6, borderRadius: '50%', background: track.dot, boxShadow: `0 0 8px ${track.dot}` }} />
                   {track.label}
                 </span>
                 <button
@@ -6146,8 +6135,8 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                           flex: '1 0 84px',
                           minWidth: 84,
                           background: isFemaleBeat
-                            ? 'linear-gradient(90deg, #7C3AED, #6D28D9)'
-                            : 'linear-gradient(90deg, #0D9488, #059669)',
+                            ? 'linear-gradient(135deg, rgba(91, 33, 182, 0.94), rgba(139, 92, 246, 0.86))'
+                            : 'linear-gradient(135deg, rgba(6, 95, 70, 0.95), rgba(16, 185, 129, 0.85))',
                           color: isFemaleBeat ? '#F5F3FF' : '#ECFDF5',
                         }}
                       >
@@ -6240,7 +6229,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       ev.stopPropagation();
                       setSelectedTimelineItem({ kind: 'bgm', id: 'bgm-main' });
                     }}
-                    style={{ flex: 1, height: 26, background: videoFileUrl ? 'linear-gradient(90deg, #6D28D9, #5B21B6)' : 'rgba(255,255,255,0.04)', color: videoFileUrl ? '#F3E8FF' : '#94A3B8', justifyContent: 'space-between' }}
+                    style={{ flex: 1, height: 26, background: videoFileUrl ? 'linear-gradient(135deg, rgba(76, 29, 149, 0.92), rgba(124, 58, 237, 0.8))' : 'rgba(255,255,255,0.035)', color: videoFileUrl ? '#F3E8FF' : '#94A3B8', justifyContent: 'space-between' }}
                   >
                     <span style={{ position: 'relative', zIndex: 1 }}>
                       {videoFileUrl
@@ -6310,7 +6299,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                         seekToMs(s.start_ms);
                         setLeftTab('subtitles');
                       }}
-                      style={{ flex: 1, height: 26, background: 'linear-gradient(90deg, #B45309, #92400E)', color: '#FEF3C7' }}
+                      style={{ flex: 1, height: 26, background: 'linear-gradient(135deg, rgba(146, 64, 14, 0.9), rgba(217, 119, 6, 0.78))', color: '#FEF3C7' }}
                     >
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         Sub {i + 1}: {s.translated_text || s.source_text}
