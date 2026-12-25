@@ -514,6 +514,10 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       contentType: detectedContentType,
       analyzedScenes,
     });
+    if (!recap.recapSegments || recap.recapSegments.length === 0) {
+      throw new Error('Step 04 failed output validation: generated recap_script.json has 0 beats.');
+    }
+    writeJsonAtomic(path.join(dir, 'recap_script.json'), recap);
     writeJsonAtomic(path.join(dir, 'recap.json'), recap);
     const art: PipelineStepArtifact = {
       step: 4,
@@ -521,8 +525,8 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       artifactVersionId: makeVersionId(4, `${recap.provider}|${recap.recapSegments.length}|${recap.contentType}`),
       provider: recap.provider,
       model: recap.provider === 'gemini' ? geminiModelName : recap.provider,
-      outputFiles: ['recap.json'],
-      outputUrls: [`${urlBase}/recap.json`],
+      outputFiles: ['recap_script.json', 'recap.json'],
+      outputUrls: [`${urlBase}/recap_script.json`, `${urlBase}/recap.json`],
       summary: `Generated ${recap.recapSegments.length}-beat Khmer recap (${recap.provider}, type="${recap.contentType}")`,
       durationMs: elapsedMs(),
       updatedAt: now,
@@ -539,8 +543,11 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
   if (req.step === 5) {
     // 05. Script Review (Manual Override Approval) -> approved_script.json
     let beats: RecapSegmentPlan[] = Array.isArray(req.recapSegments) ? req.recapSegments : [];
-    if (beats.length === 0 && fs.existsSync(path.join(dir, 'recap.json'))) {
-      const rec = JSON.parse(fs.readFileSync(path.join(dir, 'recap.json'), 'utf8')) as {
+    const recapScriptPath = fs.existsSync(path.join(dir, 'recap_script.json'))
+      ? path.join(dir, 'recap_script.json')
+      : path.join(dir, 'recap.json');
+    if (beats.length === 0 && fs.existsSync(recapScriptPath)) {
+      const rec = JSON.parse(fs.readFileSync(recapScriptPath, 'utf8')) as {
         recapSegments?: RecapSegmentPlan[];
       };
       if (Array.isArray(rec.recapSegments)) beats = rec.recapSegments;
@@ -636,6 +643,9 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     args.push('-filter_complex', filterParts.join(';'), '-map', '[out]', '-acodec', 'pcm_s16le', '-ar', '48000', narrationWavPath);
     await execFileAsync(ffmpegExe, args, { timeout: 60000 });
     const wavProbe = await probeMediaWithFfmpeg(narrationWavPath);
+    if (!fs.existsSync(narrationWavPath) || wavProbe.sizeBytes < 4000 || wavProbe.durationSec < 0.3) {
+      throw new Error('Step 06 failed output validation: narration.wav is empty or unreadable.');
+    }
 
     const art: PipelineStepArtifact = {
       step: 6,
@@ -799,6 +809,9 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       fs.copyFileSync(narrationWavPath, mixedWavPath);
     }
     const mixProbe = await probeMediaWithFfmpeg(mixedWavPath);
+    if (!fs.existsSync(mixedWavPath) || mixProbe.sizeBytes < 4000 || mixProbe.durationSec < 0.3) {
+      throw new Error('Step 08 failed output validation: mixed_audio.wav is empty or unreadable.');
+    }
     const art: PipelineStepArtifact = {
       step: 8,
       status: 'completed',
@@ -854,7 +867,10 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     });
     const previewPath = path.join(dir, 'preview.mp4');
     fs.copyFileSync(rendered.outputPath, previewPath);
-    const prevProbe = rendered.probe;
+    const prevProbe = await probeMediaWithFfmpeg(previewPath);
+    if (prevProbe.sizeBytes < 10000 || prevProbe.durationSec < 0.5 || !prevProbe.hasAudio) {
+      throw new Error('Step 09 failed preview validation: preview.mp4 is missing valid video or audio streams.');
+    }
 
     const art: PipelineStepArtifact = {
       step: 9,
@@ -911,6 +927,10 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
 
     const finalMp4Path = path.join(dir, 'final.mp4');
     fs.copyFileSync(rendered.outputPath, finalMp4Path);
+    const finalProbe = await probeMediaWithFfmpeg(finalMp4Path);
+    if (finalProbe.sizeBytes < 10000 || finalProbe.durationSec < 0.5 || !finalProbe.hasAudio) {
+      throw new Error('Step 10 failed output validation: final.mp4 is corrupted or missing audio/video.');
+    }
 
     let cursorMs = 0;
     const khmerSrt = beats
@@ -925,6 +945,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
         return `${idx + 1}\n${toSrtTimestamp(start)} --> ${toSrtTimestamp(end)}\n${b.narration_km}`;
       })
       .join('\n\n');
+    fs.writeFileSync(path.join(dir, 'final.srt'), khmerSrt, 'utf8');
     fs.writeFileSync(path.join(dir, 'khmer.srt'), khmerSrt, 'utf8');
     writeJsonAtomic(path.join(dir, 'project.json'), {
       projectId: safeId,
@@ -933,33 +954,34 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       resolution: req.resolution || '720p',
       bgmDuckPercent: req.bgmDuckPercent ?? 0,
       exportedAt: now,
-      probe: rendered.probe,
+      probe: finalProbe,
       recapSegments: beats,
     });
 
     const hasMixedWav = fs.existsSync(path.join(dir, 'mixed_audio.wav'));
     const outFiles = hasMixedWav
-      ? ['final.mp4', 'mixed_audio.wav', 'khmer.srt', 'project.json']
-      : ['final.mp4', 'khmer.srt', 'project.json'];
+      ? ['final.mp4', 'final.srt', 'mixed_audio.wav', 'khmer.srt', 'project.json']
+      : ['final.mp4', 'final.srt', 'khmer.srt', 'project.json'];
     const outUrls = outFiles.map((f) => `${urlBase}/${f}`);
 
     const art: PipelineStepArtifact = {
       step: 10,
       status: 'completed',
-      artifactVersionId: makeVersionId(10, `${rendered.sizeBytes}|${rendered.probe.durationSec}`),
+      artifactVersionId: makeVersionId(10, `${finalProbe.sizeBytes}|${finalProbe.durationSec}`),
       provider: 'ffmpeg-recap-export',
       model: `${rendered.videoCodecUsed}+aac`,
       outputFiles: outFiles,
       outputUrls: outUrls,
-      summary: `Exported final.mp4 (${(rendered.sizeBytes / 1024 / 1024).toFixed(2)} MB · ${rendered.probe.width}×${rendered.probe.height} · ${rendered.probe.videoCodec}/${rendered.probe.audioCodec}) + WAV/SRT/JSON`,
+      summary: `Exported final.mp4 (${(finalProbe.sizeBytes / 1024 / 1024).toFixed(2)} MB · ${finalProbe.width}×${finalProbe.height} · ${finalProbe.videoCodec}/${finalProbe.audioCodec}) + final.srt / WAV / JSON`,
       durationMs: elapsedMs(),
       updatedAt: now,
       data: {
         finalMp4Url: `${urlBase}/final.mp4`,
+        finalSrtUrl: `${urlBase}/final.srt`,
         khmerSrtUrl: `${urlBase}/khmer.srt`,
         projectJsonUrl: `${urlBase}/project.json`,
-        sizeBytes: rendered.sizeBytes,
-        probe: rendered.probe,
+        sizeBytes: finalProbe.sizeBytes,
+        probe: finalProbe,
       },
     };
     saveManifestStep(safeId, art);
