@@ -732,6 +732,8 @@ router.post('/render-dubbing-mp4', async (req: Request, res: Response) => {
       voice?: string;
     }>;
     burnCaptions?: Array<{ startSec: number; endSec: number; text: string }>;
+    subtitlePosition?: 'top' | 'center' | 'bottom';
+    subtitleFontSize?: number;
     chineseTextRemoval?: ChineseTextRemovalConfig;
     renderStyle?: RenderVisualStyle;
     aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
@@ -750,6 +752,8 @@ router.post('/render-dubbing-mp4', async (req: Request, res: Response) => {
       sourceVideoUrl: body.sourceVideoUrl,
       dubSegments: Array.isArray(body.dubSegments) ? body.dubSegments : [],
       ...(Array.isArray(body.burnCaptions) ? { burnCaptions: body.burnCaptions } : {}),
+      ...(body.subtitlePosition ? { subtitlePosition: body.subtitlePosition } : {}),
+      ...(typeof body.subtitleFontSize === 'number' ? { subtitleFontSize: body.subtitleFontSize } : {}),
       ...(body.chineseTextRemoval ? { chineseTextRemoval: body.chineseTextRemoval } : {}),
       ...(body.renderStyle ? { renderStyle: body.renderStyle } : {}),
       aspectRatio: body.aspectRatio || '16:9',
@@ -824,6 +828,8 @@ router.post('/render-mp4', async (req: Request, res: Response) => {
     narrationAudioUrls?: string[];
     recapCutClips?: Array<{ startSec: number; durationSec: number; windowEndSec?: number }>;
     burnCaptions?: Array<{ startSec: number; endSec: number; text: string }>;
+    subtitlePosition?: 'top' | 'center' | 'bottom';
+    subtitleFontSize?: number;
     chineseTextRemoval?: ChineseTextRemovalConfig;
     renderStyle?: RenderVisualStyle;
     aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
@@ -839,6 +845,8 @@ router.post('/render-mp4', async (req: Request, res: Response) => {
       narrationAudioUrls: Array.isArray(body.narrationAudioUrls) ? body.narrationAudioUrls : [],
       ...(Array.isArray(body.recapCutClips) ? { recapCutClips: body.recapCutClips } : {}),
       ...(Array.isArray(body.burnCaptions) ? { burnCaptions: body.burnCaptions } : {}),
+      ...(body.subtitlePosition ? { subtitlePosition: body.subtitlePosition } : {}),
+      ...(typeof body.subtitleFontSize === 'number' ? { subtitleFontSize: body.subtitleFontSize } : {}),
       ...(body.chineseTextRemoval ? { chineseTextRemoval: body.chineseTextRemoval } : {}),
       ...(body.renderStyle ? { renderStyle: body.renderStyle } : {}),
       aspectRatio: body.aspectRatio || '9:16',

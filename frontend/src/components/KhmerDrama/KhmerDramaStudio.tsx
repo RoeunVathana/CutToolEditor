@@ -1472,6 +1472,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         resolution: exportResolution,
         bgmDuckPercent,
         sourceAudioMode,
+        showSubtitles: !mutedTracks.subtitles,
+        subtitlePosition: subtitlePos,
+        subtitleFontSize,
         chineseTextRemoval: {
           mode: chineseRemoveMode,
           bottomPct: chineseRemoveBottomPct,
@@ -2246,7 +2249,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         ...(serverVideoUrl ? { sourceVideoUrl: serverVideoUrl } : {}),
         narrationAudioUrls: audioUrls,
         ...(recapCutClips.length > 0 ? { recapCutClips } : {}),
-        ...(burnCaptions.length > 0 ? { burnCaptions } : {}),
+        ...(!mutedTracks.subtitles && burnCaptions.length > 0 ? { burnCaptions } : {}),
+        subtitlePosition: subtitlePos,
+        subtitleFontSize,
         chineseTextRemoval: {
           mode: chineseRemoveMode,
           bottomPct: chineseRemoveBottomPct,
@@ -2309,11 +2314,17 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         title: `${projectTitle}-dubbed`,
         sourceVideoUrl: serverVideoUrl,
         dubSegments,
-        burnCaptions: dubSegments.map((s) => ({
-          startSec: Number((s.start_ms / 1000).toFixed(2)),
-          endSec: Number((Math.max(s.end_ms, s.start_ms + 800) / 1000).toFixed(2)),
-          text: s.translated_text,
-        })),
+        ...(!mutedTracks.subtitles
+          ? {
+              burnCaptions: dubSegments.map((s) => ({
+                startSec: Number((s.start_ms / 1000).toFixed(2)),
+                endSec: Number((Math.max(s.end_ms, s.start_ms + 800) / 1000).toFixed(2)),
+                text: s.translated_text,
+              })),
+            }
+          : {}),
+        subtitlePosition: subtitlePos,
+        subtitleFontSize,
         chineseTextRemoval: {
           mode: chineseRemoveMode,
           bottomPct: chineseRemoveBottomPct,
@@ -2832,13 +2843,19 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             translated_text: s.translated_text.trim(),
             voice: s.voice || 'km-KH-PisethNeural',
           })),
-        burnCaptions: workingSegs
-          .filter((s) => s.translated_text.trim().length > 0)
-          .map((s) => ({
-            startSec: Number((s.start_ms / 1000).toFixed(2)),
-            endSec: Number((Math.max(s.end_ms, s.start_ms + 800) / 1000).toFixed(2)),
-            text: s.translated_text.trim(),
-          })),
+        ...(!mutedTracks.subtitles
+          ? {
+              burnCaptions: workingSegs
+                .filter((s) => s.translated_text.trim().length > 0)
+                .map((s) => ({
+                  startSec: Number((s.start_ms / 1000).toFixed(2)),
+                  endSec: Number((Math.max(s.end_ms, s.start_ms + 800) / 1000).toFixed(2)),
+                  text: s.translated_text.trim(),
+                })),
+            }
+          : {}),
+        subtitlePosition: subtitlePos,
+        subtitleFontSize,
         chineseTextRemoval: {
           mode: chineseRemoveMode,
           bottomPct: chineseRemoveBottomPct,
@@ -4989,23 +5006,59 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
 
                   <div className="panel-section">
                     <div className="panel-title">
-                      <span>SUBTITLE STYLE</span>
-                      <span style={{ fontFamily: 'var(--mono)', fontSize: 10, color: '#9AF2C1' }}>{subtitleFontSize}px</span>
+                      <span>SUBTITLE / TITLE</span>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <span style={{ fontFamily: 'var(--mono)', fontSize: 10, color: mutedTracks.subtitles ? '#64748B' : '#9AF2C1' }}>
+                          {mutedTracks.subtitles ? 'HIDDEN' : `${subtitleFontSize}px`}
+                        </span>
+                        <div className="pill-tabs" style={{ padding: 2 }}>
+                          <button
+                            type="button"
+                            className={`pill-tab${!mutedTracks.subtitles ? ' active' : ''}`}
+                            style={{ padding: '2px 7px', fontSize: 10 }}
+                            onClick={() => {
+                              setMutedTracks((prev) => ({ ...prev, subtitles: false }));
+                              flashToast('Subtitles / Title: SHOWN (Preview & Export)');
+                            }}
+                          >
+                            Show
+                          </button>
+                          <button
+                            type="button"
+                            className={`pill-tab${mutedTracks.subtitles ? ' active' : ''}`}
+                            style={{ padding: '2px 7px', fontSize: 10 }}
+                            onClick={() => {
+                              setMutedTracks((prev) => ({ ...prev, subtitles: true }));
+                              flashToast('Subtitles / Title: HIDDEN (Clean Video Export)');
+                            }}
+                          >
+                            Hide
+                          </button>
+                        </div>
+                      </div>
                     </div>
-                    <input type="range" min={10} max={20} value={subtitleFontSize} onChange={(e) => setSubtitleFontSize(Number(e.target.value))} />
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
-                      {(['top', 'center', 'bottom'] as const).map((pos) => (
-                        <button
-                          key={pos}
-                          type="button"
-                          className={subtitlePos === pos ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
-                          style={{ padding: '4px 6px', fontSize: 10.5, textTransform: 'capitalize' }}
-                          onClick={() => setSubtitlePos(pos)}
-                        >
-                          {pos}
-                        </button>
-                      ))}
-                    </div>
+                    {mutedTracks.subtitles ? (
+                      <div style={{ fontSize: 10.5, color: '#94A3B8', padding: '4px 2px' }}>
+                        Subtitle &amp; title overlay is hidden in Preview and will NOT be burned into exported MP4.
+                      </div>
+                    ) : (
+                      <>
+                        <input type="range" min={10} max={24} value={subtitleFontSize} onChange={(e) => setSubtitleFontSize(Number(e.target.value))} />
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
+                          {(['top', 'center', 'bottom'] as const).map((pos) => (
+                            <button
+                              key={pos}
+                              type="button"
+                              className={subtitlePos === pos ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                              style={{ padding: '4px 6px', fontSize: 10.5, textTransform: 'capitalize' }}
+                              onClick={() => setSubtitlePos(pos)}
+                            >
+                              {pos}
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    )}
                   </div>
 
                   <div className="panel-section">

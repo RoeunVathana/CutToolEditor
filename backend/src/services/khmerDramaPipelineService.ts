@@ -83,6 +83,9 @@ export interface PipelineStepRequest {
   bgmDuckPercent?: number;
   sourceAudioMode?: SourceAudioMixMode;
   chineseTextRemoval?: ChineseTextRemovalConfig;
+  showSubtitles?: boolean;
+  subtitlePosition?: 'top' | 'center' | 'bottom';
+  subtitleFontSize?: number;
   segments?: SubtitleSegmentInput[];
   recapSegments?: RecapSegmentPlan[];
   glossary?: DramaGlossaryEntry[];
@@ -1012,6 +1015,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     const renderAspect = req.aspectRatio || '16:9';
     const renderBgm = req.bgmDuckPercent ?? 30;
     const renderAudioMode: SourceAudioMixMode = req.sourceAudioMode || 'sfx_vocal_cut';
+    const includeCaptions = req.showSubtitles !== false;
     const renderSignature = crypto
       .createHash('sha1')
       .update(
@@ -1021,6 +1025,9 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
           bgmDuckPercent: renderBgm,
           sourceAudioMode: renderAudioMode,
           chineseTextRemoval: req.chineseTextRemoval || { mode: 'off' },
+          showSubtitles: includeCaptions,
+          subtitlePosition: req.subtitlePosition || 'bottom',
+          subtitleFontSize: req.subtitleFontSize || 12,
           beats: beats.map((b) => [b.segment_id, b.narration_km, b.source_start_ms]),
           audios: narrationAudioUrls,
         })
@@ -1033,7 +1040,9 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       ...(req.sourceVideoUrl ? { sourceVideoUrl: req.sourceVideoUrl } : {}),
       narrationAudioUrls,
       ...(recapCutClips.length > 0 ? { recapCutClips } : {}),
-      ...(burnCaptions.length > 0 ? { burnCaptions } : {}),
+      ...(includeCaptions && burnCaptions.length > 0 ? { burnCaptions } : {}),
+      ...(req.subtitlePosition ? { subtitlePosition: req.subtitlePosition } : {}),
+      ...(typeof req.subtitleFontSize === 'number' ? { subtitleFontSize: req.subtitleFontSize } : {}),
       ...(req.chineseTextRemoval ? { chineseTextRemoval: req.chineseTextRemoval } : {}),
       aspectRatio: renderAspect,
       resolution: '720p',
@@ -1083,6 +1092,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     const exportRes = req.resolution || '720p';
     const exportBgm = req.bgmDuckPercent ?? 30;
     const exportAudioMode: SourceAudioMixMode = req.sourceAudioMode || 'sfx_vocal_cut';
+    const includeExportCaptions = req.showSubtitles !== false;
     const exportSignature = crypto
       .createHash('sha1')
       .update(
@@ -1092,6 +1102,9 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
           bgmDuckPercent: exportBgm,
           sourceAudioMode: exportAudioMode,
           chineseTextRemoval: req.chineseTextRemoval || { mode: 'off' },
+          showSubtitles: includeExportCaptions,
+          subtitlePosition: req.subtitlePosition || 'bottom',
+          subtitleFontSize: req.subtitleFontSize || 12,
           beats: beats.map((b) => [b.segment_id, b.narration_km, b.source_start_ms]),
           audios: narrationAudioUrls,
         })
@@ -1136,7 +1149,9 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
         ...(req.sourceVideoUrl ? { sourceVideoUrl: req.sourceVideoUrl } : {}),
         narrationAudioUrls,
         ...(recapCutClips.length > 0 ? { recapCutClips } : {}),
-        ...(burnCaptions10.length > 0 ? { burnCaptions: burnCaptions10 } : {}),
+        ...(includeExportCaptions && burnCaptions10.length > 0 ? { burnCaptions: burnCaptions10 } : {}),
+        ...(req.subtitlePosition ? { subtitlePosition: req.subtitlePosition } : {}),
+        ...(typeof req.subtitleFontSize === 'number' ? { subtitleFontSize: req.subtitleFontSize } : {}),
         ...(req.chineseTextRemoval ? { chineseTextRemoval: req.chineseTextRemoval } : {}),
         aspectRatio: exportAspect,
         resolution: exportRes,

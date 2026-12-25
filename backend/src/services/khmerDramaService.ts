@@ -1896,11 +1896,21 @@ function writeBurnInKhmerAssFile(params: {
   height: number;
   aspectRatio: '9:16' | '16:9' | '1:1' | '4:5';
   captions: Array<{ startSec: number; endSec: number; text: string }>;
+  subtitlePosition?: 'top' | 'center' | 'bottom';
+  subtitleFontSize?: number;
 }): void {
-  const { width, height, aspectRatio, captions } = params;
+  const { width, height, aspectRatio, captions, subtitlePosition = 'bottom', subtitleFontSize } = params;
   const isVertical = aspectRatio === '9:16';
-  const fontSize = Math.round(isVertical ? width * 0.044 : height * 0.048);
-  const marginV = Math.round(isVertical ? height * 0.12 : height * 0.055);
+  const baseFontSize = isVertical ? width * 0.044 : height * 0.048;
+  const scaleFactor =
+    typeof subtitleFontSize === 'number' && subtitleFontSize >= 8 && subtitleFontSize <= 32
+      ? subtitleFontSize / 12
+      : 1;
+  const fontSize = Math.max(18, Math.round(baseFontSize * scaleFactor));
+  const alignment = subtitlePosition === 'top' ? 8 : subtitlePosition === 'center' ? 5 : 2;
+  const marginV = Math.round(
+    subtitlePosition === 'center' ? 0 : isVertical ? height * 0.12 : height * 0.055
+  );
   const marginLR = Math.round(width * 0.06);
   const maxChars = isVertical ? 34 : 58;
 
@@ -1913,7 +1923,7 @@ function writeBurnInKhmerAssFile(params: {
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: KhmerRecap,Noto Sans Khmer,${fontSize},&H00FFFFFF,&H009AF2C1,&H00080C16,&H96060A12,-1,0,0,0,100,100,0,0,1,3,1.5,2,${marginLR},${marginLR},${marginV},1`,
+    `Style: KhmerRecap,Noto Sans Khmer,${fontSize},&H00FFFFFF,&H009AF2C1,&H00080C16,&H96060A12,-1,0,0,0,100,100,0,0,1,3,1.5,${alignment},${marginLR},${marginLR},${marginV},1`,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
@@ -2177,6 +2187,8 @@ export async function renderKhmerDramaMp4(params: {
   narrationAudioUrls: string[];
   recapCutClips?: Array<{ startSec: number; durationSec: number; windowEndSec?: number }>;
   burnCaptions?: Array<{ startSec: number; endSec: number; text: string }>;
+  subtitlePosition?: 'top' | 'center' | 'bottom';
+  subtitleFontSize?: number;
   chineseTextRemoval?: ChineseTextRemovalConfig;
   renderStyle?: RenderVisualStyle;
   aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
@@ -2340,6 +2352,10 @@ export async function renderKhmerDramaMp4(params: {
       height,
       aspectRatio: aspect,
       captions: params.burnCaptions,
+      ...(params.subtitlePosition ? { subtitlePosition: params.subtitlePosition } : {}),
+      ...(typeof params.subtitleFontSize === 'number'
+        ? { subtitleFontSize: params.subtitleFontSize }
+        : {}),
     });
   }
 
@@ -2613,6 +2629,8 @@ export async function renderKhmerDubbingMp4(params: {
     voice?: string;
   }>;
   burnCaptions?: Array<{ startSec: number; endSec: number; text: string }>;
+  subtitlePosition?: 'top' | 'center' | 'bottom';
+  subtitleFontSize?: number;
   chineseTextRemoval?: ChineseTextRemovalConfig;
   renderStyle?: RenderVisualStyle;
   aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
@@ -2785,6 +2803,10 @@ export async function renderKhmerDubbingMp4(params: {
         height,
         aspectRatio: aspect,
         captions: params.burnCaptions,
+        ...(params.subtitlePosition ? { subtitlePosition: params.subtitlePosition } : {}),
+        ...(typeof params.subtitleFontSize === 'number'
+          ? { subtitleFontSize: params.subtitleFontSize }
+          : {}),
       });
     }
 
