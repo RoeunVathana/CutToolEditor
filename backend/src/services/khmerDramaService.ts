@@ -103,6 +103,7 @@ export interface DetectedVideoScene {
   detected_characters?: string[];
   location?: string;
   observed_actions?: string[];
+  on_screen_ocr_text?: string;
   dialogue_summary?: string;
   visual_description?: string;
   confidence_score?: number;
@@ -124,6 +125,8 @@ export interface MultimodalSceneAnalysisResult {
   contentType: VideoContentType;
   recommendedStyle: string;
   visualProvider: 'gemini-multimodal' | 'ffmpeg-keyframes-only';
+  globalStorySummary: string;
+  locations: string[];
   characters: Array<{ name: string; role: string; description: string }>;
   scenes: DetectedVideoScene[];
   mediaDurationSec: number;
@@ -734,6 +737,8 @@ export async function analyzeScenesMultimodalWithGemini(params: {
       contentType: 'other',
       recommendedStyle: 'Neutral Documentary',
       visualProvider: 'ffmpeg-keyframes-only',
+      globalStorySummary: '',
+      locations: [],
       characters: [],
       scenes: enrichedBase,
       mediaDurationSec: base.mediaDurationSec,
@@ -746,12 +751,13 @@ export async function analyzeScenesMultimodalWithGemini(params: {
     const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [
       {
         text: [
-          'You are a multimodal video analyst. Inspect the attached keyframes and matching Chinese transcript slices.',
+          'You are a multimodal video analyst combining Audio Transcript, Video Keyframes, On-Screen OCR, and Global Story Context.',
           'CRITICAL RULES:',
           '1. Classify the ACTUAL content_type strictly from visual & dialogue evidence: one of ["chinese_drama","romance","action","comedy","educational","documentary","conversation","animation","historical_drama","other"].',
           '2. If this is an educational/language lesson or daily conversation video, classify as "educational" or "conversation" — NEVER label it as action, suspense, or romance drama.',
-          '3. For each scene, describe ONLY what is actually visible in its keyframe and spoken in its transcript. Never invent characters or events.',
-          '4. Return strict JSON matching the schema.',
+          '3. For each scene, extract any visible on_screen_ocr_text (Chinese/pinyin/English captions, signs, titles visible in the keyframe), location, detected_characters, observed_actions, and visual_description. Never invent unseen details.',
+          '4. Provide a concise global_story_summary synthesizing all scenes chronologically plus unique locations.',
+          '5. Return strict JSON matching the schema.',
         ].join('\n'),
       },
     ];
@@ -777,6 +783,8 @@ export async function analyzeScenesMultimodalWithGemini(params: {
           properties: {
             content_type: { type: Type.STRING },
             recommended_style: { type: Type.STRING },
+            global_story_summary: { type: Type.STRING },
+            locations: { type: Type.ARRAY, items: { type: Type.STRING } },
             characters: {
               type: Type.ARRAY,
               items: {
@@ -796,6 +804,7 @@ export async function analyzeScenesMultimodalWithGemini(params: {
                 properties: {
                   scene_index: { type: Type.INTEGER },
                   location: { type: Type.STRING },
+                  on_screen_ocr_text: { type: Type.STRING },
                   detected_characters: { type: Type.ARRAY, items: { type: Type.STRING } },
                   observed_actions: { type: Type.ARRAY, items: { type: Type.STRING } },
                   visual_description: { type: Type.STRING },
@@ -805,7 +814,7 @@ export async function analyzeScenesMultimodalWithGemini(params: {
               },
             },
           },
-          required: ['content_type', 'recommended_style', 'scenes'],
+          required: ['content_type', 'recommended_style', 'global_story_summary', 'scenes'],
         },
       },
     });
@@ -813,10 +822,13 @@ export async function analyzeScenesMultimodalWithGemini(params: {
     const parsed = JSON.parse(response.text || '{}') as {
       content_type?: string;
       recommended_style?: string;
+      global_story_summary?: string;
+      locations?: string[];
       characters?: Array<{ name: string; role: string; description: string }>;
       scenes?: Array<{
         scene_index: number;
         location: string;
+        on_screen_ocr_text?: string;
         detected_characters?: string[];
         observed_actions?: string[];
         visual_description: string;
@@ -847,6 +859,7 @@ export async function analyzeScenesMultimodalWithGemini(params: {
       return {
         ...sc,
         location: m.location || sc.location || 'Unknown',
+        on_screen_ocr_text: (m.on_screen_ocr_text || '').trim(),
         detected_characters: Array.isArray(m.detected_characters) ? m.detected_characters : [],
         observed_actions: Array.isArray(m.observed_actions) ? m.observed_actions : [],
         visual_description: m.visual_description || sc.visual_description || '',
@@ -858,6 +871,8 @@ export async function analyzeScenesMultimodalWithGemini(params: {
       contentType,
       recommendedStyle: parsed.recommended_style || 'Neutral Documentary',
       visualProvider: 'gemini-multimodal',
+      globalStorySummary: (parsed.global_story_summary || '').trim(),
+      locations: Array.isArray(parsed.locations) ? parsed.locations : [],
       characters: Array.isArray(parsed.characters) ? parsed.characters : [],
       scenes: mergedScenes,
       mediaDurationSec: base.mediaDurationSec,
@@ -868,6 +883,8 @@ export async function analyzeScenesMultimodalWithGemini(params: {
       contentType: 'other',
       recommendedStyle: 'Neutral Documentary',
       visualProvider: 'ffmpeg-keyframes-only',
+      globalStorySummary: '',
+      locations: [],
       characters: [],
       scenes: enrichedBase,
       mediaDurationSec: base.mediaDurationSec,
@@ -923,6 +940,7 @@ export async function generateStoryRecapPlan(params: {
         start_ms: sc.start_ms,
         end_ms: sc.end_ms,
         location: sc.location,
+        on_screen_ocr_text: sc.on_screen_ocr_text || '',
         visual_description: sc.visual_description,
       }));
 
