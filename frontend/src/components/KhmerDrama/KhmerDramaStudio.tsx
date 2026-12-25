@@ -6099,9 +6099,24 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                               handleDeleteBeatById(r.segment_id);
                             }}
                             title="Delete scene"
-                            style={{ width: 16, height: 16, borderRadius: 999, background: 'rgba(15,18,28,0.65)', color: '#FCA5A5', display: 'grid', placeItems: 'center' }}
+                            style={{
+                              width: 18,
+                              height: 18,
+                              padding: 0,
+                              margin: 0,
+                              border: '1px solid rgba(255,255,255,0.14)',
+                              borderRadius: '50%',
+                              background: 'rgba(15,18,28,0.72)',
+                              color: '#FCA5A5',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              lineHeight: 0,
+                              flexShrink: 0,
+                              cursor: 'pointer',
+                            }}
                           >
-                            <X size={10} />
+                            <X size={10} strokeWidth={2.4} style={{ display: 'block' }} />
                           </button>
                         </span>
                       </div>
@@ -6192,9 +6207,26 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                             flashToast(`Removed narration audio ${i + 1}`);
                           }}
                           title="Delete narration audio"
-                          style={{ position: 'relative', zIndex: 2, width: 16, height: 16, borderRadius: 999, background: 'rgba(15,18,28,0.65)', color: '#FCA5A5', display: 'grid', placeItems: 'center' }}
+                          style={{
+                            position: 'relative',
+                            zIndex: 2,
+                            width: 18,
+                            height: 18,
+                            padding: 0,
+                            margin: 0,
+                            border: '1px solid rgba(255,255,255,0.14)',
+                            borderRadius: '50%',
+                            background: 'rgba(15,18,28,0.72)',
+                            color: '#FCA5A5',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            lineHeight: 0,
+                            flexShrink: 0,
+                            cursor: 'pointer',
+                          }}
                         >
-                          <X size={10} />
+                          <X size={10} strokeWidth={2.4} style={{ display: 'block' }} />
                         </button>
                       </div>
                     );
@@ -6216,7 +6248,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                             sourceAudioMode === 'muted' || bgmDuckPercent === 0
                               ? 'Muted (0%)'
                               : sourceAudioMode === 'sfx_vocal_cut'
-                                ? `SFX + BGM (${bgmDuckPercent}% · Vocal Cut)`
+                                ? `AI SFX Only (${bgmDuckPercent}% · No Speech)`
                                 : `Soft Original (${bgmDuckPercent}%)`
                           }`
                         : 'Import a video to load source audio track'}
@@ -6232,9 +6264,24 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                           flashToast('Deleted BG Audio container.');
                         }}
                         title="Delete BG Audio container"
-                        style={{ width: 16, height: 16, borderRadius: 999, background: 'rgba(15,18,28,0.65)', color: '#FCA5A5', display: 'grid', placeItems: 'center' }}
+                        style={{
+                          width: 18,
+                          height: 18,
+                          padding: 0,
+                          margin: 0,
+                          border: '1px solid rgba(255,255,255,0.14)',
+                          borderRadius: '50%',
+                          background: 'rgba(15,18,28,0.72)',
+                          color: '#FCA5A5',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          lineHeight: 0,
+                          flexShrink: 0,
+                          cursor: 'pointer',
+                        }}
                       >
-                        <X size={10} />
+                        <X size={10} strokeWidth={2.4} style={{ display: 'block' }} />
                       </button>
                     )}
                   </div>
@@ -6276,9 +6323,24 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                           handleDeleteSubtitleById(s.id);
                         }}
                         title="Delete subtitle"
-                        style={{ width: 16, height: 16, borderRadius: 999, background: 'rgba(15,18,28,0.65)', color: '#FCA5A5', display: 'grid', placeItems: 'center', flexShrink: 0 }}
+                        style={{
+                          width: 18,
+                          height: 18,
+                          padding: 0,
+                          margin: 0,
+                          border: '1px solid rgba(255,255,255,0.14)',
+                          borderRadius: '50%',
+                          background: 'rgba(15,18,28,0.72)',
+                          color: '#FCA5A5',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          lineHeight: 0,
+                          flexShrink: 0,
+                          cursor: 'pointer',
+                        }}
                       >
-                        <X size={10} />
+                        <X size={10} strokeWidth={2.4} style={{ display: 'block' }} />
                       </button>
                     </div>
                   ))}
