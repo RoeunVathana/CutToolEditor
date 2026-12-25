@@ -293,6 +293,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
         contentType: sceneRes.contentType,
         recommendedStyle: sceneRes.recommendedStyle,
         visualProvider: sceneRes.visualProvider,
+        globalStorySummary: sceneRes.globalStorySummary,
       },
     };
     saveManifestStep(safeId, art);

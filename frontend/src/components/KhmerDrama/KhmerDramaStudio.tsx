@@ -88,7 +88,7 @@ interface KhmerDramaStudioProps {
 }
 
 type LeftDockTab = 'media' | 'episodes' | 'subtitles' | 'chars' | 'voice' | 'batch' | 'setup';
-type RightInspectorTab = 'settings' | 'script' | 'qa';
+type RightInspectorTab = 'settings' | 'scenes' | 'script' | 'qa';
 type StudioWorkMode = 'recap' | 'dubbing';
 
 const LEFT_RIBBON_TABS: Array<{ id: LeftDockTab; label: string; icon: React.ReactNode }> = [
@@ -154,6 +154,18 @@ interface RenderedMp4Info {
   videoCodecUsed: string;
   narrationClipCount: number;
   probe: MediaProbeInfo;
+}
+
+interface AnalyzedSceneCard {
+  sceneIndex: number;
+  scene_id?: string;
+  start_ms: number;
+  end_ms: number;
+  keyframeUrl: string;
+  location?: string;
+  on_screen_ocr_text?: string;
+  visual_description?: string;
+  confidence_score?: number;
 }
 
 interface SavedDramaDraft {
@@ -279,6 +291,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const [previewVideoUrl, setPreviewVideoUrl] = useState<string>('');
   const [previewModeSource, setPreviewModeSource] = useState<'recap' | 'source' | 'compare'>('source');
   const [detectedContentType, setDetectedContentType] = useState<string>('');
+  const [analyzedScenes, setAnalyzedScenes] = useState<AnalyzedSceneCard[]>([]);
+  const [globalStorySummary, setGlobalStorySummary] = useState<string>('');
+  const [sceneVisualProvider, setSceneVisualProvider] = useState<string>('');
   const [recapDurationMs, setRecapDurationMs] = useState<number>(0);
   const stepEpochRef = useRef<Record<number, number>>({});
   const compareSourceVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -1218,10 +1233,32 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           start_ms: number;
           end_ms: number;
           keyframeUrl: string;
+          location?: string;
+          on_screen_ocr_text?: string;
           visual_description?: string;
+          confidence_score?: number;
           transcript_segment_ids?: number[];
         }>;
         setVideoThumbs(scList.map((s) => `${API_BASE_URL}${s.keyframeUrl}`));
+        setAnalyzedScenes(
+          scList.map((s) => ({
+            sceneIndex: s.sceneIndex,
+            scene_id: s.scene_id,
+            start_ms: s.start_ms,
+            end_ms: s.end_ms,
+            keyframeUrl: `${API_BASE_URL}${s.keyframeUrl}`,
+            location: s.location,
+            on_screen_ocr_text: s.on_screen_ocr_text,
+            visual_description: s.visual_description,
+            confidence_score: s.confidence_score,
+          }))
+        );
+        if (typeof art.data?.visualProvider === 'string') {
+          setSceneVisualProvider(art.data.visualProvider);
+        }
+        if (typeof art.data?.globalStorySummary === 'string') {
+          setGlobalStorySummary(art.data.globalStorySummary);
+        }
         if (typeof art.data?.contentType === 'string') {
           setDetectedContentType(art.data.contentType);
           if (narrationStyle === 'Auto Detect') {
@@ -2347,6 +2384,28 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                                 <span style={{ fontSize: 11, fontWeight: 500, color: statusColor }}>
                                   {statusLabel}
                                 </span>
+                                {def.step === 2 && isDone && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-ghost btn-sm"
+                                    style={{ padding: '1px 5px', fontSize: 9.5 }}
+                                    onClick={() => setLeftTab('subtitles')}
+                                    title="Inspect real Chinese ASR & Khmer subtitles"
+                                  >
+                                    Subs
+                                  </button>
+                                )}
+                                {def.step === 3 && isDone && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-ghost btn-sm"
+                                    style={{ padding: '1px 5px', fontSize: 9.5 }}
+                                    onClick={() => setRightTab('scenes')}
+                                    title="Inspect real Gemini Multimodal visual scenes & OCR"
+                                  >
+                                    Scenes
+                                  </button>
+                                )}
                                 {def.manualReview && (
                                   <button
                                     type="button"
@@ -3071,14 +3130,17 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           <aside className="video-right-inspector" style={{ width: 320, display: 'flex', flexDirection: 'column', overflow: 'hidden', flexShrink: 0 }}>
             <div className="video-inspector-header">
               <div className="pill-tabs" style={{ width: '100%' }}>
-                <button type="button" className={`pill-tab${rightTab === 'settings' ? ' active' : ''}`} style={{ flex: 1, fontSize: 11, padding: '6px 4px' }} onClick={() => setRightTab('settings')}>
+                <button type="button" className={`pill-tab${rightTab === 'settings' ? ' active' : ''}`} style={{ flex: 1, fontSize: 10.5, padding: '6px 3px' }} onClick={() => setRightTab('settings')}>
                   AI Recap
                 </button>
-                <button type="button" className={`pill-tab${rightTab === 'script' ? ' active' : ''}`} style={{ flex: 1, fontSize: 11, padding: '6px 4px' }} onClick={() => setRightTab('script')}>
-                  Beat Script
+                <button type="button" className={`pill-tab${rightTab === 'scenes' ? ' active' : ''}`} style={{ flex: 1, fontSize: 10.5, padding: '6px 3px' }} onClick={() => setRightTab('scenes')}>
+                  Scenes{analyzedScenes.length > 0 ? ` (${analyzedScenes.length})` : ''}
                 </button>
-                <button type="button" className={`pill-tab${rightTab === 'qa' ? ' active' : ''}`} style={{ flex: 1, fontSize: 11, padding: '6px 4px' }} onClick={() => setRightTab('qa')}>
-                  QA ({qaReport.overall})
+                <button type="button" className={`pill-tab${rightTab === 'script' ? ' active' : ''}`} style={{ flex: 1, fontSize: 10.5, padding: '6px 3px' }} onClick={() => setRightTab('script')}>
+                  Script
+                </button>
+                <button type="button" className={`pill-tab${rightTab === 'qa' ? ' active' : ''}`} style={{ flex: 1, fontSize: 10.5, padding: '6px 3px' }} onClick={() => setRightTab('qa')}>
+                  QA
                 </button>
               </div>
             </div>
@@ -3241,6 +3303,70 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       Pause: {directorPlan.pauseMs}ms · Intensity: {directorPlan.intensity}/10
                     </div>
                   </div>
+                </>
+              )}
+
+              {rightTab === 'scenes' && (
+                <>
+                  <div className="panel-section">
+                    <div className="panel-title">
+                      <span>AI SCENE ANALYSIS</span>
+                      <span className="badge" style={{ fontSize: 9, color: sceneVisualProvider === 'gemini-multimodal' ? '#8DE9B8' : '#F4C56B' }}>
+                        {sceneVisualProvider || 'Not Run'}
+                      </span>
+                    </div>
+                    {detectedContentType && (
+                      <div style={{ fontSize: 11, color: '#BCA6FF' }}>
+                        Content Type: <strong style={{ textTransform: 'capitalize' }}>{detectedContentType.replace(/_/g, ' ')}</strong>
+                      </div>
+                    )}
+                    {globalStorySummary && (
+                      <div style={{ fontSize: 11, color: '#CBD5E1', lineHeight: 1.45 }}>
+                        {globalStorySummary}
+                      </div>
+                    )}
+                    {analyzedScenes.length === 0 && (
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        Run Step 03 (AI Scene Analysis) to inspect real keyframes, on-screen OCR, locations, and Gemini visual descriptions.
+                      </div>
+                    )}
+                  </div>
+
+                  {analyzedScenes.map((sc) => (
+                    <div
+                      key={sc.scene_id || sc.sceneIndex}
+                      className="studio-card"
+                      style={{ padding: 9, display: 'flex', flexDirection: 'column', gap: 6, cursor: 'pointer' }}
+                      onClick={() => seekToMs(sc.start_ms)}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, fontFamily: 'var(--mono)' }}>
+                        <span style={{ color: '#9AF2C1', fontWeight: 700 }}>
+                          Scene {sc.sceneIndex} · {formatClockShort(sc.start_ms)}–{formatClockShort(sc.end_ms)}
+                        </span>
+                        {typeof sc.confidence_score === 'number' && (
+                          <span style={{ color: '#8DE9B8' }}>{Math.round(sc.confidence_score * 100)}%</span>
+                        )}
+                      </div>
+                      <img
+                        src={sc.keyframeUrl}
+                        alt={`Scene ${sc.sceneIndex}`}
+                        style={{ width: '100%', height: 96, objectFit: 'cover', borderRadius: 8, border: '1px solid rgba(255,255,255,0.1)' }}
+                      />
+                      {sc.location && (
+                        <div style={{ fontSize: 10.5, color: '#BCA6FF' }}>Location: {sc.location}</div>
+                      )}
+                      {sc.on_screen_ocr_text && (
+                        <div style={{ fontSize: 10.5, color: '#FDE68A', fontFamily: 'var(--mono)' }}>
+                          OCR: {sc.on_screen_ocr_text}
+                        </div>
+                      )}
+                      {sc.visual_description && (
+                        <div style={{ fontSize: 11, color: '#CBD5E1', lineHeight: 1.4 }}>
+                          {sc.visual_description}
+                        </div>
+                      )}
+                    </div>
+                  ))}
                 </>
               )}
 
