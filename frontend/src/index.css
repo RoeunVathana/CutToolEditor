@@ -7377,3 +7377,175 @@ body,
     overflow-y: auto;
   }
 }
+
+/* ================================================================
+   All-Device Responsive Studio Layout (Desktop / Laptop / Tablet / Mobile)
+   ================================================================ */
+.kd-shell {
+  height: 100dvh;
+  max-height: 100dvh;
+}
+
+.kd-topbar-responsive {
+  height: 54px;
+  padding: 0 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.kd-workspace-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.kd-left-dock {
+  width: 320px;
+  flex-shrink: 0;
+}
+
+.kd-right-dock {
+  width: 320px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.kd-timeline-responsive {
+  height: 226px;
+  flex-shrink: 0;
+}
+
+.kd-mobile-nav {
+  display: none;
+}
+
+/* Laptop (1024px - 1279px) */
+@media (max-width: 1279px) {
+  .kd-left-dock,
+  .kd-right-dock {
+    width: 268px;
+  }
+  .kd-timeline-responsive {
+    height: 204px;
+  }
+  .kd-topbar-center-badge {
+    display: none !important;
+  }
+  .kd-topbar-responsive {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
+/* Tablet & Mobile (< 1024px): Full-Width Active Pane + 4-Tab Bottom Navigation */
+@media (max-width: 1023px) {
+  .kd-topbar-responsive {
+    height: 50px;
+    padding: 0 10px;
+    gap: 8px;
+  }
+  .kd-workspace-body {
+    flex-direction: column;
+  }
+  .kd-left-dock,
+  .kd-right-dock {
+    width: 100% !important;
+    flex: 1;
+    min-height: 0;
+    border-left: none !important;
+    border-right: none !important;
+  }
+  .kd-timeline-responsive {
+    flex: 1;
+    height: auto !important;
+    min-height: 0;
+  }
+  .kd-mobile-nav {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+    background: linear-gradient(180deg, rgba(11, 16, 28, 0.98) 0%, rgba(7, 10, 18, 1) 100%);
+    border-top: 1px solid rgba(154, 242, 193, 0.16);
+    flex-shrink: 0;
+    z-index: 45;
+  }
+  .kd-mobile-nav-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 6px 4px;
+    border-radius: 9px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #94a3b8;
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+  }
+  .kd-mobile-nav-btn.active {
+    background: rgba(154, 242, 193, 0.14);
+    border-color: rgba(154, 242, 193, 0.35);
+    color: #9af2c1;
+  }
+}
+
+/* Mobile Phone (<= 640px): Touch-First Compact Controls & Full-Width Modals */
+@media (max-width: 640px) {
+  .kd-topbar-responsive {
+    height: 48px;
+    padding: 0 8px;
+    gap: 6px;
+  }
+  .kd-topbar-title {
+    max-width: 112px !important;
+    font-size: 12px !important;
+  }
+  .editor-save-badge,
+  .kd-hide-mobile {
+    display: none !important;
+  }
+  .kd-transport-capsule {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    padding: 6px 10px !important;
+    border-radius: 14px !important;
+    max-width: 100%;
+  }
+  .sd-settings-modal,
+  .kd-export-modal {
+    width: 96vw !important;
+    max-width: 96vw !important;
+    max-height: 92dvh !important;
+    border-radius: 12px !important;
+  }
+  .sd-settings-tabs {
+    overflow-x: auto;
+    scrollbar-width: none;
+    white-space: nowrap;
+  }
+  .sd-settings-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .sd-settings-grid-3 {
+    grid-template-columns: 1fr !important;
+  }
+  .sd-settings-grid-5 {
+    grid-template-columns: repeat(3, 1fr) !important;
+  }
+  .sd-settings-grid-2 {
+    grid-template-columns: 1fr !important;
+  }
+  .sd-azure-row {
+    grid-template-columns: 1fr !important;
+  }
+}

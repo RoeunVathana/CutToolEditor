@@ -38,6 +38,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { API_BASE_URL, apiPost, persistMediaFile } from '../../services/apiClient';
+import { shouldUseCompactDrawers } from '../../utils/responsiveLayout';
 import { AiSettingsModal, type CustomDramaSettingsDto } from './AiSettingsModal';
 import type { VideoClip } from '../../types/studio';
 import {
@@ -376,6 +377,10 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   ]);
   const [showExportModal, setShowExportModal] = useState<boolean>(false);
   const [showAiSettingsModal, setShowAiSettingsModal] = useState<boolean>(false);
+  const [isCompactViewport, setIsCompactViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? shouldUseCompactDrawers(window.innerWidth) : false
+  );
+  const [mobilePane, setMobilePane] = useState<'preview' | 'left' | 'right' | 'timeline'>('preview');
   const [subSearch, setSubSearch] = useState<string>('');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -2872,6 +2877,15 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     }
   };
 
+  // Track responsive viewport breakpoint (< 1024px tablet/mobile compact navigation vs desktop 3-pane)
+  useEffect(() => {
+    const onResize = () => {
+      setIsCompactViewport(shouldUseCompactDrawers(window.innerWidth));
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
   // Load persisted custom AI settings on mount so user defaults apply automatically
   useEffect(() => {
     let active = true;
@@ -2995,14 +3009,14 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         }}
       />
 
-      {/* 1. Clean Unified Top Studio Header (Obsidian-Aurora Style — Recap + Male/Female Dub Combined!) */}
-      <header className="editor-topbar editor-topbar-aurora" style={{ height: 54, padding: '0 14px', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+      {/* 1. Clean Unified Top Studio Header (Responsive Desktop / Laptop / Tablet / Mobile) */}
+      <header className="editor-topbar editor-topbar-aurora kd-topbar-responsive">
         <div className="editor-topbar-left" style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, justifySelf: 'start' }}>
           <CutToolLogo size={26} glow={false} />
           <button type="button" className="btn btn-secondary btn-sm" onClick={onBack}>
             <ArrowLeft size={14} /> <span className="editor-btn-label">Projects</span>
           </button>
-          <span style={{ fontWeight: 700, fontSize: 13.5, color: '#F8FAFC', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 210 }}>
+          <span className="kd-topbar-title" style={{ fontWeight: 700, fontSize: 13.5, color: '#F8FAFC', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 210 }}>
             {projectTitle}
           </span>
           <span className="badge editor-save-badge" style={{ color: '#8DE9B8', background: 'rgba(141, 233, 184, 0.1)' }}>
@@ -3010,7 +3024,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           </span>
         </div>
 
-        <div className="editor-topbar-center" style={{ display: 'flex', alignItems: 'center', gap: 6, justifySelf: 'center' }}>
+        <div className="editor-topbar-center kd-topbar-center-badge" style={{ display: 'flex', alignItems: 'center', gap: 6, justifySelf: 'center' }}>
           <div
             style={{
               display: 'inline-flex',
@@ -3031,11 +3045,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         </div>
 
         <div className="editor-topbar-right" style={{ display: 'flex', alignItems: 'center', gap: 6, justifySelf: 'end' }}>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowAiSettingsModal(true)}>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowAiSettingsModal(true)} title="AI Settings">
             <Settings size={13} color={capabilities?.geminiConfigured ? '#9AF2C1' : '#94A3B8'} /> <span className="editor-btn-label">AI Settings</span>
           </button>
           {onSendToVideoEditor && (
-            <button type="button" className="btn btn-secondary btn-sm" onClick={handlePushToVideoEditor}>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={handlePushToVideoEditor} title="Video Editor">
               <Film size={13} color="#BCA6FF" /> <span className="editor-btn-label">Video Editor</span>
             </button>
           )}
@@ -3045,11 +3059,12 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         </div>
       </header>
 
-      {/* 2. Symmetrical 3-Pane Workspace (Left 320px Hub | Center Monitor | Right 320px Inspector) */}
-      <div style={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden' }}>
-        {/* Left Symmetrical Creative Dock (Flush 54px Top Icon Ribbon like Video Editor!) */}
-        {!bigPreview && (
-          <aside className="capcut-browser" style={{ width: 320 }}>
+      {/* 2. Responsive Workspace Body (3-Pane on Desktop/Laptop · Full-Width Active Pane on Tablet/Mobile) */}
+      {(!isCompactViewport || mobilePane !== 'timeline') && (
+      <div className="kd-workspace-body">
+        {/* Left Symmetrical Creative Dock */}
+        {!bigPreview && (!isCompactViewport || mobilePane === 'left') && (
+          <aside className="capcut-browser kd-left-dock">
             <div className="capcut-ribbon">
               {LEFT_RIBBON_TABS.map((t) => (
                 <button
@@ -4043,7 +4058,8 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           </aside>
         )}
 
-        {/* Center Cinematic Monitor (Matches Video Editor 54px Horizon Header + Big Preview + Transport Bar!) */}
+        {/* Center Cinematic Monitor */}
+        {(!isCompactViewport || mobilePane === 'preview') && (
         <div className="studio-stage" style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', overflow: 'hidden', position: 'relative' }}>
           {/* Flush 54px Horizon Header */}
           <div className="video-monitor-header">
@@ -4074,7 +4090,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
               </button>
               <button
                 type="button"
-                className="btn btn-ghost btn-sm"
+                className="btn btn-ghost btn-sm kd-hide-mobile"
                 style={{ padding: '4px 7px', fontSize: 11 }}
                 onClick={() => setShowShortcutsModal(true)}
                 title="CapCut Keyboard Shortcuts (?)"
@@ -4221,10 +4237,13 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             <div
               className="artboard-stage-frame"
               style={{
-                width: stageDims.w,
-                height: stageDims.h,
+                width: `min(100%, ${stageDims.w}px)`,
+                height: isCompactViewport ? 'auto' : stageDims.h,
+                aspectRatio: isCompactViewport
+                  ? aspectRatio.replace(':', ' / ')
+                  : undefined,
                 maxWidth: '100%',
-                maxHeight: 'calc(100% - 56px)',
+                maxHeight: 'calc(100% - 74px)',
                 borderRadius: 16,
                 overflow: 'hidden',
                 position: 'relative',
@@ -4609,10 +4628,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             </div>
           </div>
         </div>
+        )}
 
-        {/* Right Symmetrical 320px Inspector (Flush 54px Tabbed Header like Video Editor!) */}
-        {!bigPreview && (
-          <aside className="video-right-inspector" style={{ width: 320, display: 'flex', flexDirection: 'column', overflow: 'hidden', flexShrink: 0 }}>
+        {/* Right Symmetrical Inspector */}
+        {!bigPreview && (!isCompactViewport || mobilePane === 'right') && (
+          <aside className="video-right-inspector kd-right-dock">
             <div className="video-inspector-header">
               <div className="pill-tabs" style={{ width: '100%' }}>
                 <button type="button" className={`pill-tab${rightTab === 'settings' ? ' active' : ''}`} style={{ flex: 1, fontSize: 10.5, padding: '6px 3px' }} onClick={() => setRightTab('settings')}>
@@ -5379,9 +5399,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           </aside>
         )}
       </div>
+      )}
 
-      {/* 3. Pro CapCut-Style Bottom Multi-Track Timeline (Matches Video Editor Screenshot!) */}
-      <div className="kd-timeline-dock" style={{ height: 226 }}>
+      {/* 3. Pro CapCut-Style Bottom Multi-Track Timeline */}
+      {(!isCompactViewport || mobilePane === 'timeline') && (
+      <div className="kd-timeline-dock kd-timeline-responsive">
         <div className="timeline-toolbar-aurora video-tl-toolbar" style={{ padding: '6px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'nowrap', overflowX: 'auto' }}>
             <button
@@ -5922,6 +5944,45 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           </div>
         </div>
       </div>
+      )}
+
+      {/* 4. Mobile & Tablet Responsive Bottom Navigation Bar (< 1024px only) */}
+      {isCompactViewport && (
+        <nav className="kd-mobile-nav" aria-label="Studio workspace sections">
+          <button
+            type="button"
+            className={`kd-mobile-nav-btn${mobilePane === 'preview' ? ' active' : ''}`}
+            onClick={() => setMobilePane('preview')}
+          >
+            <Play size={16} />
+            <span>Preview</span>
+          </button>
+          <button
+            type="button"
+            className={`kd-mobile-nav-btn${mobilePane === 'left' ? ' active' : ''}`}
+            onClick={() => setMobilePane('left')}
+          >
+            <Layers size={16} />
+            <span>Steps &amp; Subs</span>
+          </button>
+          <button
+            type="button"
+            className={`kd-mobile-nav-btn${mobilePane === 'right' ? ' active' : ''}`}
+            onClick={() => setMobilePane('right')}
+          >
+            <Sparkles size={16} />
+            <span>AI Studio</span>
+          </button>
+          <button
+            type="button"
+            className={`kd-mobile-nav-btn${mobilePane === 'timeline' ? ' active' : ''}`}
+            onClick={() => setMobilePane('timeline')}
+          >
+            <Scissors size={16} />
+            <span>Timeline</span>
+          </button>
+        </nav>
+      )}
 
       {/* Custom AI Settings Modal (API Keys, Models, ASR, Voice, Video & Export Defaults) */}
       <AiSettingsModal
@@ -5964,7 +6025,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       {/* Export Modal with Automated Pre-Export QA Gate */}
       {showExportModal && (
         <div className="modal-backdrop" onClick={() => setShowExportModal(false)}>
-          <div className="modal-card" style={{ width: 500, maxWidth: '94vw', padding: 20, gap: 14 }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal-card kd-export-modal" style={{ width: 500, maxWidth: '94vw', padding: 20, gap: 14, maxHeight: '90dvh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div style={{ fontWeight: 800, fontSize: 16 }}>Export KhmerDrama Deliverables</div>
               <button type="button" className="icon-btn" onClick={() => setShowExportModal(false)}>

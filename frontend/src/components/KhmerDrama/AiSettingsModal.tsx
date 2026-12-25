@@ -332,7 +332,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="modal-card"
+        className="modal-card sd-settings-modal"
         style={{
           width: 660,
           maxWidth: '95vw',
@@ -381,6 +381,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
 
         {/* Clean 4-Tab Bar */}
         <div
+          className="sd-settings-tabs"
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -703,7 +704,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                         {serverState?.azureSpeechConfigured ? `Saved (${serverState.azureSpeechKeyMasked})` : 'Optional (Edge-TTS active)'}
                       </span>
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 125px auto auto', gap: 6 }}>
+                    <div className="sd-azure-row" style={{ display: 'grid', gridTemplateColumns: '1fr 125px auto auto', gap: 6 }}>
                       <div style={{ position: 'relative' }}>
                         <input
                           type={showAzureKey ? 'text' : 'password'}
@@ -876,7 +877,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                         Preview Voice
                       </button>
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
+                    <div className="sd-settings-grid-3" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
                       {([
                         { id: 'auto-gender', name: 'Auto ♂ / ♀', desc: 'Scene + Audio Male/Female' },
                         { id: 'km-KH-PisethNeural', name: '♂ Piseth', desc: 'Male · Natural Narrator' },
@@ -905,7 +906,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                       ))}
                     </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 4 }}>
+                    <div className="sd-settings-grid-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 4 }}>
                       <div>
                         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#9CA3AF', marginBottom: 4 }}>
                           <span>Voice Speed</span>
@@ -945,7 +946,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                     <div style={{ fontWeight: 700, fontSize: 12.5, color: '#F3F4F6' }}>
                       Backing Track &amp; Sound Effects Mix
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
+                    <div className="sd-settings-grid-3" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
                       {([
                         { id: 'sfx_vocal_cut', label: 'SFX + BGM (Vocal Cut)' },
                         { id: 'soft_bgm', label: 'Soft Original' },
@@ -992,7 +993,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                     <div style={{ fontWeight: 700, fontSize: 12.5, color: '#F3F4F6' }}>
                       Default Render Visual Style (FFmpeg Color Grade)
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 6 }}>
+                    <div className="sd-settings-grid-5" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 6 }}>
                       {([
                         { id: 'clean', label: 'Clean' },
                         { id: 'cinematic', label: 'Cinematic' },
@@ -1017,7 +1018,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                     <div style={{ fontWeight: 700, fontSize: 12.5, color: '#F3F4F6' }}>
                       Chinese Hardcoded Text / Subtitle Removal
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 6 }}>
+                    <div className="sd-settings-grid-5" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 6 }}>
                       {(['off', 'blur', 'delogo', 'crop', 'bar'] as const).map((m) => (
                         <button
                           key={m}
@@ -1065,7 +1066,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                   </div>
 
                   <div style={fieldBoxStyle}>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                    <div className="sd-settings-grid-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                       <div>
                         <div style={{ fontSize: 11.5, fontWeight: 700, color: '#E5E7EB', marginBottom: 6 }}>
                           Default Export Resolution
