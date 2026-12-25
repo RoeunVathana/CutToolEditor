@@ -6493,10 +6493,10 @@ body,
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 13px 13px 26px;
+  padding: 10px 11px 22px;
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 9px;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: rgba(154, 242, 193, 0.22) transparent;
@@ -7787,6 +7787,18 @@ body,
 
 .kd-mobile-nav {
   display: none;
+}
+
+@media (max-width: 1680px) {
+  .kd-hide-xl {
+    display: none !important;
+  }
+}
+
+@media (max-width: 1560px) {
+  .kd-hide-laptop-lg {
+    display: none !important;
+  }
 }
 
 /* Medium Desktop / 13-14" Screens (1280px - 1440px) */

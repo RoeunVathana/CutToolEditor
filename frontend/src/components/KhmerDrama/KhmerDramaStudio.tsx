@@ -4435,14 +4435,12 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             <div
               className="artboard-stage-frame"
               style={{
-                width: `min(100%, ${stageDims.w}px)`,
-                height: isCompactViewport ? 'auto' : stageDims.h,
-                aspectRatio: isCompactViewport
-                  ? aspectRatio.replace(':', ' / ')
-                  : undefined,
-                maxWidth: '100%',
+                aspectRatio: aspectRatio.replace(':', ' / '),
+                height: isCompactViewport ? 'auto' : `min(${stageDims.h}px, calc(100% - 74px))`,
+                width: isCompactViewport ? `min(100%, ${stageDims.w}px)` : 'auto',
+                maxWidth: `min(100%, ${stageDims.w}px)`,
                 maxHeight: 'calc(100% - 74px)',
-                borderRadius: 20,
+                borderRadius: 18,
                 overflow: 'hidden',
                 position: 'relative',
                 background:
@@ -4496,6 +4494,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   <video
                     ref={videoRef}
                     src={previewModeSource === 'recap' && previewVideoUrl ? previewVideoUrl : videoFileUrl}
+                    poster={videoThumbs[0] || undefined}
                     muted={previewModeSource === 'recap' ? false : Boolean(mutedTracks.bgm)}
                     playsInline
                     onLoadedMetadata={(e) => {
@@ -5929,8 +5928,8 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             </button>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <div style={{ display: 'flex', gap: 4 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <div className="kd-hide-laptop-lg" style={{ display: 'flex', gap: 4 }}>
               {DRAMA_PIPELINE_STAGES.map((st, idx) => (
                 <span
                   key={st.id}
@@ -5948,7 +5947,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 </span>
               ))}
             </div>
-            <span className="kd-hide-mobile" style={{ fontSize: 9.5, fontFamily: 'var(--mono)', color: '#64748B', paddingRight: 6, borderRight: '1px solid rgba(255,255,255,0.08)' }}>
+            <span className="kd-hide-xl" style={{ fontSize: 9.5, fontFamily: 'var(--mono)', color: '#64748B', paddingRight: 6, borderRight: '1px solid rgba(255,255,255,0.08)' }}>
               Space Play · B Cut · S Split · Del
             </span>
             <button
