@@ -723,7 +723,8 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   }, [recapSegments, playheadMs]);
 
   useEffect(() => {
-    if (!isPlaying || mutedTracks.narration) {
+    // When playing rendered Cut Recap preview.mp4, audio is ALREADY mixed inside the MP4 — never double-play <audio>!
+    if (!isPlaying || mutedTracks.narration || (previewModeSource !== 'source' && Boolean(previewVideoUrl))) {
       lastPlayedBeatRef.current = null;
       if (audioRef.current && !audioRef.current.paused) audioRef.current.pause();
       return;
@@ -765,7 +766,17 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           .catch(() => {});
       }
     }
-  }, [isPlaying, workMode, activeRecapBeat, bgmDuckPercent, mutedTracks, selectedVoice, directorPlan.ratePercent]);
+  }, [
+    isPlaying,
+    workMode,
+    activeRecapBeat,
+    bgmDuckPercent,
+    mutedTracks,
+    selectedVoice,
+    directorPlan.ratePercent,
+    previewModeSource,
+    previewVideoUrl,
+  ]);
 
   const handleImportMediaFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;

@@ -1156,38 +1156,44 @@ export async function synthesizeKhmerVoice(params: {
   const mp3Path = path.join(dir, cachedMp3);
   const partMp3Path = `${mp3Path}.part`;
 
-  try {
-    await execFileAsync(
-      'python',
-      [
-        '-m',
-        'edge_tts',
-        '--voice',
-        voiceName,
-        '--rate',
-        rateVal,
-        '--text',
-        params.text,
-        '--write-media',
-        partMp3Path,
-      ],
-      { timeout: 15000 }
-    );
-    if (fs.existsSync(partMp3Path) && fs.statSync(partMp3Path).size > 200) {
-      fs.renameSync(partMp3Path, mp3Path);
-      return {
-        audioUrl: `/uploads/drama-tts/${cachedMp3}`,
-        provider: 'edge-tts',
-        fileName: cachedMp3,
-        cached: false,
-      };
-    }
-  } catch {
-    if (fs.existsSync(partMp3Path)) {
-      try {
-        fs.unlinkSync(partMp3Path);
-      } catch {
-        // ignore
+  // Retry up to 3 times with generous 35s timeout so real Edge-TTS Khmer speech never degrades to local-wav
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      await execFileAsync(
+        'python',
+        [
+          '-m',
+          'edge_tts',
+          '--voice',
+          voiceName,
+          '--rate',
+          rateVal,
+          '--text',
+          params.text,
+          '--write-media',
+          partMp3Path,
+        ],
+        { timeout: 35000 }
+      );
+      if (fs.existsSync(partMp3Path) && fs.statSync(partMp3Path).size > 200) {
+        fs.renameSync(partMp3Path, mp3Path);
+        return {
+          audioUrl: `/uploads/drama-tts/${cachedMp3}`,
+          provider: 'edge-tts',
+          fileName: cachedMp3,
+          cached: false,
+        };
+      }
+    } catch {
+      if (fs.existsSync(partMp3Path)) {
+        try {
+          fs.unlinkSync(partMp3Path);
+        } catch {
+          // ignore
+        }
+      }
+      if (attempt < 3) {
+        await new Promise((r) => setTimeout(r, 900 * attempt));
       }
     }
   }

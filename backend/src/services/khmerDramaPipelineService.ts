@@ -143,6 +143,107 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     `v${stepNum}-${crypto.createHash('sha1').update(`${safeId}|${stepNum}|${seed}|${now}`).digest('hex').slice(0, 8)}`;
   const geminiModelName = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
 
+  // Helper: map every transcript segment id -> exact start_ms/end_ms so scene cuts align to real spoken moments!
+  const loadTranscriptMap = (): Map<number, { start_ms: number; end_ms: number }> => {
+    const map = new Map<number, { start_ms: number; end_ms: number }>();
+    const trPath = path.join(dir, 'transcript.json');
+    if (fs.existsSync(trPath)) {
+      try {
+        const tr = JSON.parse(fs.readFileSync(trPath, 'utf8')) as {
+          segments?: Array<{ id: number; start_ms: number; end_ms: number }>;
+        };
+        for (const s of tr.segments || []) {
+          map.set(s.id, { start_ms: s.start_ms, end_ms: s.end_ms });
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return map;
+  };
+
+  const resolveExactBeatSourceStartMs = (
+    beat: RecapSegmentPlan,
+    idx: number,
+    trMap: Map<number, { start_ms: number; end_ms: number }>
+  ): number => {
+    for (const evId of beat.evidence_ids || []) {
+      const seg = trMap.get(evId);
+      if (seg && Number.isFinite(seg.start_ms)) {
+        return Math.max(0, seg.start_ms);
+      }
+    }
+    return Math.max(0, beat.source_clips[0]?.start_ms ?? idx * 10000);
+  };
+
+  // Helper: ensure every current beat has a fresh, matching real Edge-TTS audio clip (never stale or mismatched!)
+  const ensureMatchingBeatAudios = async (
+    beats: RecapSegmentPlan[],
+    voice: string
+  ): Promise<
+    Array<{
+      segment_id: string;
+      audioUrl: string;
+      fileName: string;
+      provider: string;
+      durationSec: number;
+    }>
+  > => {
+    const { manifest } = getProjectPipelineManifest(safeId);
+    const existing = (
+      (manifest['6']?.data as
+        | {
+            beatAudioUrls?: Array<{
+              segment_id: string;
+              audioUrl: string;
+              fileName: string;
+              provider: string;
+              durationSec: number;
+            }>;
+          }
+        | undefined)?.beatAudioUrls || []
+    );
+    const byId = new Map(existing.map((e) => [e.segment_id, e]));
+
+    const resolved: Array<{
+      segment_id: string;
+      audioUrl: string;
+      fileName: string;
+      provider: string;
+      durationSec: number;
+    }> = [];
+
+    for (const b of beats) {
+      const hit = byId.get(b.segment_id);
+      if (
+        hit &&
+        hit.provider === 'edge-tts' &&
+        hit.fileName.endsWith('.mp3') &&
+        fs.existsSync(path.join(getDramaTtsDir(), hit.fileName))
+      ) {
+        resolved.push(hit);
+        continue;
+      }
+      const tts = await synthesizeKhmerVoice({ text: b.narration_km, voice });
+      const fullPath = path.join(getDramaTtsDir(), tts.fileName);
+      let dur = Math.max(2, (b.estimated_duration_ms || 4500) / 1000);
+      try {
+        const p = await probeMediaWithFfmpeg(fullPath);
+        if (p.durationSec > 0.3) dur = p.durationSec;
+      } catch {
+        // keep est
+      }
+      resolved.push({
+        segment_id: b.segment_id,
+        audioUrl: tts.audioUrl,
+        fileName: tts.fileName,
+        provider: tts.provider,
+        durationSec: Number(dur.toFixed(2)),
+      });
+    }
+    return resolved;
+  };
+
   // Helper to resolve uploaded video
   const resolveSourceVideo = (): string | null => {
     if (req.sourceVideoUrl) {
@@ -506,10 +607,11 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       | undefined;
     const beatAudios = step6?.beatAudioUrls || [];
 
+    const trMap = loadTranscriptMap();
     let cursorMs = 0;
     const timelineClips = beats.map((b, idx) => {
-      const beatStart = b.source_clips[0]?.start_ms ?? idx * 10000;
-      const beatEnd = b.source_clips[0]?.end_ms ?? beatStart + 6000;
+      const beatStart = resolveExactBeatSourceStartMs(b, idx, trMap);
+      const beatEnd = Math.max(beatStart + 4000, b.source_clips[0]?.end_ms ?? beatStart + 6000);
       const evSet = new Set(b.evidence_ids || []);
 
       // Rank candidate scenes by evidence_id overlap + timestamp overlap (zero blind modulo!)
@@ -641,14 +743,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
   }
 
   if (req.step === 9) {
-    // 09. Preview & Review -> preview.mp4 (TRUE cut & stitched recap timeline, NOT unedited source video!)
-    const { manifest } = getProjectPipelineManifest(safeId);
-    const step6 = manifest['6']?.data as
-      | { beatAudioUrls?: Array<{ audioUrl: string; durationSec?: number }> }
-      | undefined;
-    const beatAudios = step6?.beatAudioUrls || [];
-    const narrationAudioUrls = beatAudios.map((b) => b.audioUrl);
-
+    // 09. Preview & Review -> preview.mp4 (TRUE cut & stitched recap synced to exact evidence_ids & fresh Khmer voices!)
     const approvedPath = path.join(dir, 'approved_script.json');
     let beats: RecapSegmentPlan[] = Array.isArray(req.recapSegments) ? req.recapSegments : [];
     if (beats.length === 0 && fs.existsSync(approvedPath)) {
@@ -658,12 +753,16 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       if (Array.isArray(app.recapSegments)) beats = app.recapSegments;
     }
 
+    const beatAudios = await ensureMatchingBeatAudios(beats, req.selectedVoice || 'km-KH-PisethNeural');
+    const narrationAudioUrls = beatAudios.map((b) => b.audioUrl);
+    const trMap = loadTranscriptMap();
+
     const recapCutClips = beats.map((b, idx) => {
       const durSec =
-        beatAudios[idx]?.durationSec && beatAudios[idx]!.durationSec! > 0.5
-          ? beatAudios[idx]!.durationSec!
+        beatAudios[idx]?.durationSec && beatAudios[idx]!.durationSec > 0.5
+          ? beatAudios[idx]!.durationSec
           : Math.max(2.5, (b.estimated_duration_ms || 4500) / 1000);
-      const startSec = Math.max(0, (b.source_clips[0]?.start_ms ?? idx * 10000) / 1000);
+      const startSec = resolveExactBeatSourceStartMs(b, idx, trMap) / 1000;
       return { startSec, durationSec: durSec };
     });
 
@@ -698,14 +797,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
   }
 
   if (req.step === 10) {
-    // 10. Export Final Video -> final.mp4 (TRUE AI Story Recap scene-cut assembly) + WAV/SRT/JSON
-    const { manifest } = getProjectPipelineManifest(safeId);
-    const step6 = manifest['6']?.data as
-      | { beatAudioUrls?: Array<{ segment_id?: string; audioUrl: string; durationSec?: number }> }
-      | undefined;
-    const beatAudios = step6?.beatAudioUrls || [];
-    const narrationAudioUrls = beatAudios.map((b) => b.audioUrl);
-
+    // 10. Export Final Video -> final.mp4 (TRUE AI Story Recap synced to exact evidence_ids & fresh Khmer voices!)
     const approvedPath = path.join(dir, 'approved_script.json');
     let beats: RecapSegmentPlan[] = Array.isArray(req.recapSegments) ? req.recapSegments : [];
     if (beats.length === 0 && fs.existsSync(approvedPath)) {
@@ -715,14 +807,18 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       if (Array.isArray(app.recapSegments)) beats = app.recapSegments;
     }
 
-    // Build exact per-beat scene cuts matching each narrator voice clip's real duration!
+    const beatAudios = await ensureMatchingBeatAudios(beats, req.selectedVoice || 'km-KH-PisethNeural');
+    const narrationAudioUrls = beatAudios.map((b) => b.audioUrl);
+    const trMap = loadTranscriptMap();
+
+    // Build exact per-beat scene cuts anchored to real spoken evidence_ids and matching real voice duration!
     const recapCutClips = beats.map((b, idx) => {
       const audioInfo = beatAudios[idx];
       const durSec =
         audioInfo?.durationSec && audioInfo.durationSec > 0.5
           ? audioInfo.durationSec
           : Math.max(2.5, (b.estimated_duration_ms || 4500) / 1000);
-      const startSec = Math.max(0, (b.source_clips[0]?.start_ms ?? idx * 10000) / 1000);
+      const startSec = resolveExactBeatSourceStartMs(b, idx, trMap) / 1000;
       return { startSec, durationSec: durSec };
     });
 
