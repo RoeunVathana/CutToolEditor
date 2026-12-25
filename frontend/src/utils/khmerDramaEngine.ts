@@ -12,6 +12,7 @@ export type DramaSectionId =
   | 'settings';
 
 export type DramaNarrationStyle =
+  | 'Auto Detect'
   | 'Cinematic'
   | 'Emotional Drama'
   | 'Suspense'

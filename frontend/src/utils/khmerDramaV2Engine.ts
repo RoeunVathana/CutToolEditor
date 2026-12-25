@@ -121,6 +121,7 @@ export function buildTriTextRepresentation(
  */
 export function buildNarrationDirectorPlan(style: string): NarrationDirectorSettings {
   const map: Record<string, NarrationDirectorSettings> = {
+    'Auto Detect': { style: 'Auto Detect', ratePercent: '+0%', pauseMs: 340, emphasis: 'subtle', intensity: 6, rhythmNote: 'Automatically adapts pacing to detected video content type' },
     Cinematic: { style: 'Cinematic', ratePercent: '-4%', pauseMs: 420, emphasis: 'strong', intensity: 8, rhythmNote: 'Measured dramatic beats with clear pauses' },
     'Emotional Drama': { style: 'Emotional Drama', ratePercent: '-8%', pauseMs: 520, emphasis: 'strong', intensity: 9, rhythmNote: 'Slower emotional phrasing with soft pauses' },
     Suspense: { style: 'Suspense', ratePercent: '-6%', pauseMs: 480, emphasis: 'moderate', intensity: 8, rhythmNote: 'Deliberate tension pauses before plot reveals' },

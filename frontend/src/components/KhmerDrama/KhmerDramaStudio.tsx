@@ -102,6 +102,7 @@ const LEFT_RIBBON_TABS: Array<{ id: LeftDockTab; label: string; icon: React.Reac
 ];
 
 const NARRATION_STYLES: DramaNarrationStyle[] = [
+  'Auto Detect',
   'Cinematic',
   'Emotional Drama',
   'Suspense',
@@ -111,6 +112,16 @@ const NARRATION_STYLES: DramaNarrationStyle[] = [
   'Historical',
   'Neutral Documentary',
 ];
+
+function mapContentTypeToStyle(contentType: string): DramaNarrationStyle {
+  const c = contentType.toLowerCase();
+  if (c === 'educational' || c === 'conversation' || c === 'documentary') return 'Neutral Documentary';
+  if (c === 'romance') return 'Romance';
+  if (c === 'action') return 'Action';
+  if (c === 'comedy') return 'Comedy';
+  if (c === 'historical_drama') return 'Historical';
+  return 'Cinematic';
+}
 
 const DURATION_OPTIONS = [
   { label: '1 min', sec: 60 },
@@ -248,7 +259,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   );
   const [seriesName, setSeriesName] = useState(initialDraft?.seriesName || 'My Drama Series');
   const [narrationStyle, setNarrationStyle] = useState<DramaNarrationStyle>(
-    initialDraft?.narrationStyle || 'Cinematic'
+    initialDraft?.narrationStyle || 'Auto Detect'
   );
   const [selectedVoice, setSelectedVoice] = useState<string>(
     initialDraft?.selectedVoice || 'km-KH-PisethNeural'
@@ -307,6 +318,8 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const [showShortcutsModal, setShowShortcutsModal] = useState<boolean>(false);
   const [geminiKeyInput, setGeminiKeyInput] = useState<string>('');
   const [isSavingGeminiKey, setIsSavingGeminiKey] = useState<boolean>(false);
+  const [geminiPingStatus, setGeminiPingStatus] = useState<string>('');
+  const [isPingingGemini, setIsPingingGemini] = useState<boolean>(false);
   const [subtitleFontSize, setSubtitleFontSize] = useState<number>(12);
   const [subtitlePos, setSubtitlePos] = useState<'top' | 'center' | 'bottom'>('bottom');
   const [mutedTracks, setMutedTracks] = useState<Record<string, boolean>>({});
@@ -364,8 +377,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lastPlayedBeatRef = useRef<string | null>(null);
 
+  const activePreviewDurationMs =
+    previewModeSource === 'recap' && recapDurationMs > 0 ? recapDurationMs : mediaDurationMs;
+
   const seekToMs = (targetMs: number) => {
-    const clamped = Math.max(0, Math.min(mediaDurationMs, Math.round(targetMs)));
+    const clamped = Math.max(0, Math.min(activePreviewDurationMs, Math.round(targetMs)));
     setPlayheadMs(clamped);
     if (videoRef.current && Number.isFinite(videoRef.current.duration)) {
       videoRef.current.currentTime = Math.min(
@@ -736,9 +752,23 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         lower.endsWith('.avi')
       ) {
         const blobUrl = URL.createObjectURL(file);
+        // Immediately invalidate stale subtitles, narration audio, scenes, and preview from any previous video!
+        setIsPlaying(false);
         setVideoFileUrl(blobUrl);
         setVideoFileName(file.name);
         setProjectTitle(file.name.replace(/\.[^/.]+$/, ''));
+        setSegments([]);
+        setRecapSegments([]);
+        setWaveformPeaks({});
+        setVideoThumbs([]);
+        setPreviewVideoUrl('');
+        setPreviewModeSource('source');
+        setRecapDurationMs(0);
+        setDetectedContentType('');
+        setLastRenderedMp4(null);
+        setPlayheadMs(0);
+        setPipelineSteps(createInitialPipelineState());
+        setPipelineProjectId(`drama-${Date.now().toString(36)}`);
         setIsUploadingMedia(true);
         appendLog(`Uploading "${file.name}" (${(file.size / 1024 / 1024).toFixed(1)} MB) to local FFmpeg server…`);
         try {
@@ -1147,13 +1177,47 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           );
         }
       } else if (stepNum === 3 && Array.isArray(art.data?.scenes)) {
-        const scList = art.data.scenes as Array<{ keyframeUrl: string }>;
+        const scList = art.data.scenes as Array<{
+          sceneIndex: number;
+          scene_id?: string;
+          start_ms: number;
+          end_ms: number;
+          keyframeUrl: string;
+          visual_description?: string;
+          transcript_segment_ids?: number[];
+        }>;
         setVideoThumbs(scList.map((s) => `${API_BASE_URL}${s.keyframeUrl}`));
         if (typeof art.data?.contentType === 'string') {
           setDetectedContentType(art.data.contentType);
+          if (narrationStyle === 'Auto Detect') {
+            setNarrationStyle(mapContentTypeToStyle(art.data.contentType));
+          }
+        }
+        // Rebuild scene slots from real analyzed scenes if Step 04 hasn't generated a newer script
+        if (normalizeLegacyStatus(currentMap[4]?.status) !== 'COMPLETED') {
+          setWaveformPeaks({});
+          setRecapSegments(
+            scList.map((sc) => ({
+              segment_id: sc.scene_id || `scene_${String(sc.sceneIndex).padStart(3, '0')}`,
+              narration_km: sc.visual_description || `ឈុតទី ${sc.sceneIndex}`,
+              source_clips: [{ start_ms: sc.start_ms, end_ms: sc.end_ms }],
+              emotion: typeof art.data?.contentType === 'string' ? art.data.contentType : 'scene',
+              estimated_duration_ms: Math.max(3000, Math.min(15000, sc.end_ms - sc.start_ms)),
+              evidence_ids: Array.isArray(sc.transcript_segment_ids) ? sc.transcript_segment_ids : [],
+            }))
+          );
         }
       } else if (stepNum === 4 && Array.isArray(art.data?.recapSegments)) {
-        setRecapSegments(art.data.recapSegments as DramaRecapSegment[]);
+        // Invalidate stale narration audio & waveforms whenever new recap beats are generated
+        setWaveformPeaks({});
+        setPreviewVideoUrl('');
+        setPreviewModeSource('source');
+        setRecapSegments(
+          (art.data.recapSegments as DramaRecapSegment[]).map((b) => ({
+            ...b,
+            audioUrl: undefined,
+          }))
+        );
         if (typeof art.data?.contentType === 'string') {
           setDetectedContentType(art.data.contentType);
         }
@@ -2830,8 +2894,10 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 )}
               </div>
 
-              {/* Khmer Subtitle Overlay */}
-              {!mutedTracks.subtitles && (
+              {/* Khmer Subtitle Overlay (hidden while Step 02 transcription is running or stale) */}
+              {!mutedTracks.subtitles &&
+                normalizeLegacyStatus(pipelineSteps[2]?.status) !== 'RUNNING' &&
+                normalizeLegacyStatus(pipelineSteps[2]?.status) !== 'STALE' && (
                 <div
                   style={{
                     position: 'absolute',
@@ -2872,7 +2938,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 {isPlaying ? 'Pause' : 'Play'}
               </button>
               <span style={{ fontFamily: 'var(--mono)', fontSize: 11.5, color: '#E2E8F0' }}>
-                {formatClockShort(playheadMs)} / {formatClockShort(mediaDurationMs)}
+                {formatClockShort(playheadMs)} / {formatClockShort(activePreviewDurationMs)}
               </span>
               <div className="pill-tabs" style={{ padding: 2 }}>
                 {[0.5, 1, 1.5, 2].map((spd) => (
@@ -2944,10 +3010,45 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   <div className="panel-section">
                     <div className="panel-title">
                       <span>AI RECAP SETTINGS</span>
-                      <span className="badge" style={{ color: capabilities?.geminiConfigured ? '#9AF2C1' : '#F4C56B', fontSize: 9.5 }}>
-                        {capabilities?.geminiConfigured ? 'Gemini Live' : 'Local Mode'}
-                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <span className="badge" style={{ color: capabilities?.geminiConfigured ? '#9AF2C1' : '#F4C56B', fontSize: 9.5 }}>
+                          {capabilities?.geminiConfigured ? 'Gemini Live' : 'Local Mode'}
+                        </span>
+                        {capabilities?.geminiConfigured && (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            style={{ padding: '1px 6px', fontSize: 9.5 }}
+                            disabled={isPingingGemini}
+                            onClick={() => {
+                              setIsPingingGemini(true);
+                              void apiPost<{ data: { ok: boolean; model: string; latencyMs: number } }>(
+                                '/api/drama/ping-gemini',
+                                {}
+                              )
+                                .then((r) => {
+                                  const msg = `Verified ${r.data.model} (${r.data.latencyMs}ms)`;
+                                  setGeminiPingStatus(msg);
+                                  flashToast(`Live Gemini API OK: ${msg}`);
+                                })
+                                .catch((err: unknown) => {
+                                  const msg = err instanceof Error ? err.message : 'Ping failed';
+                                  setGeminiPingStatus(`Error: ${msg}`);
+                                  flashToast(msg);
+                                })
+                                .finally(() => setIsPingingGemini(false));
+                            }}
+                          >
+                            {isPingingGemini ? '…' : 'Test API'}
+                          </button>
+                        )}
+                      </div>
                     </div>
+                    {geminiPingStatus && (
+                      <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: geminiPingStatus.startsWith('Error') ? '#FCA5A5' : '#8DE9B8' }}>
+                        {geminiPingStatus}
+                      </div>
+                    )}
                     {capabilities && !capabilities.geminiConfigured && (
                       <div style={{ fontSize: 10.5, lineHeight: 1.4, color: '#FDE68A', background: 'rgba(245, 158, 11, 0.09)', border: '1px solid rgba(245, 158, 11, 0.28)', borderRadius: 10, padding: '8px 9px', display: 'flex', flexDirection: 'column', gap: 6 }}>
                         <div>
@@ -3235,11 +3336,18 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       </span>
                     </div>
                     {qaReport.items.map((it) => (
-                      <div key={it.code} style={{ display: 'flex', justifyContent: 'space-between', gap: 6, fontSize: 11 }}>
-                        <span style={{ color: 'var(--text-secondary)' }}>{it.label}</span>
-                        <span style={{ fontFamily: 'var(--mono)', fontWeight: 700, color: it.severity === 'FAILED' ? '#FCA5A5' : it.severity === 'WARNING' ? '#F4C56B' : '#8DE9B8' }}>
-                          {it.severity}
-                        </span>
+                      <div key={it.code} style={{ display: 'flex', flexDirection: 'column', gap: 2, paddingBottom: 4, borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, fontSize: 11 }}>
+                          <span style={{ color: 'var(--text-secondary)' }}>{it.label}</span>
+                          <span style={{ fontFamily: 'var(--mono)', fontWeight: 700, color: it.severity === 'FAILED' ? '#FCA5A5' : it.severity === 'WARNING' ? '#F4C56B' : '#8DE9B8' }}>
+                            {it.severity}
+                          </span>
+                        </div>
+                        {it.severity !== 'PASS' && it.detail && (
+                          <div style={{ fontSize: 10, color: it.severity === 'FAILED' ? '#FCA5A5' : '#FDE68A', lineHeight: 1.35 }}>
+                            {it.detail}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>

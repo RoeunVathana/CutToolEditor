@@ -12,6 +12,7 @@ import {
   detectDramaCapabilities,
   generateStoryRecapPlan,
   getDramaCacheStats,
+  isLiveGeminiKeyConfigured,
   probeMediaWithFfmpeg,
   regenerateSingleRecapBeat,
   renderKhmerDramaMp4,
@@ -68,6 +69,36 @@ router.get('/capabilities', async (_req: Request, res: Response) => {
       error: {
         code: 'CAPABILITIES_ERROR',
         message: err instanceof Error ? err.message : 'Failed to probe capabilities',
+      },
+    });
+  }
+});
+
+router.post('/ping-gemini', async (_req: Request, res: Response) => {
+  if (!isLiveGeminiKeyConfigured()) {
+    return res.status(400).json({
+      error: { code: 'GEMINI_NOT_CONFIGURED', message: 'GEMINI_API_KEY is not configured.' },
+    });
+  }
+  const started = Date.now();
+  try {
+    const { GoogleGenAI } = await import('@google/genai');
+    const model = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
+    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY!.trim() });
+    const resp = await ai.models.generateContent({ model, contents: 'Reply with OK' });
+    return res.json({
+      data: {
+        ok: true,
+        model,
+        latencyMs: Date.now() - started,
+        reply: (resp.text || '').trim().slice(0, 24),
+      },
+    });
+  } catch (err) {
+    return res.status(502).json({
+      error: {
+        code: 'GEMINI_PING_FAILED',
+        message: err instanceof Error ? err.message : 'Live Gemini ping failed.',
       },
     });
   }
