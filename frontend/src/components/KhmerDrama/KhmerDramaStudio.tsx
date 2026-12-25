@@ -3414,13 +3414,16 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 </button>
               )}
 
-              {/* Khmer Subtitle Overlay (hidden when empty or while Step 02/04 is running/stale) */}
+              {/* Khmer Subtitle Overlay (hidden when preview.mp4 already has burned-in Noto Sans Khmer captions, or while running/stale) */}
               {(() => {
                 const liveCaptionText =
                   workMode === 'recap'
                     ? activeRecapBeat?.narration_km?.trim() || ''
                     : (activeSubtitle?.translated_text || activeSubtitle?.source_text || '').trim();
+                const hasBurnedInPreviewCaptions =
+                  previewModeSource === 'recap' && Boolean(previewVideoUrl);
                 if (
+                  hasBurnedInPreviewCaptions ||
                   !liveCaptionText ||
                   mutedTracks.subtitles ||
                   isRecapStaleOrRunning ||

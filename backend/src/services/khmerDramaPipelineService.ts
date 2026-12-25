@@ -847,13 +847,25 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     const narrationAudioUrls = beatAudios.map((b) => b.audioUrl);
     const trMap = loadTranscriptMap();
 
+    let capCursorSec = 0;
+    const burnCaptions: Array<{ startSec: number; endSec: number; text: string }> = [];
     const recapCutClips = beats.map((b, idx) => {
       const durSec =
         beatAudios[idx]?.durationSec && beatAudios[idx]!.durationSec > 0.5
           ? beatAudios[idx]!.durationSec
           : Math.max(2.5, (b.estimated_duration_ms || 4500) / 1000);
       const startSec = resolveExactBeatSourceStartMs(b, idx, trMap) / 1000;
-      return { startSec, durationSec: durSec };
+      const windowEndSec = Math.max(
+        startSec + durSec,
+        (b.source_end_ms ?? b.source_clips[0]?.end_ms ?? Math.round((startSec + durSec) * 1000)) / 1000
+      );
+      burnCaptions.push({
+        startSec: Number(capCursorSec.toFixed(2)),
+        endSec: Number((capCursorSec + durSec).toFixed(2)),
+        text: b.narration_km,
+      });
+      capCursorSec += durSec;
+      return { startSec, durationSec: durSec, windowEndSec };
     });
 
     const rendered = await renderKhmerDramaMp4({
@@ -861,6 +873,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       ...(req.sourceVideoUrl ? { sourceVideoUrl: req.sourceVideoUrl } : {}),
       narrationAudioUrls,
       ...(recapCutClips.length > 0 ? { recapCutClips } : {}),
+      ...(burnCaptions.length > 0 ? { burnCaptions } : {}),
       aspectRatio: req.aspectRatio || '16:9',
       resolution: '720p',
       bgmDuckPercent: req.bgmDuckPercent ?? 0,
@@ -904,7 +917,9 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     const narrationAudioUrls = beatAudios.map((b) => b.audioUrl);
     const trMap = loadTranscriptMap();
 
-    // Build exact per-beat scene cuts anchored to real spoken evidence_ids and matching real voice duration!
+    // Build exact per-beat dynamic multi-shot cuts + burned-in Noto Sans Khmer captions synced to measured audio!
+    let capCursor10 = 0;
+    const burnCaptions10: Array<{ startSec: number; endSec: number; text: string }> = [];
     const recapCutClips = beats.map((b, idx) => {
       const audioInfo = beatAudios[idx];
       const durSec =
@@ -912,7 +927,17 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
           ? audioInfo.durationSec
           : Math.max(2.5, (b.estimated_duration_ms || 4500) / 1000);
       const startSec = resolveExactBeatSourceStartMs(b, idx, trMap) / 1000;
-      return { startSec, durationSec: durSec };
+      const windowEndSec = Math.max(
+        startSec + durSec,
+        (b.source_end_ms ?? b.source_clips[0]?.end_ms ?? Math.round((startSec + durSec) * 1000)) / 1000
+      );
+      burnCaptions10.push({
+        startSec: Number(capCursor10.toFixed(2)),
+        endSec: Number((capCursor10 + durSec).toFixed(2)),
+        text: b.narration_km,
+      });
+      capCursor10 += durSec;
+      return { startSec, durationSec: durSec, windowEndSec };
     });
 
     const rendered = await renderKhmerDramaMp4({
@@ -920,6 +945,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       ...(req.sourceVideoUrl ? { sourceVideoUrl: req.sourceVideoUrl } : {}),
       narrationAudioUrls,
       ...(recapCutClips.length > 0 ? { recapCutClips } : {}),
+      ...(burnCaptions10.length > 0 ? { burnCaptions: burnCaptions10 } : {}),
       aspectRatio: req.aspectRatio || '9:16',
       resolution: req.resolution || '720p',
       bgmDuckPercent: req.bgmDuckPercent ?? 0,

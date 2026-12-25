@@ -722,15 +722,18 @@ export async function translateSubtitlesZeroDrift(params: {
 }
 
 /**
- * Removes stray CJK/Thai leakage artifacts from Khmer narration while preserving
- * Khmer Unicode, approved Latin acronyms/numbers, and punctuation.
+ * Removes stray non-Khmer script leakage artifacts (CJK, Thai, Lao, Indic/Gurmukhi, Cyrillic, Arabic)
+ * from Khmer narration while preserving Khmer Unicode, numbers, and clean Khmer punctuation.
  */
 export function sanitizeKhmerNarrationText(text: string): string {
   return String(text || '')
-    // Strip stray Thai characters (U+0E00-U+0E7F) and CJK ideographs/punctuation (U+3000-U+303F, U+4E00-U+9FFF)
-    .replace(/[\u0E00-\u0E7F\u3000-\u303F\u4E00-\u9FFF]+/g, '')
+    // Strip stray Indic (Devanagari/Gurmukhi/Tamil U+0900-U+0D7F), Thai/Lao (U+0E00-U+0EFF),
+    // Myanmar (U+1000-U+109F), CJK (U+3000-U+9FFF), Cyrillic/Arabic
+    .replace(/[\u0400-\u06FF\u0900-\u0D7F\u0E00-\u0EFF\u1000-\u109F\u3000-\u303F\u4E00-\u9FFF]+/g, '')
     // Remove accidental inline Latin fragments glued inside Khmer words (e.g., "ប្រទេសច、in")
     .replace(/([\u1780-\u17FF])[a-z]{1,3}(?=\s|$|[។.,!?])/gi, '$1')
+    // Replace stray ASCII period right after a Khmer character with proper Khmer full stop "។"
+    .replace(/([\u1780-\u17FF])\.(?=\s|$)/g, '$1។')
     .replace(/\s{2,}/g, ' ')
     .trim();
 }
@@ -955,8 +958,17 @@ export async function generateStoryRecapPlan(params: {
     analyzedScenes = [],
   } = params;
   const safeMediaMs = Math.max(15000, mediaDurationMs || 120000);
-  const targetSegmentCount = Math.max(4, Math.min(10, Math.round(targetDurationSec / 20)));
+  const targetSegmentCount = Math.max(5, Math.min(16, Math.round(targetDurationSec / 11)));
   const ai = getAiClient();
+
+  // Only include glossary entries that actually appear in this video's transcript/scenes (prevents demo characters like 林凡/陈总 from leaking!)
+  const combinedSourceText = [
+    ...segments.map((s) => s.source_text),
+    ...analyzedScenes.map((sc) => `${sc.on_screen_ocr_text || ''} ${sc.visual_description || ''}`),
+  ].join(' ');
+  const relevantGlossary = glossary.filter(
+    (g) => g.zh.trim().length > 0 && combinedSourceText.includes(g.zh.trim())
+  );
 
   if (ai && (segments.length > 0 || analyzedScenes.length > 0)) {
     try {
@@ -987,19 +999,21 @@ export async function generateStoryRecapPlan(params: {
         contentType === 'documentary';
 
       const prompt = [
-        `You are a professional Cambodian Video Recap Narrator (អ្នកសម្រាយវីដេអូ).`,
-        `DETECTED CONTENT TYPE: "${contentType}".`,
-        `CRITICAL ACCURACY RULES:`,
+        `You are a TOP Cambodian YouTube & TikTok Video Recap Narrator (អ្នកសម្រាយរឿងដ៏ល្បី និងទាក់ទាញ).`,
+        `DETECTED CONTENT TYPE: "${contentType}". Requested Style: "${style}".`,
+        `CRITICAL ACCURACY & VIRAL KHMER STORYTELLING RULES:`,
         `1. NEVER mention or copy the source filename ("${title}") in the narration.`,
-        `2. NEVER leave ANY Chinese, Thai, or stray English characters inside Khmer narration. Write 100% pure, natural Cambodian Khmer.`,
+        `2. NEVER invent character names that are not in the transcript/scenes. NEVER use unrelated names.`,
+        `3. NEVER leave ANY Chinese, Thai, or stray English characters inside Khmer narration. Write 100% pure, natural spoken Cambodian Khmer.`,
         isNonDrama
-          ? `3. This is an "${contentType}" video — use clear, informative, friendly Cambodian Khmer narration and neutral/informative emotion labels ("intro", "lesson", "example", "summary"). NEVER invent romance, action, suspense, or fictional drama!`
-          : `3. Summarize the actual story chronologically (Hook -> Key Events -> Climax -> Ending) in natural third-person Cambodian storytelling. Never invent characters or events not in the transcript/scenes.`,
-        `4. Every narration beat MUST cite exact start_ms/end_ms within [0, ${safeMediaMs}] matching the visual scene and evidence_ids from the transcript.`,
-        `5. Report what characters actually say or do directly in natural third-person Khmer (e.g., "នាងបានសួរគាត់ថា ហេតុអ្វីបានជាគាត់បោកប្រាស់នាង។"). Only describe emotions when explicitly supported by actual visual or audio evidence — NEVER invent off-screen plot events or melodramatic filler.`,
-        `Target Duration: ${targetDurationSec} seconds (${targetSegmentCount} beats).`,
-        'Series Glossary:',
-        glossary.map((g) => `${g.zh} -> ${g.km}`).join(', ') || 'None',
+          ? `4. This is an "${contentType}" video — narrate with warm, lively, easy-to-follow Cambodian Khmer storytelling (like a friendly Khmer YouTuber walking viewers through each real moment). Use neutral/informative emotion labels ("hook", "lesson", "example", "highlight", "summary"). NEVER invent fake romance/violence/drama.`
+          : `4. Narrate like a viral Cambodian movie recap channel: start Beat 1 with an engaging Hook grounded in the real opening conflict, then flow chronologically with natural Cambodian transitions ("បន្ទាប់មក...", "មិនទាន់អស់ទេ...", "ពេលនោះដែរ...", "ចុងក្រោយ...") through key turning points, climax, and ending.`,
+        `5. Write 2 to 3 vivid, natural spoken Cambodian sentences per beat (~28–48 Khmer words per beat) so the voice narration feels rich, smooth, and hits the target duration — AVOID stiff robotic textbook words like "អន្តរកម្ម", "ដំណើរការប្រព្រឹត្តទៅ", or "សកម្មភាពប្រចាំថ្ងៃបញ្ចប់ទៅដោយ".`,
+        `6. Every narration beat MUST cite exact start_ms/end_ms within [0, ${safeMediaMs}] matching the visual scene and evidence_ids from the transcript.`,
+        `7. Report what characters actually say or do directly. Only describe emotions when explicitly supported by visual or audio evidence — NEVER invent off-screen plot events.`,
+        `Target Duration: ${targetDurationSec} seconds (generate ${targetSegmentCount} engaging beats).`,
+        'Verified Character Glossary (only characters present in this video):',
+        relevantGlossary.map((g) => `${g.zh} -> ${g.km}`).join(', ') || 'None — refer to speakers naturally (e.g., បុរសវ័យក្មេង, នារីម្នាក់, អ្នកលក់, តួប្រុស, តួស្រី)',
         'Visual Scene Evidence:',
         JSON.stringify(sceneEvidence),
         'Evenly Sampled Dialogue Across Full Video (timestamps in ms):',
@@ -1341,16 +1355,100 @@ function getTargetDimensions(
   return is1080 ? { width: 1920, height: 1080 } : { width: 1280, height: 720 };
 }
 
+function formatAssTime(sec: number): string {
+  const safe = Math.max(0, sec);
+  const h = Math.floor(safe / 3600);
+  const m = String(Math.floor((safe % 3600) / 60)).padStart(2, '0');
+  const s = String(Math.floor(safe % 60)).padStart(2, '0');
+  const cs = String(Math.floor((safe % 1) * 100)).padStart(2, '0');
+  return `${h}:${m}:${s}.${cs}`;
+}
+
+function wrapKhmerCaptionLines(text: string, maxCharsPerLine: number): string {
+  const clean = text.replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxCharsPerLine) return clean;
+  const words = clean.split(' ');
+  const lines: string[] = [];
+  let cur = '';
+  for (const w of words) {
+    if (!cur) {
+      cur = w;
+    } else if ((cur + ' ' + w).length <= maxCharsPerLine) {
+      cur += ' ' + w;
+    } else {
+      lines.push(cur);
+      cur = w;
+    }
+  }
+  if (cur) lines.push(cur);
+  // If Khmer text has few spaces and a line is still long, split gently at half-way
+  const finalLines: string[] = [];
+  for (const ln of lines) {
+    if (ln.length > maxCharsPerLine * 1.45) {
+      const mid = Math.floor(ln.length / 2);
+      finalLines.push(ln.slice(0, mid), ln.slice(mid));
+    } else {
+      finalLines.push(ln);
+    }
+  }
+  return finalLines.slice(0, 3).join('\\N');
+}
+
+function writeBurnInKhmerAssFile(params: {
+  filePath: string;
+  width: number;
+  height: number;
+  aspectRatio: '9:16' | '16:9' | '1:1' | '4:5';
+  captions: Array<{ startSec: number; endSec: number; text: string }>;
+}): void {
+  const { width, height, aspectRatio, captions } = params;
+  const isVertical = aspectRatio === '9:16';
+  const fontSize = Math.round(isVertical ? width * 0.044 : height * 0.048);
+  const marginV = Math.round(isVertical ? height * 0.12 : height * 0.055);
+  const marginLR = Math.round(width * 0.06);
+  const maxChars = isVertical ? 34 : 58;
+
+  const header = [
+    '[Script Info]',
+    'ScriptType: v4.00+',
+    `PlayResX: ${width}`,
+    `PlayResY: ${height}`,
+    'ScaledBorderAndShadow: yes',
+    '',
+    '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+    `Style: KhmerRecap,Noto Sans Khmer,${fontSize},&H00FFFFFF,&H009AF2C1,&H00080C16,&H96060A12,-1,0,0,0,100,100,0,0,1,3,1.5,2,${marginLR},${marginLR},${marginV},1`,
+    '',
+    '[Events]',
+    'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+  ];
+
+  const events = captions
+    .filter((c) => c.text.trim().length > 0 && c.endSec > c.startSec + 0.1)
+    .map((c) => {
+      const safeTxt = wrapKhmerCaptionLines(c.text.replace(/[{}]/g, ''), maxChars);
+      return `Dialogue: 0,${formatAssTime(c.startSec)},${formatAssTime(c.endSec)},KhmerRecap,,0,0,0,,{\\fad(120,120)}${safeTxt}`;
+    });
+
+  fs.writeFileSync(params.filePath, [...header, ...events].join('\n'), 'utf8');
+}
+
+function escapeFfmpegAssPath(filePath: string): string {
+  return filePath.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
+}
+
 /**
  * Real FFmpeg H.264 MP4 rendering engine:
- * Combines uploaded source video + real Edge-TTS Khmer narration MP3s + BGM ducking
+ * Combines uploaded source video + dynamic multi-shot cuts + real Edge-TTS Khmer narration MP3s
+ * + EBU R128 loudness normalization + BGM sidechain ducking + smooth fades + burned-in Noto Sans Khmer captions
  * + aspect-ratio framing (setsar=1, yuv420p, AAC 192k, +faststart) and validates output.
  */
 export async function renderKhmerDramaMp4(params: {
   title: string;
   sourceVideoUrl?: string;
   narrationAudioUrls: string[];
-  recapCutClips?: Array<{ startSec: number; durationSec: number }>;
+  recapCutClips?: Array<{ startSec: number; durationSec: number; windowEndSec?: number }>;
+  burnCaptions?: Array<{ startSec: number; endSec: number; text: string }>;
   aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
   resolution?: '720p' | '1080p' | '4k';
   bgmDuckPercent?: number;
@@ -1419,18 +1517,49 @@ export async function renderKhmerDramaMp4(params: {
   const args: string[] = ['-y', '-hide_banner', '-loglevel', 'error'];
   const filterParts: string[] = [];
 
-  // TRUE AI STORY RECAP MODE: Cut & stitch selected important scenes from source video matched to narration duration!
-  const validCuts =
-    sourceVideoPath && Array.isArray(params.recapCutClips) && params.recapCutClips.length > 0
-      ? params.recapCutClips
-          .map((c) => {
-            const dur = Math.max(1.2, Math.min(30, Number(c.durationSec) || 4));
-            const maxStart = Math.max(0, srcDur - dur - 0.1);
-            const start = Math.max(0, Math.min(maxStart, Number(c.startSec) || 0));
-            return { startSec: Number(start.toFixed(2)), durationSec: Number(dur.toFixed(2)) };
-          })
-          .slice(0, 12)
-      : [];
+  // TRUE AI STORY RECAP MODE: Dynamic multi-shot visual cuts (sub-cutting long beats into 3–4.5s shots)
+  // anchored strictly inside each beat's real source window for viral CapCut/TikTok pacing!
+  const expandedCuts: Array<{ startSec: number; durationSec: number }> = [];
+  if (sourceVideoPath && Array.isArray(params.recapCutClips) && params.recapCutClips.length > 0) {
+    for (const c of params.recapCutClips.slice(0, 18)) {
+      const totalBeatDur = Math.max(1.2, Math.min(35, Number(c.durationSec) || 4));
+      const beatStart = Math.max(0, Math.min(Math.max(0, srcDur - 1.5), Number(c.startSec) || 0));
+      const windowEnd = Math.min(
+        srcDur - 0.1,
+        Math.max(beatStart + totalBeatDur, Number(c.windowEndSec) || beatStart + totalBeatDur)
+      );
+      const windowSpan = Math.max(totalBeatDur, windowEnd - beatStart);
+
+      // Sub-cut beats longer than 6.5s into 2–3 fresh visual shots from the same scene window
+      if (totalBeatDur >= 6.5 && windowSpan >= totalBeatDur + 3) {
+        const subCount = totalBeatDur >= 11 ? 3 : 2;
+        const subDur = Number((totalBeatDur / subCount).toFixed(2));
+        const stride = (windowSpan - subDur) / Math.max(1, subCount - 1);
+        for (let sIdx = 0; sIdx < subCount; sIdx++) {
+          const sStart = Math.max(0, Math.min(Math.max(0, srcDur - subDur - 0.1), beatStart + sIdx * stride));
+          expandedCuts.push({ startSec: Number(sStart.toFixed(2)), durationSec: subDur });
+        }
+      } else {
+        const maxStart = Math.max(0, srcDur - totalBeatDur - 0.1);
+        const start = Math.max(0, Math.min(maxStart, beatStart));
+        expandedCuts.push({ startSec: Number(start.toFixed(2)), durationSec: Number(totalBeatDur.toFixed(2)) });
+      }
+    }
+  }
+  const validCuts = expandedCuts.slice(0, 32);
+
+  // Optional burned-in Noto Sans Khmer ASS captions
+  let assCaptionPath: string | null = null;
+  if (Array.isArray(params.burnCaptions) && params.burnCaptions.length > 0) {
+    assCaptionPath = path.join(exportsDir, `${safeSlug}-${Date.now()}.ass`);
+    writeBurnInKhmerAssFile({
+      filePath: assCaptionPath,
+      width,
+      height,
+      aspectRatio: aspect,
+      captions: params.burnCaptions,
+    });
+  }
 
   let videoInputCount = 1;
   if (sourceVideoPath && validCuts.length > 0) {
@@ -1447,11 +1576,11 @@ export async function renderKhmerDramaMp4(params: {
       }
     });
     if (validCuts.length === 1) {
-      filterParts.push(`[vc0]null[vout]`);
+      filterParts.push(`[vc0]null[vraw]`);
       if (includeSourceAudio) filterParts.push(`[ac0]anull[src_a]`);
     } else {
       const vLabels = validCuts.map((_, i) => `[vc${i}]`).join('');
-      filterParts.push(`${vLabels}concat=n=${validCuts.length}:v=1:a=0[vout]`);
+      filterParts.push(`${vLabels}concat=n=${validCuts.length}:v=1:a=0[vraw]`);
       if (includeSourceAudio) {
         const aLabels = validCuts.map((_, i) => `[ac${i}]`).join('');
         filterParts.push(`${aLabels}concat=n=${validCuts.length}:v=0:a=1[src_a]`);
@@ -1469,7 +1598,7 @@ export async function renderKhmerDramaMp4(params: {
       );
     }
     filterParts.push(
-      `[0:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#070B14,setsar=1,format=yuv420p[vout]`
+      `[0:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#070B14,setsar=1,format=yuv420p[vraw]`
     );
     if (includeSourceAudio) {
       filterParts.push(
@@ -1477,6 +1606,14 @@ export async function renderKhmerDramaMp4(params: {
       );
     }
   }
+
+  // Smooth fade-in/out + burned-in Noto Sans Khmer bold captions directly inside final video
+  const fadeOutStart = Math.max(0.5, Number((targetDurSec - 0.45).toFixed(2)));
+  const videoPostFilters = [`fade=t=in:st=0:d=0.35`, `fade=t=out:st=${fadeOutStart}:d=0.45`];
+  if (assCaptionPath) {
+    videoPostFilters.push(`ass='${escapeFfmpegAssPath(assCaptionPath)}'`);
+  }
+  filterParts.push(`[vraw]${videoPostFilters.join(',')}[vout]`);
 
   for (const np of narrationPaths) {
     args.push('-i', np);
@@ -1494,9 +1631,11 @@ export async function renderKhmerDramaMp4(params: {
       normLabels.push(`[${lbl}]`);
     }
     if (normLabels.length === 1) {
-      filterParts.push(`${normLabels[0]}anull[nar]`);
+      filterParts.push(`${normLabels[0]}loudnorm=I=-16:TP=-1.5:LRA=11[nar]`);
     } else {
-      filterParts.push(`${normLabels.join('')}concat=n=${normLabels.length}:v=0:a=1[nar]`);
+      filterParts.push(
+        `${normLabels.join('')}concat=n=${normLabels.length}:v=0:a=1,loudnorm=I=-16:TP=-1.5:LRA=11[nar]`
+      );
     }
 
     if (includeSourceAudio) {
@@ -1542,7 +1681,7 @@ export async function renderKhmerDramaMp4(params: {
   );
 
   try {
-    await execFileAsync(ffmpegExe, args, { timeout: 180000 });
+    await execFileAsync(ffmpegExe, args, { timeout: 240000 });
     if (!fs.existsSync(partPath) || fs.statSync(partPath).size < 2000) {
       throw new Error('FFmpeg finished but produced an empty or corrupted MP4.');
     }
@@ -1556,6 +1695,14 @@ export async function renderKhmerDramaMp4(params: {
       }
     }
     throw err;
+  } finally {
+    if (assCaptionPath && fs.existsSync(assCaptionPath)) {
+      try {
+        fs.unlinkSync(assCaptionPath);
+      } catch {
+        // ignore cleanup
+      }
+    }
   }
 
   const outProbe = await probeMediaWithFfmpeg(finalPath);
@@ -2410,7 +2557,10 @@ export async function analyzeAudioDialogueSpeakers(params: {
     };
   }
 
-  const glossaryList = Array.isArray(params.glossary) ? params.glossary : [];
+  const allText = segs.map((s) => s.source_text).join(' ');
+  const glossaryList = (Array.isArray(params.glossary) ? params.glossary : []).filter(
+    (g) => g.zh.trim().length > 0 && allText.includes(g.zh.trim())
+  );
 
   // 1. Try Gemini contextual Speaker ID attribution on up to 60 lines
   if (Boolean(process.env.GEMINI_API_KEY?.trim())) {
