@@ -6668,13 +6668,50 @@ body,
 }
 
 .kd-timeline-dock {
-  height: 226px;
+  height: 230px;
   border-top: 1px solid rgba(255, 255, 255, 0.11);
   background: linear-gradient(180deg, #0D1321 0%, #070A12 100%);
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
   box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.42);
+}
+
+.kd-timeline-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(154, 242, 193, 0.28) rgba(7, 10, 18, 0.7);
+}
+
+.kd-timeline-scroll::-webkit-scrollbar {
+  height: 7px;
+  width: 7px;
+}
+
+.kd-timeline-scroll::-webkit-scrollbar-track {
+  background: rgba(7, 10, 18, 0.75);
+}
+
+.kd-timeline-scroll::-webkit-scrollbar-thumb {
+  background: rgba(154, 242, 193, 0.28);
+  border-radius: 999px;
+}
+
+.kd-timeline-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(154, 242, 193, 0.52);
+}
+
+.kd-ruler-ticks {
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      rgba(148, 163, 184, 0.26) 0px,
+      rgba(148, 163, 184, 0.26) 1px,
+      transparent 1px,
+      transparent 20px
+    );
+  background-position: left bottom;
+  background-size: 100% 5px;
+  background-repeat: no-repeat;
 }
 
 .kd-clip-bar {

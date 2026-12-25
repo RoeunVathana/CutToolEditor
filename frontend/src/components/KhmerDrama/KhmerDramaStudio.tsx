@@ -4497,6 +4497,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         {/* Synchronized Ruler + Tracks (120fps Pointer Scrubbing + Grabbable Playhead + Non-Passive Ctrl+Wheel Zoom) */}
         <div
           ref={timelineScrollRef}
+          className="kd-timeline-scroll"
           style={{ flex: 1, overflow: 'auto', position: 'relative', padding: '0 12px 6px 0', display: 'flex', flexDirection: 'column', touchAction: 'none', userSelect: 'none' }}
           onPointerDown={(e) => {
             const container = timelineScrollRef.current || e.currentTarget;
@@ -4535,11 +4536,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             }}
           >
             {/* Zoom-Synchronized Ruler (Click or Drag anywhere to scrub playhead) */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '5px 0 4px', borderBottom: '1px solid rgba(255,255,255,0.08)', fontSize: 10, fontFamily: 'var(--mono)', color: '#64748B', position: 'sticky', top: 0, zIndex: 32, background: '#0A0F1C', cursor: 'ew-resize' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '5px 0 6px', borderBottom: '1px solid rgba(255,255,255,0.08)', fontSize: 10, fontFamily: 'var(--mono)', color: '#64748B', position: 'sticky', top: 0, zIndex: 32, background: '#0A0F1C', cursor: 'ew-resize' }}>
               <div style={{ width: 126, flexShrink: 0, paddingLeft: 12, paddingRight: 10, color: '#9AF2C1', fontWeight: 700, position: 'sticky', left: 0, background: '#0A0F1C', borderRight: '1px solid rgba(255,255,255,0.09)', boxShadow: '6px 0 14px rgba(0,0,0,0.45)', zIndex: 38 }}>
                 {formatClockShort(playheadMs)}
               </div>
-              <div data-kd-tracks-area="true" style={{ flex: 1, display: 'flex', justifyContent: 'space-between', minWidth: 320 }}>
+              <div data-kd-tracks-area="true" className="kd-ruler-ticks" style={{ flex: 1, display: 'flex', justifyContent: 'space-between', minWidth: 320, paddingBottom: 4 }}>
                 {[0, 0.25, 0.5, 0.75, 1].map((f) => <span key={f}>{formatClockShort(Math.round(Math.max(1000, activePreviewDurationMs) * f))}</span>)}
               </div>
             </div>
@@ -4790,16 +4791,16 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             </div>
           ))}
 
-          {/* Exact Track-Aligned Overlay for Markers & Directly Grabbable Playhead */}
+          {/* Exact Track-Aligned Overlay for Markers & Directly Grabbable Playhead (floats above ruler zIndex:32, below sticky left header zIndex:38) */}
           <div
             style={{
               position: 'absolute',
-              top: 4,
+              top: 3,
               bottom: 2,
               left: 136,
               right: 0,
               pointerEvents: 'none',
-              zIndex: 25,
+              zIndex: 34,
             }}
           >
             {timelineMarkers.map((mMs) => (
