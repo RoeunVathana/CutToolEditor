@@ -39,7 +39,6 @@ import {
 } from 'lucide-react';
 import { API_BASE_URL, apiPost, persistMediaFile } from '../../services/apiClient';
 import { AiSettingsModal, type CustomDramaSettingsDto } from './AiSettingsModal';
-import { AutoDubWorkspace } from './AutoDubWorkspace';
 import type { VideoClip } from '../../types/studio';
 import {
   computeAudioDurationFit,
@@ -251,8 +250,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   onSendToVideoEditor,
 }) => {
   const [initialDraft] = useState<SavedDramaDraft | null>(loadSavedDramaDraft);
-  const [workMode, setWorkMode] = useState<StudioWorkMode>('recap');
+  const workMode: StudioWorkMode = 'recap';
   const [leftTab, setLeftTab] = useState<LeftDockTab>('media');
+  const [subVoiceFilter, setSubVoiceFilter] = useState<'all' | 'suggested' | 'male' | 'female'>('all');
   const [rightTab, setRightTab] = useState<RightInspectorTab>('settings');
   const [bigPreview, setBigPreview] = useState(false);
 
@@ -289,13 +289,13 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const [bgmDuckPercent, setBgmDuckPercent] = useState<number>(35);
   const [sourceAudioMode, setSourceAudioMode] = useState<'sfx_vocal_cut' | 'soft_bgm' | 'muted'>('sfx_vocal_cut');
   const [backingAudioUrl, setBackingAudioUrl] = useState<string | null>(null);
-  const [dubWaveformPeaks, setDubWaveformPeaks] = useState<number[]>([]);
   const [segmentAudioMap, setSegmentAudioMap] = useState<Record<number, string>>({});
   const [isAutoDubRunning, setIsAutoDubRunning] = useState<boolean>(false);
   const [autoDubStatusText, setAutoDubStatusText] = useState<string>('');
   const [isExtractingBacking, setIsExtractingBacking] = useState<boolean>(false);
   const [isSynthesizingVoices, setIsSynthesizingVoices] = useState<boolean>(false);
-  const srtInputRef = useRef<HTMLInputElement | null>(null);
+  const backingAudioRef = useRef<HTMLAudioElement | null>(null);
+  const lastDubSegIdRef = useRef<number | null>(null);
   const [asrMode, setAsrMode] = useState<'local-first' | 'cloud-groq' | 'local-only'>('local-first');
   const [cloudConsent, setCloudConsent] = useState<boolean>(false);
   const [encoderChoice, setEncoderChoice] = useState<'h264_nvenc' | 'h264_qsv' | 'h264_amf' | 'libx264'>('libx264');
@@ -2512,9 +2512,6 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         peakBars: 220,
       });
       if (res.data) {
-        if (Array.isArray(res.data.waveformPeaks) && res.data.waveformPeaks.length > 0) {
-          setDubWaveformPeaks(res.data.waveformPeaks);
-        }
         if (res.data.backingAudioUrl) {
           const full = `${API_BASE_URL}${res.data.backingAudioUrl}`;
           setBackingAudioUrl(full);
@@ -2753,32 +2750,67 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     };
   }, []);
 
-  // Auto-load real PCM waveform & backing track when an existing uploaded video is restored
+  // Auto-load vocal-cut SFX/BGM backing track when an existing uploaded video is restored
   useEffect(() => {
     if (!videoFileUrl || !videoFileUrl.includes('/uploads/media/')) return;
-    if (dubWaveformPeaks.length > 0 && backingAudioUrl) return;
+    if (backingAudioUrl) return;
     let active = true;
     void apiPost<{
-      data: { backingAudioUrl: string | null; waveformPeaks: number[] };
+      data: { backingAudioUrl: string | null };
     }>('/api/drama/extract-backing', {
       sourceVideoUrl: videoFileUrl,
       mode: 'sfx_vocal_cut',
-      peakBars: 220,
+      peakBars: 120,
     })
       .then((res) => {
-        if (!active || !res.data) return;
-        if (Array.isArray(res.data.waveformPeaks) && res.data.waveformPeaks.length > 0) {
-          setDubWaveformPeaks(res.data.waveformPeaks);
-        }
-        if (res.data.backingAudioUrl) {
-          setBackingAudioUrl(`${API_BASE_URL}${res.data.backingAudioUrl}`);
-        }
+        if (!active || !res.data?.backingAudioUrl) return;
+        setBackingAudioUrl(`${API_BASE_URL}${res.data.backingAudioUrl}`);
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [videoFileUrl, dubWaveformPeaks.length, backingAudioUrl]);
+  }, [videoFileUrl, backingAudioUrl]);
+
+  // Sync per-line Male/Female dubbed voices + vocal-cut backing track when playing in Source mode after Auto Dub
+  useEffect(() => {
+    if (!isPlaying || previewModeSource !== 'source' || Object.keys(segmentAudioMap).length === 0) {
+      if (backingAudioRef.current && !backingAudioRef.current.paused) {
+        backingAudioRef.current.pause();
+      }
+      lastDubSegIdRef.current = null;
+      return;
+    }
+    const backVol =
+      mutedTracks.bgm || sourceAudioMode === 'muted'
+        ? 0
+        : Math.max(0, Math.min(1, bgmDuckPercent / 100));
+    if (backingAudioUrl && backingAudioRef.current && videoRef.current) {
+      videoRef.current.muted = true;
+      backingAudioRef.current.volume = backVol;
+      if (backingAudioRef.current.paused) {
+        backingAudioRef.current.currentTime = videoRef.current.currentTime;
+        void backingAudioRef.current.play().catch(() => {});
+      }
+    }
+    const hit = segments.find((s) => playheadMs >= s.start_ms && playheadMs <= s.end_ms);
+    if (hit && lastDubSegIdRef.current !== hit.id && segmentAudioMap[hit.id] && audioRef.current) {
+      lastDubSegIdRef.current = hit.id;
+      audioRef.current.volume = 1;
+      audioRef.current.src = segmentAudioMap[hit.id]!;
+      void audioRef.current.play().catch(() => {});
+    }
+  }, [
+    isPlaying,
+    previewModeSource,
+    playheadMs,
+    segments,
+    segmentAudioMap,
+    backingAudioUrl,
+    bgmDuckPercent,
+    sourceAudioMode,
+    mutedTracks.bgm,
+  ]);
 
   const stageAspectDims: Record<DramaAspectRatio, { w: number; h: number }> = {
     '16:9': { w: 720, h: 405 },
@@ -2792,8 +2824,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     setMutedTracks((prev) => ({ ...prev, [trackKey]: !prev[trackKey] }));
 
   return (
-    <div className={workMode === 'dubbing' ? 'sd-shell' : 'kd-shell'}>
+    <div className="kd-shell">
       <audio ref={audioRef} hidden />
+      <audio ref={backingAudioRef} src={backingAudioUrl || undefined} preload="auto" hidden />
       <input
         ref={fileInputRef}
         type="file"
@@ -2805,156 +2838,8 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           e.target.value = '';
         }}
       />
-      <input
-        ref={srtInputRef}
-        type="file"
-        accept=".srt,.vtt,.ass"
-        style={{ display: 'none' }}
-        onChange={(e) => {
-          void handleImportMediaFiles(e.target.files);
-          e.target.value = '';
-        }}
-      />
 
-      {workMode === 'dubbing' ? (
-        <AutoDubWorkspace
-          projectTitle={projectTitle}
-          sourceFileName={videoFileName}
-          videoFileUrl={videoFileUrl || null}
-          mediaDurationMs={mediaDurationMs}
-          segments={segments}
-          segmentAudioMap={segmentAudioMap}
-          backingAudioUrl={backingAudioUrl}
-          waveformPeaks={dubWaveformPeaks}
-          backingTrackPct={bgmDuckPercent}
-          sourceAudioMode={sourceAudioMode}
-          chineseRemoveMode={chineseRemoveMode}
-          chineseRemoveBottomPct={chineseRemoveBottomPct}
-          chineseRemoveTopPct={chineseRemoveTopPct}
-          renderStyle={renderStyle}
-          isAutoDubRunning={isAutoDubRunning}
-          autoDubStatusText={autoDubStatusText}
-          isExtractingBacking={isExtractingBacking}
-          isTranscribing={isRunningPipeline}
-          isTranslating={isRunningPipeline}
-          isSynthesizingVoices={isSynthesizingVoices}
-          ttsLoadingId={ttsLoadingId}
-          geminiLiveConfigured={Boolean(capabilities?.geminiConfigured)}
-          onBackHome={onBack}
-          onSwitchToRecap={() => setWorkMode('recap')}
-          onOpenVideoEditor={onSendToVideoEditor ? handlePushToVideoEditor : undefined}
-          onImportVideoClick={() => fileInputRef.current?.click()}
-          onImportSrtClick={() => srtInputRef.current?.click()}
-          onSaveProject={() => flashToast(`Saved "${projectTitle}" automatically.`)}
-          onOpenAiSettings={() => setShowAiSettingsModal(true)}
-          onOpenExportModal={() => setShowExportModal(true)}
-          onOpenSpeakersModal={() => {
-            setWorkMode('recap');
-            setLeftTab('chars');
-          }}
-          onOpenBatchModal={() => {
-            setWorkMode('recap');
-            setLeftTab('batch');
-          }}
-          onRunAutoDub={() => void handleRunOneClickAutoDub()}
-          onRunTranscribe={() => void handleTranscribeVideoChinese()}
-          onRunTranslate={() => void handleTranslateAllSubtitles(false)}
-          onRunAutoVoice={() => void handleRunAutoVoice()}
-          onExtractBacking={() => void handleExtractBackingTrack()}
-          onRemoveBacking={() => {
-            setBackingAudioUrl(null);
-            setSourceAudioMode('muted');
-            setBgmDuckPercent(0);
-            flashToast('Removed backing track (0%).');
-          }}
-          onChangeBackingTrackPct={(pct) => {
-            setBgmDuckPercent(pct);
-            if (pct === 0) setSourceAudioMode('muted');
-            else if (sourceAudioMode === 'muted') setSourceAudioMode('sfx_vocal_cut');
-          }}
-          onChangeChineseRemoveMode={(m) => setChineseRemoveMode(m)}
-          onChangeRenderStyle={(st) => setRenderStyle(st)}
-          onUpdateSegment={(id, patch) => {
-            setSegments((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)));
-            // If user flipped Male <-> Female voice, immediately re-synthesize that line's Edge-TTS MP3 so Preview dub reflects it right away!
-            if (patch.voice) {
-              const target = segments.find((s) => s.id === id);
-              const kmText = (patch.translated_text ?? target?.translated_text ?? '').trim();
-              if (kmText) {
-                void apiPost<{ data: { audioUrl: string } }>('/api/drama/tts', {
-                  text: kmText,
-                  voice: patch.voice,
-                  rate: directorPlan.ratePercent,
-                })
-                  .then((r) => {
-                    if (r.data?.audioUrl) {
-                      setSegmentAudioMap((prev) => ({
-                        ...prev,
-                        [id]: `${API_BASE_URL}${r.data.audioUrl}`,
-                      }));
-                    }
-                  })
-                  .catch(() => {});
-              }
-            }
-          }}
-          onAddSegment={(atMs) => {
-            const nextId = segments.reduce((m, s) => Math.max(m, s.id), 0) + 1;
-            const start = Math.max(0, Math.round(atMs));
-            const end = Math.min(Math.max(mediaDurationMs, start + 3000), start + 2500);
-            setSegments((prev) =>
-              [
-                ...prev,
-                {
-                  id: nextId,
-                  start_ms: start,
-                  end_ms: end,
-                  source_text: '',
-                  translated_text: '',
-                  speaker: 'Piseth',
-                  voice: 'km-KH-PisethNeural',
-                  status: 'pending' as const,
-                  warnings: [],
-                },
-              ].sort((a, b) => a.start_ms - b.start_ms)
-            );
-            flashToast(`Added dialogue line #${nextId}`);
-          }}
-          onDeleteSegment={(id) => {
-            setSegments((prev) => prev.filter((s) => s.id !== id));
-            flashToast(`Deleted dialogue line #${id}`);
-          }}
-          onPlaySegmentVoice={(seg) => {
-            void handleSynthesizePreview(
-              `seg-${seg.id}`,
-              seg.translated_text || seg.source_text,
-              seg.voice || selectedVoice
-            );
-          }}
-          onUndo={() => {
-            const prevSnap = scriptHistoryPast[scriptHistoryPast.length - 1];
-            if (prevSnap) {
-              setScriptHistoryPast((h) => h.slice(0, -1));
-              setScriptHistoryFuture((f) => [recapSegments, ...f.slice(0, 19)]);
-              setRecapSegments(prevSnap);
-              flashToast('Undo');
-            }
-          }}
-          onRedo={() => {
-            const nextSnap = scriptHistoryFuture[0];
-            if (nextSnap) {
-              setScriptHistoryFuture((f) => f.slice(1));
-              setScriptHistoryPast((h) => [...h.slice(-19), recapSegments]);
-              setRecapSegments(nextSnap);
-              flashToast('Redo');
-            }
-          }}
-          canUndo={scriptHistoryPast.length > 0}
-          canRedo={scriptHistoryFuture.length > 0}
-        />
-      ) : (
-      <>
-      {/* 1. Clean Top Studio Header (Matches CutTool Video Editor 1:1) */}
+      {/* 1. Clean Unified Top Studio Header (Obsidian-Aurora Style — Recap + Male/Female Dub Combined!) */}
       <header className="editor-topbar editor-topbar-aurora" style={{ height: 54, padding: '0 14px', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)', alignItems: 'center', gap: 10, flexShrink: 0 }}>
         <div className="editor-topbar-left" style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, justifySelf: 'start' }}>
           <CutToolLogo size={26} glow={false} />
@@ -2970,21 +2855,22 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         </div>
 
         <div className="editor-topbar-center" style={{ display: 'flex', alignItems: 'center', gap: 6, justifySelf: 'center' }}>
-          <div className="pill-tabs">
-            <button
-              type="button"
-              className="pill-tab active"
-              onClick={() => setWorkMode('recap')}
-            >
-              <Sparkles size={13} /> AI Story Recap
-            </button>
-            <button
-              type="button"
-              className="pill-tab"
-              onClick={() => setWorkMode('dubbing')}
-            >
-              <Mic size={13} /> Auto Dub
-            </button>
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 7,
+              padding: '5px 12px',
+              borderRadius: 999,
+              background: 'rgba(154, 242, 193, 0.1)',
+              border: '1px solid rgba(154, 242, 193, 0.28)',
+              fontSize: 12,
+              fontWeight: 700,
+              color: '#9AF2C1',
+            }}
+          >
+            <Sparkles size={13} />
+            <span>KhmerDrama AI Studio · Recap &amp; Male/Female Dub</span>
           </div>
         </div>
 
@@ -3625,14 +3511,44 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     </button>
                   </div>
 
+                  {isAutoDubRunning && autoDubStatusText && (
+                    <div style={{ padding: '6px 8px', borderRadius: 7, background: 'rgba(154,242,193,0.1)', border: '1px solid rgba(154,242,193,0.28)', fontSize: 10.5, color: '#9AF2C1' }}>
+                      {autoDubStatusText}
+                    </div>
+                  )}
+
+                  {/* Male / Female / Suggested Filter Strip */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
+                    {([
+                      { id: 'all', label: `All (${segments.length})` },
+                      { id: 'suggested', label: `Sugg (${segments.filter((s) => s.voiceSuggested).length})` },
+                      { id: 'male', label: 'Male' },
+                      { id: 'female', label: 'Female' },
+                    ] as const).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        className={`kd-dur-pill${subVoiceFilter === f.id ? ' active' : ''}`}
+                        style={{ fontSize: 9.5, padding: '4px 2px' }}
+                        onClick={() => setSubVoiceFilter(f.id)}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+
                   {segments
                     .filter((s) => {
+                      if (subVoiceFilter === 'suggested' && !s.voiceSuggested) return false;
+                      if (subVoiceFilter === 'male' && (s.voice || '').toLowerCase().includes('sreymom')) return false;
+                      if (subVoiceFilter === 'female' && !(s.voice || '').toLowerCase().includes('sreymom')) return false;
                       const q = subSearch.trim().toLowerCase();
                       return !q || s.source_text.toLowerCase().includes(q) || s.translated_text.toLowerCase().includes(q);
                     })
                     .map((seg) => {
                       const fit = computeAudioDurationFit(seg.end_ms - seg.start_ms, Math.max(1000, seg.translated_text.length * 65));
                       const isSubSelected = selectedSubIds.includes(seg.id);
+                      const isFemale = (seg.voice || '').toLowerCase().includes('sreymom');
                       return (
                         <div
                           key={seg.id}
@@ -3659,8 +3575,23 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                                 }}
                               />
                               #{seg.id} · {formatClockShort(seg.start_ms)}
+                              {seg.voiceSuggested && (
+                                <span
+                                  title={seg.speakerEvidence || 'Suggested gender — confirm Male or Female'}
+                                  style={{
+                                    fontSize: 8.5,
+                                    padding: '1px 4px',
+                                    borderRadius: 4,
+                                    background: 'rgba(245, 158, 11, 0.18)',
+                                    border: '1px solid rgba(245, 158, 11, 0.45)',
+                                    color: '#FCD34D',
+                                  }}
+                                >
+                                  Suggested
+                                </span>
+                              )}
                             </label>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                               <span style={{ color: seg.status === 'valid' ? '#8DE9B8' : '#F4C56B' }}>
                                 {seg.status === 'valid' ? '✓' : '⚠'} {fit.atempo}x
                               </span>
@@ -3693,6 +3624,72 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                               );
                             }}
                           />
+                          {/* Male (Piseth) / Female (Sreymom) Voice Selector + Audition Play */}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                            <select
+                              className={`sd-voice-select ${isFemale ? 'female' : 'male'}`}
+                              value={isFemale ? 'km-KH-SreymomNeural' : 'km-KH-PisethNeural'}
+                              title={seg.speakerEvidence || 'Select Male (Piseth) or Female (Sreymom)'}
+                              onChange={(e) => {
+                                const nextVoice = e.target.value;
+                                const nextFemale = nextVoice.includes('Sreymom');
+                                setSegments((prev) =>
+                                  prev.map((it) =>
+                                    it.id === seg.id
+                                      ? {
+                                          ...it,
+                                          voice: nextVoice,
+                                          gender: nextFemale ? 'female' : 'male',
+                                          speaker: nextFemale ? 'Sreymom' : 'Piseth',
+                                          voiceSuggested: false,
+                                          voiceConfidence: 1,
+                                          speakerEvidence: 'Confirmed by user',
+                                        }
+                                      : it
+                                  )
+                                );
+                                if (seg.translated_text.trim()) {
+                                  void apiPost<{ data: { audioUrl: string } }>('/api/drama/tts', {
+                                    text: seg.translated_text.trim(),
+                                    voice: nextVoice,
+                                    rate: directorPlan.ratePercent,
+                                  })
+                                    .then((r) => {
+                                      if (r.data?.audioUrl) {
+                                        setSegmentAudioMap((prev) => ({
+                                          ...prev,
+                                          [seg.id]: `${API_BASE_URL}${r.data.audioUrl}`,
+                                        }));
+                                      }
+                                    })
+                                    .catch(() => {});
+                                }
+                              }}
+                            >
+                              <option value="km-KH-PisethNeural">
+                                {seg.voiceSuggested && !isFemale ? '♂ Piseth?' : '♂ Piseth (Male)'}
+                              </option>
+                              <option value="km-KH-SreymomNeural">
+                                {seg.voiceSuggested && isFemale ? '♀ Sreymom?' : '♀ Sreymom (Female)'}
+                              </option>
+                            </select>
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              style={{ width: 24, height: 24, borderRadius: 6, background: 'rgba(255,255,255,0.06)' }}
+                              disabled={ttsLoadingId === `seg-${seg.id}` || !seg.translated_text.trim()}
+                              onClick={() =>
+                                void handleSynthesizePreview(
+                                  `seg-${seg.id}`,
+                                  seg.translated_text || seg.source_text,
+                                  seg.voice || selectedVoice
+                                )
+                              }
+                              title="Play Khmer voice for this line"
+                            >
+                              {ttsLoadingId === `seg-${seg.id}` ? <Loader2 size={11} className="spin" /> : <Play size={11} />}
+                            </button>
+                          </div>
                         </div>
                       );
                     })}
@@ -3969,12 +3966,25 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
               )}
               <button
                 type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={!videoFileUrl || isAutoDubRunning || isRunningPipeline}
+                onClick={() => {
+                  setLeftTab('subtitles');
+                  void handleRunOneClickAutoDub();
+                }}
+                title="1-Click Auto Dub: Backing SFX Vocal Cut + Chinese ASR + Khmer Translate + Male/Female Voices"
+              >
+                {isAutoDubRunning ? <Loader2 size={13} className="spin" /> : <Mic size={13} color="#9AF2C1" />}
+                {isAutoDubRunning ? 'Auto Dubbing…' : 'Auto Dub'}
+              </button>
+              <button
+                type="button"
                 className="btn btn-primary btn-sm"
-                disabled={isRunningPipeline}
-                onClick={() => void (workMode === 'recap' ? handleRunFullRecapPipeline() : handleTranslateAllSubtitles())}
+                disabled={isRunningPipeline || isAutoDubRunning}
+                onClick={() => void handleRunFullRecapPipeline()}
               >
                 {isRunningPipeline ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />}
-                {isRunningPipeline ? 'Running…' : workMode === 'recap' ? 'Generate Recap' : 'Translate Dubbing'}
+                {isRunningPipeline ? 'Running…' : 'Generate Recap'}
               </button>
             </div>
           </div>
@@ -4599,6 +4609,20 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                           Mute (0%)
                         </button>
                       </div>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ width: '100%', marginTop: 5, fontSize: 10 }}
+                        disabled={!videoFileUrl || isExtractingBacking}
+                        onClick={() => void handleExtractBackingTrack()}
+                      >
+                        {isExtractingBacking ? (
+                          <Loader2 size={11} className="spin" />
+                        ) : (
+                          <Volume2 size={11} color="#9AF2C1" />
+                        )}
+                        {backingAudioUrl ? 'Vocal-Cut SFX Backing ✓ Ready (Re-Extract)' : 'Extract Vocal-Cut SFX Backing Track'}
+                      </button>
                     </div>
                   </div>
 
@@ -5564,8 +5588,6 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           </div>
         </div>
       </div>
-      </>
-      )}
 
       {/* Custom AI Settings Modal (API Keys, Models, ASR, Voice, Video & Export Defaults) */}
       <AiSettingsModal
@@ -5743,66 +5765,31 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 </div>
               </div>
             )}
-            {hasStaleRequiredSteps && workMode === 'recap' && (
+            {hasStaleRequiredSteps && (
               <div style={{ padding: '8px 10px', borderRadius: 9, background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.35)', color: '#FDE68A', fontSize: 11 }}>
                 <strong>Recap export blocked — STALE artifacts detected:</strong> Re-run stale pipeline steps so final Recap MP4 uses fresh narration, scenes, and mixed audio.
               </div>
             )}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '7px 10px', borderRadius: 8, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', fontSize: 11 }}>
-              <span style={{ color: 'var(--text-secondary)' }}>Active Studio Mode</span>
-              <span style={{ fontWeight: 700, color: workMode === 'dubbing' ? '#C4B5FD' : '#9AF2C1' }}>
-                {workMode === 'dubbing'
-                  ? 'AI Dubbing (Full Video + Character Voices)'
-                  : 'AI Story Recap (Cut Scenes + Narrator)'}
-              </span>
-            </div>
-            {workMode === 'dubbing' ? (
-              <>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={isRenderingMp4 || isExportingVideo || !videoFileUrl || !segments.some((s) => s.translated_text.trim().length > 0)}
-                  onClick={() => void handleRenderRealDubbingMp4()}
-                >
-                  {isRenderingMp4 ? <Loader2 size={15} className="spin" /> : <Download size={15} />}
-                  {isRenderingMp4
-                    ? 'Rendering AI Dubbing MP4 (Character Voices + Timestamps)…'
-                    : `Render AI Dubbing MP4 (${exportResolution} · Full Video + Character Voices)`}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={hasStaleRequiredSteps || isRenderingMp4 || isExportingVideo || (!videoFileUrl && recapSegments.length === 0)}
-                  onClick={() => void handleRenderRealMp4()}
-                >
-                  <Film size={15} />
-                  {`Render AI Story Recap MP4 (${exportResolution} · Cut Scenes + Narrator)`}
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={hasStaleRequiredSteps || isRenderingMp4 || isExportingVideo || (!videoFileUrl && recapSegments.length === 0)}
-                  onClick={() => void handleRenderRealMp4()}
-                >
-                  {isRenderingMp4 ? <Loader2 size={15} className="spin" /> : <Download size={15} />}
-                  {isRenderingMp4
-                    ? 'Rendering AI Story Recap MP4 with FFmpeg + Khmer Voice…'
-                    : `Render AI Story Recap MP4 (${exportResolution} · Cut Scenes + Narrator)`}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={isRenderingMp4 || isExportingVideo || !videoFileUrl || !segments.some((s) => s.translated_text.trim().length > 0)}
-                  onClick={() => void handleRenderRealDubbingMp4()}
-                >
-                  <Mic size={15} />
-                  {`Render AI Dubbing MP4 (${exportResolution} · Full Video + Character Voices)`}
-                </button>
-              </>
-            )}
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={hasStaleRequiredSteps || isRenderingMp4 || isExportingVideo || (!videoFileUrl && recapSegments.length === 0)}
+              onClick={() => void handleRenderRealMp4()}
+            >
+              {isRenderingMp4 ? <Loader2 size={15} className="spin" /> : <Download size={15} />}
+              {isRenderingMp4
+                ? 'Rendering AI Story Recap MP4 with FFmpeg + Khmer Voice…'
+                : `Render AI Story Recap MP4 (${exportResolution} · Cut Scenes + Narrator)`}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={isRenderingMp4 || isExportingVideo || !videoFileUrl || !segments.some((s) => s.translated_text.trim().length > 0)}
+              onClick={() => void handleRenderRealDubbingMp4()}
+            >
+              <Mic size={15} />
+              {`Render AI Dubbing MP4 (${exportResolution} · Male/Female Voices + SFX)`}
+            </button>
             {lastRenderedMp4 && (
               <div style={{ padding: 10, borderRadius: 10, background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.35)', fontSize: 11.5, display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <div style={{ fontWeight: 700, color: '#8DE9B8', wordBreak: 'break-all' }}>
