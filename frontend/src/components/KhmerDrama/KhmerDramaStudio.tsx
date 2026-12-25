@@ -1423,6 +1423,28 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         if (typeof art.data?.globalStorySummary === 'string') {
           setGlobalStorySummary(art.data.globalStorySummary);
         }
+        if (Array.isArray(art.data?.segmentsWithSpeakers)) {
+          const spById = new Map<number, { speaker?: string; voice?: string }>();
+          for (const spSeg of art.data.segmentsWithSpeakers as Array<{
+            id: number;
+            speaker?: string;
+            voice?: string;
+          }>) {
+            spById.set(spSeg.id, { speaker: spSeg.speaker, voice: spSeg.voice });
+          }
+          setSegments((prev) =>
+            prev.map((seg) => {
+              const hit = spById.get(seg.id);
+              return hit
+                ? {
+                    ...seg,
+                    speaker: hit.speaker || seg.speaker,
+                    voice: hit.voice || seg.voice,
+                  }
+                : seg;
+            })
+          );
+        }
         if (typeof art.data?.contentType === 'string') {
           setDetectedContentType(art.data.contentType);
           if (narrationStyle === 'Auto Detect') {

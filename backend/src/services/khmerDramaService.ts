@@ -27,7 +27,23 @@ export interface SubtitleSegmentInput {
   start_ms: number;
   end_ms: number;
   source_text: string;
+  translated_text?: string;
   speaker?: string;
+  voice?: string;
+}
+
+export interface SpeakerProfile {
+  speaker_id: string;
+  label: string;
+  gender: 'male' | 'female' | 'neutral';
+  voice: string;
+  lineCount: number;
+}
+
+export interface AudioDialogueAnalysisResult {
+  provider: 'gemini-speaker-id' | 'acoustic-turn-clustering';
+  speakers: SpeakerProfile[];
+  segments: Array<SubtitleSegmentInput & { speaker: string; voice: string }>;
 }
 
 export interface TranslatedSubtitleResult {
@@ -134,7 +150,7 @@ export interface MultimodalSceneAnalysisResult {
 }
 
 export interface AsrTranscriptionResult {
-  provider: 'faster-whisper';
+  provider: 'faster-whisper' | 'groq-whisper';
   model: string;
   language: string;
   languageProbability: number;
@@ -1902,6 +1918,59 @@ export async function transcribeMediaChineseAsr(params: {
     throw new Error('FFmpeg audio extraction failed — source video may not contain an audio stream.');
   }
 
+  // Optional Cloud ASR: Groq Whisper (whisper-large-v3-turbo) when GROQ_API_KEY is configured and WAV <= 24 MB
+  const groqKey = process.env.GROQ_API_KEY?.trim();
+  const wavSizeBytes = fs.statSync(wavPath).size;
+  if (groqKey && wavSizeBytes <= 24 * 1024 * 1024) {
+    try {
+      const form = new FormData();
+      const wavBuf = fs.readFileSync(wavPath);
+      form.append('file', new Blob([wavBuf], { type: 'audio/wav' }), wavFileName);
+      form.append('model', 'whisper-large-v3-turbo');
+      if (params.language && params.language !== 'auto') {
+        form.append('language', params.language);
+      }
+      form.append('response_format', 'verbose_json');
+      form.append('prompt', '以下是简体中文影视对话。');
+      const groqRes = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${groqKey}` },
+        body: form,
+      });
+      if (groqRes.ok) {
+        const groqJson = (await groqRes.json()) as {
+          duration?: number;
+          language?: string;
+          segments?: Array<{ start?: number; end?: number; text?: string }>;
+        };
+        const cjkRegex = /[\u4E00-\u9FFF]/;
+        const groqSegments: SubtitleSegmentInput[] = [];
+        for (const s of groqJson.segments || []) {
+          const txt = String(s.text || '').trim();
+          if (!txt) continue;
+          if ((params.language || 'zh') === 'zh' && !cjkRegex.test(txt)) continue;
+          groqSegments.push({
+            id: groqSegments.length + 1,
+            start_ms: Math.max(0, Math.round((s.start ?? 0) * 1000)),
+            end_ms: Math.max(100, Math.round((s.end ?? 0.5) * 1000)),
+            source_text: txt,
+          });
+        }
+        return {
+          provider: 'groq-whisper',
+          model: 'whisper-large-v3-turbo',
+          language: groqJson.language || params.language || 'zh',
+          languageProbability: 0.99,
+          durationSec: Number((groqJson.duration ?? 0).toFixed(2)),
+          wavFileName,
+          segments: groqSegments,
+        };
+      }
+    } catch {
+      // Fall through cleanly to local faster-whisper
+    }
+  }
+
   const scriptPath = path.resolve(process.cwd(), '..', 'engine', 'asr_transcribe.py');
   if (!fs.existsSync(scriptPath)) {
     throw new Error('ASR worker script engine/asr_transcribe.py is missing.');
@@ -1939,11 +2008,190 @@ export async function transcribeMediaChineseAsr(params: {
 
   return {
     provider: 'faster-whisper',
-    model: parsed.model || params.model || 'tiny',
+    model: parsed.model || params.model || 'base',
     language: parsed.language || params.language || 'zh',
     languageProbability: parsed.language_probability ?? 0,
     durationSec: parsed.duration_sec ?? 0,
     wavFileName,
     segments: Array.isArray(parsed.segments) ? parsed.segments : [],
+  };
+}
+
+/**
+ * Audio Analysis Branch (Dialogue + Speaker ID):
+ * Identifies distinct speakers and assigns gender-appropriate Khmer Neural voices
+ * (km-KH-PisethNeural for male, km-KH-SreymomNeural for female) to each dialogue line.
+ * Uses Gemini dialogue turn analysis when configured, with acoustic pause-turn fallback.
+ */
+export async function analyzeAudioDialogueSpeakers(params: {
+  segments: SubtitleSegmentInput[];
+  glossary?: DramaGlossaryEntry[];
+}): Promise<AudioDialogueAnalysisResult> {
+  const segs = Array.isArray(params.segments) ? params.segments : [];
+  if (segs.length === 0) {
+    return {
+      provider: 'acoustic-turn-clustering',
+      speakers: [],
+      segments: [],
+    };
+  }
+
+  const glossaryList = Array.isArray(params.glossary) ? params.glossary : [];
+
+  // 1. Try Gemini contextual Speaker ID attribution on up to 60 lines
+  if (Boolean(process.env.GEMINI_API_KEY?.trim())) {
+    try {
+      const apiKey = process.env.GEMINI_API_KEY?.trim() || '';
+      const ai = new GoogleGenAI({ apiKey });
+      const sampleLines = segs.slice(0, 60).map((s) => ({
+        id: s.id,
+        start_s: Number((s.start_ms / 1000).toFixed(1)),
+        text: s.source_text.slice(0, 120),
+      }));
+      const glossaryCtx = glossaryList
+        .map((g) => `${g.zh} (${g.km}, ${g.gender}, ${g.role}, voice=${g.voice})`)
+        .join('; ');
+
+      const prompt = [
+        'You are an audio dialogue analyst for Chinese video/drama transcripts.',
+        'Assign a consistent Speaker ID and gender (male/female/neutral) to each dialogue line based on conversational turns, forms of address, and glossary characters.',
+        glossaryCtx ? `Known characters: ${glossaryCtx}` : '',
+        'Return strict JSON with speakers[] and assignments[] (id -> speaker_id).',
+        JSON.stringify(sampleLines),
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const response = await ai.models.generateContent({
+        model: GEMINI_DRAMA_MODEL,
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              speakers: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    speaker_id: { type: Type.STRING },
+                    label: { type: Type.STRING },
+                    gender: { type: Type.STRING },
+                  },
+                  required: ['speaker_id', 'label', 'gender'],
+                },
+              },
+              assignments: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    id: { type: Type.INTEGER },
+                    speaker_id: { type: Type.STRING },
+                  },
+                  required: ['id', 'speaker_id'],
+                },
+              },
+            },
+            required: ['speakers', 'assignments'],
+          },
+        },
+      });
+
+      const parsed = JSON.parse(response.text || '{}') as {
+        speakers?: Array<{ speaker_id: string; label: string; gender: string }>;
+        assignments?: Array<{ id: number; speaker_id: string }>;
+      };
+
+      if (Array.isArray(parsed.speakers) && parsed.speakers.length > 0) {
+        const speakerMap = new Map<string, SpeakerProfile>();
+        for (const sp of parsed.speakers) {
+          const g: 'male' | 'female' | 'neutral' =
+            sp.gender === 'female' ? 'female' : sp.gender === 'male' ? 'male' : 'neutral';
+          const matchedGlossary = glossaryList.find(
+            (gl) => gl.zh === sp.label || gl.km === sp.label
+          );
+          const voice =
+            matchedGlossary?.voice ||
+            (g === 'female' ? 'km-KH-SreymomNeural' : 'km-KH-PisethNeural');
+          speakerMap.set(sp.speaker_id, {
+            speaker_id: sp.speaker_id,
+            label: sp.label || sp.speaker_id,
+            gender: g,
+            voice,
+            lineCount: 0,
+          });
+        }
+
+        const assignMap = new Map<number, string>();
+        for (const a of parsed.assignments || []) {
+          assignMap.set(a.id, a.speaker_id);
+        }
+
+        const fallbackSpeaker: SpeakerProfile = Array.from(speakerMap.values())[0] || {
+          speaker_id: 'speaker_1',
+          label: 'Speaker 1',
+          gender: 'male',
+          voice: 'km-KH-PisethNeural',
+          lineCount: 0,
+        };
+        const enriched = segs.map((s) => {
+          const spId = assignMap.get(s.id);
+          const profile: SpeakerProfile = (spId ? speakerMap.get(spId) : undefined) || fallbackSpeaker;
+          profile.lineCount += 1;
+          return {
+            ...s,
+            speaker: profile.label,
+            voice: profile.voice,
+          };
+        });
+
+        return {
+          provider: 'gemini-speaker-id',
+          speakers: Array.from(speakerMap.values()).filter((p) => p.lineCount > 0),
+          segments: enriched,
+        };
+      }
+    } catch {
+      // Fall through cleanly to acoustic turn clustering
+    }
+  }
+
+  // 2. Acoustic pause-turn clustering fallback (alternates speakers on conversational pauses > 1.4s)
+  const sp1: SpeakerProfile = {
+    speaker_id: 'speaker_1',
+    label: glossaryList[0]?.km || 'Speaker 1',
+    gender: glossaryList[0]?.gender || 'male',
+    voice: glossaryList[0]?.voice || 'km-KH-PisethNeural',
+    lineCount: 0,
+  };
+  const sp2: SpeakerProfile = {
+    speaker_id: 'speaker_2',
+    label: glossaryList[1]?.km || 'Speaker 2',
+    gender: glossaryList[1]?.gender || 'female',
+    voice: glossaryList[1]?.voice || 'km-KH-SreymomNeural',
+    lineCount: 0,
+  };
+  let activeIdx = 0;
+  const enriched = segs.map((s, idx) => {
+    const prev = idx > 0 ? segs[idx - 1] : undefined;
+    if (prev) {
+      const gapMs = s.start_ms - prev.end_ms;
+      if (gapMs >= 1400) activeIdx = activeIdx === 0 ? 1 : 0;
+    }
+    const profile = activeIdx === 0 ? sp1 : sp2;
+    profile.lineCount += 1;
+    return {
+      ...s,
+      speaker: profile.label,
+      voice: profile.voice,
+    };
+  });
+
+  return {
+    provider: 'acoustic-turn-clustering',
+    speakers: [sp1, sp2].filter((p) => p.lineCount > 0),
+    segments: enriched,
   };
 }

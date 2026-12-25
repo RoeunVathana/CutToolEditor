@@ -5,6 +5,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { getMediaUploadDir } from '../routes/mediaRoutes';
 import {
+  analyzeAudioDialogueSpeakers,
   analyzeScenesMultimodalWithGemini,
   generateStoryRecapPlan,
   getDramaTtsDir,
@@ -346,50 +347,94 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
   }
 
   if (req.step === 3) {
-    // 03. Multimodal AI Scene Analysis + Content Classification -> scenes.json + characters.json
+    // 03. Parallel Dual-Branch Analysis:
+    //   Branch A: Audio Analysis (Dialogue + Speaker ID + Khmer Character Voices)
+    //   Branch B: Visual Analysis (Frames + Scene Detection + Gemini Context Understanding)
     const srcUrl = req.sourceVideoUrl || '';
     if (!srcUrl) {
       throw new Error('Step 03 depends on Step 01: import a video first.');
     }
     let transcriptSegs: SubtitleSegmentInput[] = Array.isArray(req.segments) ? req.segments : [];
-    if (transcriptSegs.length === 0 && fs.existsSync(path.join(dir, 'transcript.json'))) {
-      const tr = JSON.parse(fs.readFileSync(path.join(dir, 'transcript.json'), 'utf8')) as {
-        segments?: SubtitleSegmentInput[];
-      };
-      if (Array.isArray(tr.segments)) transcriptSegs = tr.segments;
+    const transcriptPath = path.join(dir, 'transcript.json');
+    let rawTranscriptDoc: Record<string, unknown> | null = null;
+    if (fs.existsSync(transcriptPath)) {
+      try {
+        rawTranscriptDoc = JSON.parse(fs.readFileSync(transcriptPath, 'utf8')) as Record<
+          string,
+          unknown
+        >;
+        if (transcriptSegs.length === 0 && Array.isArray(rawTranscriptDoc.segments)) {
+          transcriptSegs = rawTranscriptDoc.segments as SubtitleSegmentInput[];
+        }
+      } catch {
+        rawTranscriptDoc = null;
+      }
     }
 
-    const sceneRes = await analyzeScenesMultimodalWithGemini({
-      mediaUrl: srcUrl,
-      segments: transcriptSegs,
-      maxScenes: 6,
-    });
+    const [audioAnalysis, sceneRes] = await Promise.all([
+      analyzeAudioDialogueSpeakers({
+        segments: transcriptSegs,
+        glossary: Array.isArray(req.glossary) ? req.glossary : [],
+      }),
+      analyzeScenesMultimodalWithGemini({
+        mediaUrl: srcUrl,
+        segments: transcriptSegs,
+        maxScenes: 6,
+      }),
+    ]);
+
+    // Persist speaker-attributed segments back into transcript.json so AI Dubbing uses per-character voices
+    if (audioAnalysis.segments.length > 0 && rawTranscriptDoc) {
+      writeJsonAtomic(transcriptPath, {
+        ...rawTranscriptDoc,
+        speakers: audioAnalysis.speakers,
+        speakerProvider: audioAnalysis.provider,
+        segments: audioAnalysis.segments,
+      });
+    }
+
     const mergedChars = [
       ...sceneRes.characters,
+      ...audioAnalysis.speakers.map((sp) => ({
+        name: sp.label,
+        role: `${sp.gender} (${sp.lineCount} lines)`,
+        description: `Assigned Khmer Voice: ${sp.voice}`,
+      })),
       ...(Array.isArray(req.glossary)
         ? req.glossary.map((g) => ({ name: g.km || g.zh, role: g.role, description: g.notes || '' }))
         : []),
     ];
+    writeJsonAtomic(path.join(dir, 'audio_analysis.json'), audioAnalysis);
     writeJsonAtomic(path.join(dir, 'scenes.json'), sceneRes);
     writeJsonAtomic(path.join(dir, 'characters.json'), {
       contentType: sceneRes.contentType,
       recommendedStyle: sceneRes.recommendedStyle,
+      speakers: audioAnalysis.speakers,
       characters: mergedChars,
       updatedAt: now,
     });
     const art: PipelineStepArtifact = {
       step: 3,
       status: 'completed',
-      artifactVersionId: makeVersionId(3, `${sceneRes.contentType}|${sceneRes.scenes.length}`),
-      provider: sceneRes.visualProvider,
+      artifactVersionId: makeVersionId(
+        3,
+        `${sceneRes.contentType}|${sceneRes.scenes.length}|${audioAnalysis.speakers.length}`
+      ),
+      provider: `${audioAnalysis.provider} + ${sceneRes.visualProvider}`,
       model: sceneRes.visualProvider === 'gemini-multimodal' ? geminiModelName : 'ffmpeg-scene',
-      outputFiles: ['scenes.json', 'characters.json'],
-      outputUrls: [`${urlBase}/scenes.json`, `${urlBase}/characters.json`],
-      summary: `${sceneRes.visualProvider}: ${sceneRes.scenes.length} scenes · type="${sceneRes.contentType}" · style="${sceneRes.recommendedStyle}"`,
+      outputFiles: ['audio_analysis.json', 'scenes.json', 'characters.json'],
+      outputUrls: [
+        `${urlBase}/audio_analysis.json`,
+        `${urlBase}/scenes.json`,
+        `${urlBase}/characters.json`,
+      ],
+      summary: `${audioAnalysis.speakers.length} speakers (${audioAnalysis.provider}) + ${sceneRes.scenes.length} visual scenes (${sceneRes.visualProvider}) · type="${sceneRes.contentType}"`,
       durationMs: elapsedMs(),
       updatedAt: now,
       data: {
         scenes: sceneRes.scenes,
+        speakers: audioAnalysis.speakers,
+        segmentsWithSpeakers: audioAnalysis.segments,
         method: sceneRes.method,
         contentType: sceneRes.contentType,
         recommendedStyle: sceneRes.recommendedStyle,
