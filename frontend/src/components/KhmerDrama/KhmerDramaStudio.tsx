@@ -2304,6 +2304,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         title: `${projectTitle}-dubbed`,
         sourceVideoUrl: serverVideoUrl,
         dubSegments,
+        burnCaptions: dubSegments.map((s) => ({
+          startSec: Number((s.start_ms / 1000).toFixed(2)),
+          endSec: Number((Math.max(s.end_ms, s.start_ms + 800) / 1000).toFixed(2)),
+          text: s.translated_text,
+        })),
         chineseTextRemoval: {
           mode: chineseRemoveMode,
           bottomPct: chineseRemoveBottomPct,
@@ -2661,15 +2666,16 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     }
     setIsAutoDubRunning(true);
     try {
-      // 1. Extract vocal-cut SFX/BGM backing track + real decoded PCM waveform
-      setAutoDubStatusText('1/4 Extracting vocal-cut SFX & BGM backing track + PCM waveform…');
+      // 1/5 Extract vocal-cut SFX/BGM backing track
+      setAutoDubStatusText('1/5 Extracting vocal-cut SFX & BGM backing track…');
       await handleExtractBackingTrack(videoFileUrl, true);
 
-      // 2. Transcribe Chinese speech with Gemini Multimodal Audio / Whisper ASR
-      setAutoDubStatusText('2/4 Transcribing Mandarin dialogue with AI Speech Recognition…');
-      const step2Res = await apiPost<{
-        data: {
-          artifact: {
+      // 2/5 Transcribe Chinese speech (reusing existing lines if already transcribed!)
+      let workingSegs: DramaSubtitleSegment[] = segments.filter((s) => s.source_text.trim().length > 0);
+      if (workingSegs.length === 0) {
+        setAutoDubStatusText('2/5 Transcribing Mandarin dialogue with AI Speech Recognition…');
+        const step2Res = await apiPost<{
+          data: {
             data?: {
               asr?: {
                 segments?: Array<{
@@ -2677,74 +2683,185 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   start_ms: number;
                   end_ms: number;
                   source_text: string;
+                  translated_text?: string;
                   speaker?: string;
                 }>;
               };
             };
           };
-        };
-      }>('/api/drama/pipeline/step', {
-        projectId: pipelineProjectId,
-        step: 2,
-        title: projectTitle,
-        sourceVideoUrl: videoFileUrl,
-        glossary,
-      });
+        }>('/api/drama/pipeline/step', {
+          projectId: pipelineProjectId,
+          step: 2,
+          title: projectTitle,
+          sourceVideoUrl: videoFileUrl,
+          glossary,
+        });
 
-      const asrSegs = step2Res.data?.artifact?.data?.asr?.segments || [];
-      let workingSegs: DramaSubtitleSegment[] =
-        asrSegs.length > 0
-          ? asrSegs.map((s) => ({
-              id: s.id,
-              start_ms: s.start_ms,
-              end_ms: s.end_ms,
-              source_text: s.source_text,
-              translated_text: '',
-              speaker: s.speaker || 'Speaker 1',
-              voice: 'km-KH-PisethNeural',
-              status: 'pending' as const,
-              warnings: [],
-            }))
-          : segments;
+        const asrSegs = step2Res.data?.data?.asr?.segments || [];
+        workingSegs = asrSegs.map((s) => ({
+          id: s.id,
+          start_ms: s.start_ms,
+          end_ms: s.end_ms,
+          source_text: s.source_text,
+          translated_text: s.translated_text || '',
+          speaker: s.speaker || 'Speaker 1',
+          voice: 'km-KH-PisethNeural',
+          status: (s.translated_text ? 'valid' : 'pending') as 'valid' | 'pending',
+          warnings: [],
+        }));
+      }
 
       if (workingSegs.length === 0) {
         throw new Error('No spoken dialogue detected in this video.');
       }
       setSegments(workingSegs);
 
-      // 3. Translate every Chinese line into natural conversational Khmer (Zero-Drift timestamps)
-      setAutoDubStatusText(`3/4 Translating ${workingSegs.length} Chinese lines into natural Khmer…`);
-      const trRes = await apiPost<{
+      // 3/5 Translate every Chinese line into natural conversational Khmer (Zero-Drift timestamps)
+      const needsTranslation = workingSegs.some((s) => !s.translated_text.trim());
+      if (needsTranslation) {
+        setAutoDubStatusText(`3/5 Translating ${workingSegs.length} Chinese lines into natural Khmer…`);
+        const trRes = await apiPost<{
+          data: {
+            translations: Array<{ id: number; translated_text: string }>;
+            provider: string;
+          };
+        }>('/api/drama/translate', {
+          segments: workingSegs.map((s) => ({
+            id: s.id,
+            start_ms: s.start_ms,
+            end_ms: s.end_ms,
+            source_text: s.source_text,
+            speaker: s.speaker,
+          })),
+          glossary,
+        });
+
+        if (Array.isArray(trRes.data?.translations)) {
+          const trMap = new Map(trRes.data.translations.map((t) => [t.id, t.translated_text]));
+          workingSegs = workingSegs.map((s) => {
+            const km = trMap.get(s.id) || s.translated_text;
+            return {
+              ...s,
+              translated_text: km,
+              status: km.trim() ? ('valid' as const) : ('needs_review' as const),
+            };
+          });
+          setSegments(workingSegs);
+        }
+      }
+
+      // 4/5 Multimodal Scene + Audio Male/Female Voice Casting (Piseth / Sreymom) + Edge-TTS Synthesis
+      setAutoDubStatusText(`4/5 Detecting Male/Female speakers & generating ${workingSegs.length} Khmer voices…`);
+      const voiceRes = await apiPost<{
         data: {
-          translations: Array<{ id: number; translated_text: string }>;
           provider: string;
+          synthesizedCount: number;
+          totalCount: number;
+          maleCount?: number;
+          femaleCount?: number;
+          suggestedCount?: number;
+          items: Array<{
+            id: number;
+            speaker: string;
+            voice: string;
+            gender?: 'male' | 'female';
+            confidence?: number;
+            suggested?: boolean;
+            evidence?: string;
+            audioUrl?: string;
+          }>;
         };
-      }>('/api/drama/translate', {
+      }>('/api/drama/auto-voices', {
+        sourceVideoUrl: videoFileUrl,
         segments: workingSegs.map((s) => ({
           id: s.id,
           start_ms: s.start_ms,
           end_ms: s.end_ms,
           source_text: s.source_text,
+          translated_text: s.translated_text,
           speaker: s.speaker,
+          voice: s.voice,
         })),
         glossary,
+        rate: directorPlan.ratePercent,
+        assignSpeakers: true,
       });
 
-      if (Array.isArray(trRes.data?.translations)) {
-        const trMap = new Map(trRes.data.translations.map((t) => [t.id, t.translated_text]));
-        workingSegs = workingSegs.map((s) => ({
-          ...s,
-          translated_text: trMap.get(s.id) || s.translated_text,
-        }));
+      if (voiceRes.data?.items) {
+        const byId = new Map(voiceRes.data.items.map((it) => [it.id, it]));
+        workingSegs = workingSegs.map((s) => {
+          const m = byId.get(s.id);
+          return m
+            ? {
+                ...s,
+                speaker: m.speaker,
+                voice: m.voice,
+                gender: m.gender,
+                voiceConfidence: m.confidence,
+                voiceSuggested: m.suggested,
+                speakerEvidence: m.evidence,
+              }
+            : s;
+        });
         setSegments(workingSegs);
+        const nextAudio: Record<number, string> = {};
+        for (const it of voiceRes.data.items) {
+          if (it.audioUrl) nextAudio[it.id] = `${API_BASE_URL}${it.audioUrl}`;
+        }
+        setSegmentAudioMap((prev) => ({ ...prev, ...nextAudio }));
       }
 
-      // 4. Auto-assign male/female speakers (Piseth/Sreymom) & synthesize all Edge-TTS voices
-      setAutoDubStatusText(`4/4 Generating Khmer character voices (${workingSegs.length} lines)…`);
-      await handleRunAutoVoice(workingSegs);
+      // 5/5 Render Real Timestamp-Synced Khmer-Dubbed MP4 (Male/Female Voices + Vocal-Cut SFX + Khmer Captions!)
+      setAutoDubStatusText(
+        `5/5 Rendering Khmer AI Dubbed MP4 (${voiceRes.data?.maleCount ?? 0}♂ / ${voiceRes.data?.femaleCount ?? 0}♀ + SFX Backing)…`
+      );
+      const dubRes = await apiPost<{ data: RenderedMp4Info }>('/api/drama/render-dubbing-mp4', {
+        title: `${projectTitle}-autodub`,
+        sourceVideoUrl: videoFileUrl,
+        dubSegments: workingSegs
+          .filter((s) => s.translated_text.trim().length > 0)
+          .map((s) => ({
+            id: s.id,
+            start_ms: s.start_ms,
+            end_ms: s.end_ms,
+            translated_text: s.translated_text.trim(),
+            voice: s.voice || 'km-KH-PisethNeural',
+          })),
+        burnCaptions: workingSegs
+          .filter((s) => s.translated_text.trim().length > 0)
+          .map((s) => ({
+            startSec: Number((s.start_ms / 1000).toFixed(2)),
+            endSec: Number((Math.max(s.end_ms, s.start_ms + 800) / 1000).toFixed(2)),
+            text: s.translated_text.trim(),
+          })),
+        chineseTextRemoval: {
+          mode: chineseRemoveMode,
+          bottomPct: chineseRemoveBottomPct,
+          topPct: chineseRemoveTopPct,
+        },
+        renderStyle,
+        aspectRatio,
+        resolution: exportResolution,
+        bgmDuckPercent,
+        sourceAudioMode,
+      });
 
-      appendLog(`Auto Dub finished: ${workingSegs.length} Khmer dubbed lines + SFX backing track ready.`);
-      flashToast(`Auto Dub complete (${workingSegs.length} lines) — Khmer preview ready!`);
+      if (dubRes.data?.downloadUrl) {
+        setLastRenderedMp4(dubRes.data);
+        setPreviewVideoUrl(`${API_BASE_URL}${dubRes.data.downloadUrl}?t=${Date.now()}`);
+        setPreviewModeSource('recap');
+        if (dubRes.data.probe?.durationSec) {
+          setRecapDurationMs(Math.round(dubRes.data.probe.durationSec * 1000));
+        }
+        appendLog(
+          `Auto Dub MP4 ready: "${dubRes.data.fileName}" (${(dubRes.data.sizeBytes / 1024 / 1024).toFixed(2)} MB · ${voiceRes.data?.maleCount ?? 0}♂ / ${voiceRes.data?.femaleCount ?? 0}♀ + SFX Backing).`
+        );
+        flashToast(
+          `Auto Dub MP4 Ready (${voiceRes.data?.maleCount ?? 0}♂ / ${voiceRes.data?.femaleCount ?? 0}♀ · ${(dubRes.data.sizeBytes / 1024 / 1024).toFixed(1)} MB) — Press Play or Export!`
+        );
+      } else {
+        flashToast(`Auto Dub complete (${workingSegs.length} lines) — ready to preview!`);
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Auto Dub failed.';
       appendLog(`Auto Dub error: ${msg}`);

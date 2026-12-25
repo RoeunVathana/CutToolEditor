@@ -2582,6 +2582,7 @@ export async function renderKhmerDubbingMp4(params: {
     translated_text: string;
     voice?: string;
   }>;
+  burnCaptions?: Array<{ startSec: number; endSec: number; text: string }>;
   chineseTextRemoval?: ChineseTextRemovalConfig;
   renderStyle?: RenderVisualStyle;
   aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
@@ -2599,7 +2600,7 @@ export async function renderKhmerDubbingMp4(params: {
   }
   const validLines = (params.dubSegments || [])
     .filter((s) => (s.translated_text || '').trim().length > 0)
-    .slice(0, 30);
+    .slice(0, 400);
   if (validLines.length === 0) {
     throw new Error('No translated Khmer dialogue lines available for AI Dubbing.');
   }
@@ -2611,41 +2612,48 @@ export async function renderKhmerDubbingMp4(params: {
   const bgmGain =
     sourceAudioMode === 'muted'
       ? 0
-      : Math.max(0, Math.min(1, (params.bgmDuckPercent ?? 30) / 100));
+      : Math.max(0, Math.min(1, (params.bgmDuckPercent ?? 35) / 100));
   const sourceProbe = await probeMediaWithFfmpeg(sourceVideoPath);
   const includeSourceAudio = Boolean(sourceProbe.hasAudio && bgmGain > 0.005);
 
   const ttsDir = getDramaTtsDir();
   const exportsDir = getDramaExportsDir();
 
-  // Synthesize each character line in its assigned voice & measure real audio duration
+  // Synthesize every Male/Female character line in 4x parallel & measure real duration for tempo fit
   const preparedLines: Array<{
     filePath: string;
     startMs: number;
     atempo: number;
-  }> = [];
+  }> = new Array(validLines.length);
 
-  for (const line of validLines) {
-    const tts = await synthesizeKhmerVoice({
-      text: line.translated_text,
-      voice: line.voice || 'km-KH-PisethNeural',
-    });
-    const fullPath = path.join(ttsDir, tts.fileName);
-    const slotSec = Math.max(0.8, (line.end_ms - line.start_ms) / 1000);
-    let actualSec = slotSec;
-    try {
-      const p = await probeMediaWithFfmpeg(fullPath);
-      if (p.durationSec > 0.2) actualSec = p.durationSec;
-    } catch {
-      // keep slotSec
-    }
-    const atempo = actualSec > slotSec ? Math.min(1.5, Number((actualSec / slotSec).toFixed(2))) : 1;
-    preparedLines.push({
-      filePath: fullPath,
-      startMs: Math.max(0, Math.round(line.start_ms)),
-      atempo,
-    });
-  }
+  let lineCur = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(4, validLines.length) }, async () => {
+      while (lineCur < validLines.length) {
+        const idx = lineCur++;
+        const line = validLines[idx]!;
+        const tts = await synthesizeKhmerVoice({
+          text: line.translated_text,
+          voice: line.voice || 'km-KH-PisethNeural',
+        });
+        const fullPath = path.join(ttsDir, tts.fileName);
+        const slotSec = Math.max(0.8, (line.end_ms - line.start_ms) / 1000);
+        let actualSec = slotSec;
+        try {
+          const p = await probeMediaWithFfmpeg(fullPath);
+          if (p.durationSec > 0.2) actualSec = p.durationSec;
+        } catch {
+          // keep slotSec
+        }
+        const atempo = actualSec > slotSec ? Math.min(1.45, Number((actualSec / slotSec).toFixed(2))) : 1;
+        preparedLines[idx] = {
+          filePath: fullPath,
+          startMs: Math.max(0, Math.round(line.start_ms)),
+          atempo,
+        };
+      }
+    })
+  );
 
   const safeSlug =
     (params.title || 'khmer-dubbed')
@@ -2653,90 +2661,191 @@ export async function renderKhmerDubbingMp4(params: {
       .replace(/[^a-z0-9_-]+/g, '-')
       .replace(/^-+|-+$/g, '')
       .slice(0, 44) || 'khmer-dubbed';
-  const fileName = `${safeSlug}-dubbed-${Date.now()}.mp4`;
+  const runStamp = Date.now();
+  const fileName = `${safeSlug}-dubbed-${runStamp}.mp4`;
   const finalPath = path.join(exportsDir, fileName);
   const partPath = path.join(exportsDir, `${fileName}.part.mp4`);
-
-  const args: string[] = ['-y', '-hide_banner', '-loglevel', 'error', '-i', sourceVideoPath];
-  for (const pl of preparedLines) {
-    args.push('-i', pl.filePath);
-  }
-
-  const filterParts: string[] = [];
-  const dubStyleFilter = getRenderStyleFfmpegFilter(params.renderStyle);
-  filterParts.push(
-    `[0:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#070B14,setsar=1,format=yuv420p[vdub_raw]`,
-    ...buildChineseTextRemovalFilters({
-      inputLabel: '[vdub_raw]',
-      outputLabel: dubStyleFilter ? '[vdub_clean]' : '[vout]',
-      width,
-      height,
-      config: params.chineseTextRemoval,
-    }),
-    ...(dubStyleFilter ? [`[vdub_clean]${dubStyleFilter}[vout]`] : [])
-  );
-
-  const mixInputs: string[] = [];
-  if (includeSourceAudio) {
-    filterParts.push(
-      `[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[dub_src_a]`,
-      buildSourceAudioMixFilter('[dub_src_a]', '[bgm]', bgmGain, sourceAudioMode)
-    );
-    mixInputs.push('[bgm]');
-  }
-
-  preparedLines.forEach((pl, idx) => {
-    const inIdx = idx + 1;
-    const tempoPart = pl.atempo > 1.02 ? `atempo=${pl.atempo},` : '';
-    const delayPart = pl.startMs > 0 ? `,adelay=${pl.startMs}|${pl.startMs}` : '';
-    filterParts.push(
-      `[${inIdx}:a]${tempoPart}aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo${delayPart}[d${idx}]`
-    );
-    mixInputs.push(`[d${idx}]`);
-  });
-
-  if (mixInputs.length === 1) {
-    filterParts.push(`${mixInputs[0]}alimiter=limit=0.95[aout]`);
-  } else {
-    filterParts.push(
-      `${mixInputs.join('')}amix=inputs=${mixInputs.length}:duration=longest:dropout_transition=0:normalize=0,alimiter=limit=0.95[aout]`
-    );
-  }
-
-  args.push(
-    '-filter_complex',
-    filterParts.join(';'),
-    '-map',
-    '[vout]',
-    '-map',
-    '[aout]',
-    '-c:v',
-    'libx264',
-    '-preset',
-    'veryfast',
-    '-crf',
-    '22',
-    '-pix_fmt',
-    'yuv420p',
-    '-c:a',
-    'aac',
-    '-b:a',
-    '192k',
-    '-ar',
-    '48000',
-    '-movflags',
-    '+faststart',
-    '-shortest',
-    partPath
-  );
+  const tempFiles: string[] = [];
 
   try {
-    await execFileAsync(ffmpegExe, args, { timeout: 240000 });
+    // Pre-mix all dubbed character lines into a single 48kHz stereo WAV in batches of 20 (scales to 400+ lines cleanly!)
+    const totalDurSec = Math.max(2, sourceProbe.durationSec || 60);
+    const BATCH_SIZE = 20;
+    const batchWavs: string[] = [];
+
+    for (let b = 0; b < preparedLines.length; b += BATCH_SIZE) {
+      const batch = preparedLines.slice(b, b + BATCH_SIZE);
+      const batchWav = path.join(exportsDir, `${safeSlug}-dubbatch-${b}-${runStamp}.wav`);
+      tempFiles.push(batchWav);
+
+      const bArgs: string[] = [
+        '-y',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        `anullsrc=r=48000:cl=stereo:d=${totalDurSec.toFixed(2)}`,
+      ];
+      const bFilters: string[] = [];
+      const bLabels: string[] = ['[0:a]'];
+      batch.forEach((pl, bi) => {
+        bArgs.push('-i', pl.filePath);
+        const inIdx = bi + 1;
+        const tempoPart = pl.atempo > 1.02 ? `atempo=${pl.atempo},` : '';
+        const delayPart = pl.startMs > 0 ? `,adelay=${pl.startMs}|${pl.startMs}` : '';
+        bFilters.push(
+          `[${inIdx}:a]${tempoPart}aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo${delayPart}[d${bi}]`
+        );
+        bLabels.push(`[d${bi}]`);
+      });
+      bFilters.push(
+        `${bLabels.join('')}amix=inputs=${bLabels.length}:duration=first:dropout_transition=0:normalize=0[bout]`
+      );
+      bArgs.push(
+        '-filter_complex',
+        bFilters.join(';'),
+        '-map',
+        '[bout]',
+        '-acodec',
+        'pcm_s16le',
+        '-ar',
+        '48000',
+        '-ac',
+        '2',
+        batchWav
+      );
+      await execFileAsync(ffmpegExe, bArgs, { timeout: 180000 });
+      batchWavs.push(batchWav);
+    }
+
+    let masterDubWav = batchWavs[0]!;
+    if (batchWavs.length > 1) {
+      const mergedDubWav = path.join(exportsDir, `${safeSlug}-dubmaster-${runStamp}.wav`);
+      tempFiles.push(mergedDubWav);
+      const mArgs: string[] = ['-y', '-hide_banner', '-loglevel', 'error'];
+      batchWavs.forEach((bw) => mArgs.push('-i', bw));
+      const mLabels = batchWavs.map((_, i) => `[${i}:a]`).join('');
+      mArgs.push(
+        '-filter_complex',
+        `${mLabels}amix=inputs=${batchWavs.length}:duration=first:dropout_transition=0:normalize=0[mout]`,
+        '-map',
+        '[mout]',
+        '-acodec',
+        'pcm_s16le',
+        '-ar',
+        '48000',
+        '-ac',
+        '2',
+        mergedDubWav
+      );
+      await execFileAsync(ffmpegExe, mArgs, { timeout: 180000 });
+      masterDubWav = mergedDubWav;
+    }
+
+    // Optional burned-in Noto Sans Khmer subtitles synced to dialogue lines
+    let assCaptionPath: string | null = null;
+    if (Array.isArray(params.burnCaptions) && params.burnCaptions.length > 0) {
+      assCaptionPath = path.join(exportsDir, `${safeSlug}-dub-${runStamp}.ass`);
+      tempFiles.push(assCaptionPath);
+      writeBurnInKhmerAssFile({
+        filePath: assCaptionPath,
+        width,
+        height,
+        aspectRatio: aspect,
+        captions: params.burnCaptions,
+      });
+    }
+
+    const args: string[] = [
+      '-y',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-i',
+      sourceVideoPath,
+      '-i',
+      masterDubWav,
+    ];
+
+    const filterParts: string[] = [];
+    const dubStyleFilter = getRenderStyleFfmpegFilter(params.renderStyle);
+    const vPost: string[] = [];
+    if (dubStyleFilter) vPost.push(dubStyleFilter);
+    if (assCaptionPath) vPost.push(`ass='${escapeFfmpegAssPath(assCaptionPath)}'`);
+
+    filterParts.push(
+      `[0:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#070B14,setsar=1,format=yuv420p[vdub_raw]`,
+      ...buildChineseTextRemovalFilters({
+        inputLabel: '[vdub_raw]',
+        outputLabel: vPost.length > 0 ? '[vdub_clean]' : '[vout]',
+        width,
+        height,
+        config: params.chineseTextRemoval,
+      }),
+      ...(vPost.length > 0 ? [`[vdub_clean]${vPost.join(',')}[vout]`] : [])
+    );
+
+    filterParts.push(
+      `[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=11[dub_nar]`
+    );
+
+    let audioMapLabel = '[dub_nar]';
+    if (includeSourceAudio) {
+      filterParts.push(
+        `[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[dub_src_a]`,
+        buildSourceAudioMixFilter('[dub_src_a]', '[bgm]', bgmGain, sourceAudioMode),
+        `[dub_nar]asplit=2[dub_sc][dub_mix]`,
+        `[bgm][dub_sc]sidechaincompress=threshold=0.05:ratio=2.8:attack=25:release=220[bgm_ducked]`,
+        `[bgm_ducked][dub_mix]amix=inputs=2:duration=shortest:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]`
+      );
+      audioMapLabel = '[aout]';
+    }
+
+    args.push(
+      '-filter_complex',
+      filterParts.join(';'),
+      '-map',
+      '[vout]',
+      '-map',
+      audioMapLabel,
+      '-c:v',
+      'libx264',
+      '-preset',
+      'veryfast',
+      '-crf',
+      '22',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'aac',
+      '-b:a',
+      '192k',
+      '-ar',
+      '48000',
+      '-movflags',
+      '+faststart',
+      '-shortest',
+      partPath
+    );
+
+    await execFileAsync(ffmpegExe, args, { timeout: 600000 });
     if (!fs.existsSync(partPath) || fs.statSync(partPath).size < 2000) {
       throw new Error('FFmpeg AI Dubbing render produced an empty or corrupted MP4.');
     }
     fs.renameSync(partPath, finalPath);
-  } catch (err) {
+    const outProbe = await probeMediaWithFfmpeg(finalPath);
+    return {
+      downloadUrl: `/uploads/drama-exports/${fileName}`,
+      fileName,
+      outputPath: finalPath,
+      sizeBytes: outProbe.sizeBytes,
+      videoCodecUsed: 'libx264',
+      narrationClipCount: preparedLines.length,
+      probe: outProbe,
+    };
+  } finally {
     if (fs.existsSync(partPath)) {
       try {
         fs.unlinkSync(partPath);
@@ -2744,19 +2853,16 @@ export async function renderKhmerDubbingMp4(params: {
         // ignore
       }
     }
-    throw err;
+    for (const tf of tempFiles) {
+      if (fs.existsSync(tf)) {
+        try {
+          fs.unlinkSync(tf);
+        } catch {
+          // ignore
+        }
+      }
+    }
   }
-
-  const outProbe = await probeMediaWithFfmpeg(finalPath);
-  return {
-    downloadUrl: `/uploads/drama-exports/${fileName}`,
-    fileName,
-    outputPath: finalPath,
-    sizeBytes: outProbe.sizeBytes,
-    videoCodecUsed: 'libx264',
-    narrationClipCount: preparedLines.length,
-    probe: outProbe,
-  };
 }
 
 /**

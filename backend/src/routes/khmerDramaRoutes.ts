@@ -729,6 +729,7 @@ router.post('/render-dubbing-mp4', async (req: Request, res: Response) => {
       translated_text: string;
       voice?: string;
     }>;
+    burnCaptions?: Array<{ startSec: number; endSec: number; text: string }>;
     chineseTextRemoval?: ChineseTextRemovalConfig;
     renderStyle?: RenderVisualStyle;
     aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
@@ -746,11 +747,12 @@ router.post('/render-dubbing-mp4', async (req: Request, res: Response) => {
       title: String(body.title || 'khmer-dubbed'),
       sourceVideoUrl: body.sourceVideoUrl,
       dubSegments: Array.isArray(body.dubSegments) ? body.dubSegments : [],
+      ...(Array.isArray(body.burnCaptions) ? { burnCaptions: body.burnCaptions } : {}),
       ...(body.chineseTextRemoval ? { chineseTextRemoval: body.chineseTextRemoval } : {}),
       ...(body.renderStyle ? { renderStyle: body.renderStyle } : {}),
       aspectRatio: body.aspectRatio || '16:9',
       resolution: body.resolution || '720p',
-      bgmDuckPercent: typeof body.bgmDuckPercent === 'number' ? body.bgmDuckPercent : 30,
+      bgmDuckPercent: typeof body.bgmDuckPercent === 'number' ? body.bgmDuckPercent : 35,
       ...(body.sourceAudioMode ? { sourceAudioMode: body.sourceAudioMode } : {}),
     });
     return res.json({ data: result });
