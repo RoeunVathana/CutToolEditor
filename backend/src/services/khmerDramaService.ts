@@ -342,6 +342,8 @@ export function validateKhmerTextBackend(
   return { valid: warnings.length === 0, warnings };
 }
 
+const GEMINI_DRAMA_MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
+
 function getAiClient(): GoogleGenAI | null {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key || key === 'your_gemini_api_key_here' || key.length <= 15) return null;
@@ -371,7 +373,7 @@ export async function saveAndVerifyGeminiApiKey(rawKey: string): Promise<{
   let verified = false;
   try {
     const resp = await testClient.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: GEMINI_DRAMA_MODEL,
       contents: 'Reply with OK',
     });
     verified = Boolean((resp.text || '').trim());
@@ -403,7 +405,7 @@ export async function saveAndVerifyGeminiApiKey(rawKey: string): Promise<{
   return {
     configured: true,
     verified,
-    message: 'Gemini 2.5 Flash API key verified and saved to backend/.env!',
+    message: `Gemini (${GEMINI_DRAMA_MODEL}) API key verified and saved to backend/.env!`,
   };
 }
 
@@ -564,7 +566,7 @@ export async function translateSubtitlesZeroDrift(params: {
         ].join('\n');
 
         const response = await ai.models.generateContent({
-          model: 'gemini-2.5-flash',
+          model: GEMINI_DRAMA_MODEL,
           contents: prompt,
           config: {
             responseMimeType: 'application/json',
@@ -688,7 +690,7 @@ export async function generateStoryRecapPlan(params: {
       ].join('\n');
 
       const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: GEMINI_DRAMA_MODEL,
         contents: prompt,
         config: {
           responseMimeType: 'application/json',
@@ -977,7 +979,7 @@ export async function regenerateSingleRecapBeat(params: {
   if (ai && nextNarration) {
     try {
       const resp = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: GEMINI_DRAMA_MODEL,
         contents: `Rewrite this Khmer Chinese-drama recap narration to sound more natural and engaging in "${params.style}" Cambodian storytelling style. Preserve factual meaning. Return ONLY the rewritten Khmer sentence:\n\n${nextNarration}`,
       });
       const candidate = (resp.text || '').trim();
