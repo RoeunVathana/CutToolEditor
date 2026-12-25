@@ -2235,10 +2235,10 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   };
 
   const stageAspectDims: Record<DramaAspectRatio, { w: number; h: number }> = {
-    '16:9': { w: 620, h: 348 },
-    '9:16': { w: 218, h: 386 },
-    '1:1': { w: 344, h: 344 },
-    '4:5': { w: 288, h: 360 },
+    '16:9': { w: 720, h: 405 },
+    '9:16': { w: 232, h: 412 },
+    '1:1': { w: 376, h: 376 },
+    '4:5': { w: 312, h: 390 },
   };
   const stageDims = stageAspectDims[aspectRatio];
 
@@ -3341,12 +3341,44 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                   />
                 ) : (
-                  <div style={{ textAlign: 'center', padding: 20, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-                    <Film size={32} color="#9AF2C1" />
-                    <div style={{ fontWeight: 800, fontSize: 15, color: '#FFFFFF' }}>{projectTitle}</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                      {workMode === 'recap' ? `${activeRecapBeat?.segment_id.toUpperCase()} · ${narrationStyle}` : 'AI Character Dubbing Preview'}
+                  <div style={{ textAlign: 'center', padding: 26, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, maxWidth: 440 }}>
+                    <div
+                      style={{
+                        width: 56,
+                        height: 56,
+                        borderRadius: 18,
+                        background: 'linear-gradient(135deg, rgba(52, 211, 153, 0.22), rgba(139, 92, 246, 0.22))',
+                        border: '1px solid rgba(154, 242, 193, 0.38)',
+                        display: 'grid',
+                        placeItems: 'center',
+                        boxShadow: '0 12px 32px rgba(52, 211, 153, 0.2)',
+                      }}
+                    >
+                      <Film size={26} color="#9AF2C1" />
                     </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <div style={{ fontWeight: 800, fontSize: 17, color: '#FFFFFF', letterSpacing: '-0.01em' }}>
+                        {workMode === 'recap' ? 'KhmerDrama AI Story Recap' : 'KhmerDrama AI Character Dubbing'}
+                      </div>
+                      <div style={{ fontSize: 12, color: '#94A3B8', lineHeight: 1.5 }}>
+                        {workMode === 'recap'
+                          ? 'Import any Chinese drama or clip — AI transcribes, analyzes scenes, writes natural Khmer narration, and exports a synced MP4.'
+                          : 'Import any video — AI transcribes dialogue, assigns character voices, and dubs into Khmer at exact original timestamps.'}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 6 }}>
+                      <span className="kd-quick-step-pill"><span className="kd-quick-step-num">1</span> Import Video</span>
+                      <span className="kd-quick-step-pill"><span className="kd-quick-step-num">2</span> Run AI Pipeline</span>
+                      <span className="kd-quick-step-pill"><span className="kd-quick-step-num">3</span> Export MP4</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      style={{ borderRadius: 12, padding: '9px 18px', fontSize: 12.5, fontWeight: 700, boxShadow: '0 10px 26px rgba(52, 211, 153, 0.28)' }}
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      <Upload size={15} /> Import Video (MP4 · MKV · WebM)
+                    </button>
                   </div>
                 )}
               </div>
@@ -3380,39 +3412,50 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 </button>
               )}
 
-              {/* Khmer Subtitle Overlay (hidden while Step 02/04 is running or stale) */}
-              {!mutedTracks.subtitles &&
-                !isRecapStaleOrRunning &&
-                normalizeLegacyStatus(pipelineSteps[2]?.status) !== 'RUNNING' &&
-                normalizeLegacyStatus(pipelineSteps[2]?.status) !== 'STALE' && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    left: aspectRatio === '9:16' ? 10 : 16,
-                    right: aspectRatio === '9:16' ? 10 : 16,
-                    ...(subtitlePos === 'top'
-                      ? { top: 14 }
-                      : subtitlePos === 'center'
-                        ? { top: '50%', transform: 'translateY(-50%)' }
-                        : { bottom: 14 }),
-                    padding: aspectRatio === '9:16' ? '6px 9px' : '8px 14px',
-                    borderRadius: 9,
-                    background: 'rgba(6, 10, 18, 0.82)',
-                    backdropFilter: 'blur(8px)',
-                    border: '1px solid rgba(154, 242, 193, 0.28)',
-                    color: '#FFFFFF',
-                    fontSize: aspectRatio === '9:16' ? Math.max(10, subtitleFontSize - 1) : subtitleFontSize,
-                    fontWeight: 600,
-                    textAlign: 'center',
-                    lineHeight: 1.44,
-                    fontFamily: "'Noto Sans Khmer', var(--sans)",
-                  }}
-                >
-                  {workMode === 'recap'
-                    ? activeRecapBeat?.narration_km || 'KHMER SUBTITLE'
-                    : activeSubtitle?.translated_text || activeSubtitle?.source_text || 'KHMER SUBTITLE'}
-                </div>
-              )}
+              {/* Khmer Subtitle Overlay (hidden when empty or while Step 02/04 is running/stale) */}
+              {(() => {
+                const liveCaptionText =
+                  workMode === 'recap'
+                    ? activeRecapBeat?.narration_km?.trim() || ''
+                    : (activeSubtitle?.translated_text || activeSubtitle?.source_text || '').trim();
+                if (
+                  !liveCaptionText ||
+                  mutedTracks.subtitles ||
+                  isRecapStaleOrRunning ||
+                  normalizeLegacyStatus(pipelineSteps[2]?.status) === 'RUNNING' ||
+                  normalizeLegacyStatus(pipelineSteps[2]?.status) === 'STALE'
+                ) {
+                  return null;
+                }
+                return (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      left: aspectRatio === '9:16' ? 10 : 18,
+                      right: aspectRatio === '9:16' ? 10 : 18,
+                      ...(subtitlePos === 'top'
+                        ? { top: 14 }
+                        : subtitlePos === 'center'
+                          ? { top: '50%', transform: 'translateY(-50%)' }
+                          : { bottom: 14 }),
+                      padding: aspectRatio === '9:16' ? '7px 10px' : '9px 15px',
+                      borderRadius: 11,
+                      background: 'rgba(6, 10, 18, 0.84)',
+                      backdropFilter: 'blur(10px)',
+                      border: '1px solid rgba(154, 242, 193, 0.32)',
+                      boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
+                      color: '#FFFFFF',
+                      fontSize: aspectRatio === '9:16' ? Math.max(10, subtitleFontSize - 1) : subtitleFontSize,
+                      fontWeight: 600,
+                      textAlign: 'center',
+                      lineHeight: 1.48,
+                      fontFamily: "'Noto Sans Khmer', var(--sans)",
+                    }}
+                  >
+                    {liveCaptionText}
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Clean Transport Pill Bar (Matches Video Editor Screenshot!) */}
@@ -3424,9 +3467,24 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 {isPlaying ? <Pause size={13} /> : <Play size={13} />}
                 {isPlaying ? 'Pause' : 'Play'}
               </button>
-              <span style={{ fontFamily: 'var(--mono)', fontSize: 11.5, color: '#E2E8F0' }}>
+              <span style={{ fontFamily: 'var(--mono)', fontSize: 11.5, color: '#E2E8F0', minWidth: 96, textAlign: 'center' }}>
                 {formatClockShort(playheadMs)} / {formatClockShort(activePreviewDurationMs)}
               </span>
+              <input
+                type="range"
+                aria-label="Preview scrubber"
+                min={0}
+                max={Math.max(1000, activePreviewDurationMs)}
+                value={Math.min(playheadMs, Math.max(1000, activePreviewDurationMs))}
+                onChange={(e) => seekToMs(Number(e.target.value))}
+                style={{
+                  width: 112,
+                  accentColor: '#9AF2C1',
+                  cursor: 'pointer',
+                  height: 4,
+                }}
+                title="Drag to scrub playback"
+              />
               <div className="pill-tabs" style={{ padding: 2 }}>
                 {[0.5, 1, 1.5, 2].map((spd) => (
                   <button
