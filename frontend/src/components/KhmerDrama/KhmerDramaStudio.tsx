@@ -3444,7 +3444,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   justifyContent: 'center',
                   transform: `scale(${stageZoom})`,
                   transformOrigin: 'center center',
-                  transition: 'transform 120ms ease-out',
+                  transition: 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
                   willChange: 'transform',
                 }}
               >
@@ -4503,6 +4503,8 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             const container = timelineScrollRef.current || e.currentTarget;
             const trackContent = container.querySelector('[data-kd-tracks-area]') as HTMLElement | null;
             const scrubDurMs = Math.max(1000, activePreviewDurationMs);
+            let scrubRaf = 0;
+            let pendingX = e.clientX;
             const updateFromClientX = (clientX: number) => {
               if (trackContent) {
                 const rect = trackContent.getBoundingClientRect();
@@ -4513,9 +4515,16 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             updateFromClientX(e.clientX);
             const onMove = (ev: PointerEvent) => {
               ev.preventDefault();
-              updateFromClientX(ev.clientX);
+              pendingX = ev.clientX;
+              if (!scrubRaf) {
+                scrubRaf = window.requestAnimationFrame(() => {
+                  scrubRaf = 0;
+                  updateFromClientX(pendingX);
+                });
+              }
             };
             const onUp = () => {
+              if (scrubRaf) window.cancelAnimationFrame(scrubRaf);
               window.removeEventListener('pointermove', onMove);
               window.removeEventListener('pointerup', onUp);
               window.removeEventListener('pointercancel', onUp);
@@ -4817,8 +4826,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 }}
               />
             ))}
-            {/* Directly Grabbable 24px-wide Playhead Hitbox (CapCut-style handle + vertical scrub needle) */}
+            {/* Directly Grabbable 24px-wide Playhead Hitbox (CapCut-style 120fps rAF scrub handle) */}
             <div
+              className="kd-playhead-handle"
               role="slider"
               aria-label="Timeline playhead"
               aria-valuemin={0}
@@ -4832,7 +4842,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 bottom: 0,
                 left: `${Math.max(0, Math.min(100, (playheadMs / Math.max(1000, activePreviewDurationMs)) * 100))}%`,
                 width: 24,
-                transform: 'translateX(-50%)',
+                transform: 'translate3d(-50%, 0, 0)',
                 pointerEvents: 'auto',
                 cursor: 'ew-resize',
                 display: 'flex',
@@ -4846,6 +4856,8 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 const container = timelineScrollRef.current;
                 const trackContent = container?.querySelector('[data-kd-tracks-area]') as HTMLElement | null;
                 const scrubDurMs = Math.max(1000, activePreviewDurationMs);
+                let scrubRaf = 0;
+                let pendingX = e.clientX;
                 const updateFromClientX = (clientX: number) => {
                   if (trackContent) {
                     const rect = trackContent.getBoundingClientRect();
@@ -4856,9 +4868,16 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 updateFromClientX(e.clientX);
                 const onMove = (ev: PointerEvent) => {
                   ev.preventDefault();
-                  updateFromClientX(ev.clientX);
+                  pendingX = ev.clientX;
+                  if (!scrubRaf) {
+                    scrubRaf = window.requestAnimationFrame(() => {
+                      scrubRaf = 0;
+                      updateFromClientX(pendingX);
+                    });
+                  }
                 };
                 const onUp = () => {
+                  if (scrubRaf) window.cancelAnimationFrame(scrubRaf);
                   window.removeEventListener('pointermove', onMove);
                   window.removeEventListener('pointerup', onUp);
                   window.removeEventListener('pointercancel', onUp);
@@ -4870,6 +4889,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             >
               {/* Tactile Top CapCut Playhead Head */}
               <div
+                className="kd-playhead-cap"
                 style={{
                   width: 12,
                   height: 14,

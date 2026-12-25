@@ -1944,8 +1944,9 @@ export async function renderKhmerDramaMp4(params: {
       const bFilters: string[] = [];
       batch.forEach((cut, idx) => {
         bArgs.push('-ss', String(cut.startSec), '-t', String(cut.durationSec), '-i', sourceVideoPath);
+        const fadeOutSt = Math.max(0.2, Number((cut.durationSec - 0.18).toFixed(2)));
         bFilters.push(
-          `[${idx}:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#070B14,setsar=1,fps=30,format=yuv420p[vc${idx}]`
+          `[${idx}:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#070B14,setsar=1,fps=30,fade=t=in:st=0:d=0.18,fade=t=out:st=${fadeOutSt}:d=0.18,format=yuv420p[vc${idx}]`
         );
         if (includeSourceAudio) {
           bFilters.push(
@@ -2022,8 +2023,9 @@ export async function renderKhmerDramaMp4(params: {
     videoInputCount = validCuts.length;
     validCuts.forEach((cut, idx) => {
       args.push('-ss', String(cut.startSec), '-t', String(cut.durationSec), '-i', sourceVideoPath);
+      const fadeOutSt = Math.max(0.2, Number((cut.durationSec - 0.18).toFixed(2)));
       filterParts.push(
-        `[${idx}:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#070B14,setsar=1,fps=30,format=yuv420p[vc${idx}]`
+        `[${idx}:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#070B14,setsar=1,fps=30,fade=t=in:st=0:d=0.18,fade=t=out:st=${fadeOutSt}:d=0.18,format=yuv420p[vc${idx}]`
       );
       if (includeSourceAudio) {
         filterParts.push(

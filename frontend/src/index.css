@@ -6726,21 +6726,31 @@ body,
   font-weight: 600;
   cursor: pointer;
   overflow: hidden;
+  contain: layout paint style;
+  will-change: transform;
   border: 1px solid rgba(255, 255, 255, 0.22);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.28),
     0 4px 14px rgba(0, 0, 0, 0.38);
-  transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+  transition:
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.18s ease,
+    box-shadow 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.18s ease;
   white-space: nowrap;
 }
 
 .kd-clip-bar:hover {
-  transform: translateY(-1px);
+  transform: translate3d(0, -1.5px, 0);
   filter: brightness(1.09);
   border-color: rgba(154, 242, 193, 0.78);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.34),
     0 8px 22px rgba(0, 0, 0, 0.54);
+}
+
+.kd-clip-bar:active {
+  transform: translate3d(0, 0, 0) scale(0.985);
 }
 
 .kd-clip-bar.is-active {
@@ -6749,6 +6759,98 @@ body,
     inset 0 1px 0 rgba(255, 255, 255, 0.32),
     0 0 0 1.5px rgba(154, 242, 193, 0.62),
     0 8px 24px rgba(52, 211, 153, 0.28);
+}
+
+/* Silky 120fps Spring Motion System for KhmerDrama Studio */
+@keyframes kdSpringIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes kdFadeSlideUp {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes kdBackdropFade {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+.kd-shell .modal-backdrop {
+  animation: kdBackdropFade 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kd-shell .modal-card {
+  animation: kdSpringIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.kd-shell .kd-sidebar-scroll > * {
+  animation: kdFadeSlideUp 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kd-shell .btn,
+.kd-shell .icon-btn,
+.kd-shell .pill-tab,
+.kd-shell .capcut-ribbon-btn {
+  transition:
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    color 0.16s ease,
+    box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.kd-shell .btn:active:not(:disabled),
+.kd-shell .icon-btn:active:not(:disabled),
+.kd-shell .pill-tab:active,
+.kd-shell .kd-voice-card:active,
+.kd-shell .kd-dur-pill:active {
+  transform: scale(0.965);
+}
+
+.kd-playhead-handle {
+  will-change: left, transform;
+  transition: filter 0.16s ease;
+}
+
+.kd-playhead-handle:hover .kd-playhead-cap,
+.kd-playhead-handle:active .kd-playhead-cap {
+  transform: scale(1.22);
+  box-shadow: 0 0 16px rgba(154, 242, 193, 0.95);
+}
+
+.kd-playhead-cap {
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease;
+  will-change: transform;
+}
+
+.kd-toast-pill {
+  animation: kdSpringIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kd-shell *,
+  .kd-shell *::before,
+  .kd-shell *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 .kd-waveform-bg {
