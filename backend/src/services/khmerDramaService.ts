@@ -465,7 +465,7 @@ export interface CustomDramaSettingsState {
   azureSpeechRegion: string;
   asrMode: 'gemini-audio' | 'local-faster-whisper' | 'cloud-groq';
   allowCloudUpload: boolean;
-  defaultVoice: 'km-KH-PisethNeural' | 'km-KH-SreymomNeural';
+  defaultVoice: 'auto-gender' | 'km-KH-PisethNeural' | 'km-KH-SreymomNeural';
   ttsRatePercent: number;
   ttsPitchHz: number;
   backingMode: SourceAudioMixMode;
@@ -481,7 +481,7 @@ export interface CustomDramaSettingsState {
 const DEFAULT_CUSTOM_PREFS = {
   asrMode: 'gemini-audio' as const,
   allowCloudUpload: true,
-  defaultVoice: 'km-KH-PisethNeural' as const,
+  defaultVoice: 'auto-gender' as 'auto-gender' | 'km-KH-PisethNeural' | 'km-KH-SreymomNeural',
   ttsRatePercent: 0,
   ttsPitchHz: 0,
   backingMode: 'sfx_vocal_cut' as SourceAudioMixMode,
@@ -540,7 +540,7 @@ export async function updateCustomDramaSettings(payload: {
   azureSpeechRegion?: string;
   asrMode?: 'gemini-audio' | 'local-faster-whisper' | 'cloud-groq';
   allowCloudUpload?: boolean;
-  defaultVoice?: 'km-KH-PisethNeural' | 'km-KH-SreymomNeural';
+  defaultVoice?: 'auto-gender' | 'km-KH-PisethNeural' | 'km-KH-SreymomNeural';
   ttsRatePercent?: number;
   ttsPitchHz?: number;
   backingMode?: SourceAudioMixMode;
@@ -630,9 +630,10 @@ export async function updateCustomDramaSettings(payload: {
 }
 
 export async function testAiProviderConnection(params: {
-  provider: 'gemini' | 'groq' | 'edge-tts';
+  provider: 'gemini' | 'groq' | 'azure' | 'edge-tts';
   apiKey?: string;
   model?: string;
+  region?: string;
 }): Promise<{ ok: boolean; provider: string; model: string; latencyMs: number; message: string }> {
   const t0 = Date.now();
   if (params.provider === 'gemini') {
@@ -673,6 +674,30 @@ export async function testAiProviderConnection(params: {
       model,
       latencyMs: Date.now() - t0,
       message: `Connected to Groq Whisper (${model} · ${Date.now() - t0}ms)`,
+    };
+  }
+
+  if (params.provider === 'azure') {
+    const key = (params.apiKey || process.env.AZURE_SPEECH_KEY || '').trim();
+    const region = (params.region || process.env.AZURE_SPEECH_REGION || 'southeastasia').trim();
+    if (!key) throw new Error('Azure Speech key is not configured.');
+    if (!/^[a-z0-9-]+$/i.test(region)) throw new Error('Invalid Azure Speech region.');
+    const resp = await fetch(`https://${region}.api.cognitive.microsoft.com/sts/v1.0/issueToken`, {
+      method: 'POST',
+      headers: {
+        'Ocp-Apim-Subscription-Key': key,
+        'Content-Length': '0',
+      },
+    });
+    if (!resp.ok) {
+      throw new Error(`Azure Speech rejected key/region (HTTP ${resp.status}).`);
+    }
+    return {
+      ok: true,
+      provider: 'azure',
+      model: `azure-speech (${region})`,
+      latencyMs: Date.now() - t0,
+      message: `Connected to Azure Speech (${region} · ${Date.now() - t0}ms)`,
     };
   }
 
@@ -1647,11 +1672,16 @@ export async function synthesizeKhmerVoice(params: {
   cached: boolean;
 }> {
   const dir = getDramaTtsDir();
-  const voiceName = params.voice || 'km-KH-PisethNeural';
-  const rateVal = params.rate || '+0%';
+  const savedPrefs = getCustomDramaSettings();
+  const rawVoice = params.voice && params.voice !== 'auto-gender' ? params.voice : 'km-KH-PisethNeural';
+  const voiceName = rawVoice.includes('Sreymom') ? 'km-KH-SreymomNeural' : 'km-KH-PisethNeural';
+  const defaultRate = `${savedPrefs.ttsRatePercent >= 0 ? '+' : ''}${savedPrefs.ttsRatePercent}%`;
+  const defaultPitch = `${savedPrefs.ttsPitchHz >= 0 ? '+' : ''}${savedPrefs.ttsPitchHz}Hz`;
+  const rateVal = params.rate || defaultRate;
+  const pitchVal = params.pitch || defaultPitch;
   const cacheHash = crypto
     .createHash('sha256')
-    .update(`${voiceName}|${rateVal}|${params.text.trim()}`)
+    .update(`${voiceName}|${rateVal}|${pitchVal}|${params.text.trim()}`)
     .digest('hex')
     .slice(0, 16);
 
@@ -1679,8 +1709,8 @@ export async function synthesizeKhmerVoice(params: {
           'edge_tts',
           '--voice',
           voiceName,
-          '--rate',
-          rateVal,
+          `--rate=${rateVal}`,
+          `--pitch=${pitchVal}`,
           '--text',
           params.text,
           '--write-media',
@@ -3204,11 +3234,15 @@ export async function transcribeMediaChineseAsr(params: {
     }
   }
 
-  // Priority 1: Gemini Native Multimodal Audio ASR (when GEMINI_API_KEY is configured)
+  // Respect user's custom ASR Mode preference from AI Settings (gemini-audio | local-faster-whisper | cloud-groq)
+  const customPrefs = getCustomDramaSettings();
+  const preferLocalOnly = customPrefs.asrMode === 'local-faster-whisper' || !customPrefs.allowCloudUpload;
+
+  // Priority 1: Gemini Native Multimodal Audio ASR (when GEMINI_API_KEY is configured and user permits cloud)
   // Auto-detects true spoken language (zh / km / en / etc.), handles music-heavy drama audio cleanly,
   // and returns accurate speech + timestamps + speaker turns in ~3.5s per 90s chunk.
   const liveGeminiKey = process.env.GEMINI_API_KEY?.trim();
-  if (liveGeminiKey) {
+  if (liveGeminiKey && !preferLocalOnly && customPrefs.asrMode !== 'cloud-groq') {
     try {
       const chunkSec = 90;
       const chunkDir = path.join(asrDir, `chunks-${baseHash}`);

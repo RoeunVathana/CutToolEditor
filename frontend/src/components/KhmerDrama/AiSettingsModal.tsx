@@ -1,13 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Cpu,
+  ExternalLink,
   Eye,
   EyeOff,
   Film,
   KeyRound,
   Loader2,
   Mic,
+  Play,
+  RefreshCw,
   Save,
   ShieldCheck,
   Sparkles,
@@ -29,7 +32,7 @@ export interface CustomDramaSettingsDto {
   azureSpeechRegion: string;
   asrMode: 'gemini-audio' | 'local-faster-whisper' | 'cloud-groq';
   allowCloudUpload: boolean;
-  defaultVoice: 'km-KH-PisethNeural' | 'km-KH-SreymomNeural';
+  defaultVoice: 'auto-gender' | 'km-KH-PisethNeural' | 'km-KH-SreymomNeural';
   ttsRatePercent: number;
   ttsPitchHz: number;
   backingMode: 'sfx_vocal_cut' | 'soft_bgm' | 'muted';
@@ -86,7 +89,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
   // Custom workflow preferences
   const [asrMode, setAsrMode] = useState<'gemini-audio' | 'local-faster-whisper' | 'cloud-groq'>('gemini-audio');
   const [allowCloudUpload, setAllowCloudUpload] = useState(true);
-  const [defaultVoice, setDefaultVoice] = useState<'km-KH-PisethNeural' | 'km-KH-SreymomNeural'>('km-KH-PisethNeural');
+  const [defaultVoice, setDefaultVoice] = useState<'auto-gender' | 'km-KH-PisethNeural' | 'km-KH-SreymomNeural'>('auto-gender');
   const [ttsRatePercent, setTtsRatePercent] = useState(0);
   const [ttsPitchHz, setTtsPitchHz] = useState(0);
   const [backingMode, setBackingMode] = useState<'sfx_vocal_cut' | 'soft_bgm' | 'muted'>('sfx_vocal_cut');
@@ -99,7 +102,10 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
   const [encoderChoice, setEncoderChoice] = useState<'libx264' | 'h264_nvenc' | 'h264_qsv' | 'h264_amf'>('libx264');
 
   const [testingProvider, setTestingProvider] = useState<string | null>(null);
+  const [isTestingAll, setIsTestingAll] = useState(false);
+  const [isPreviewingVoice, setIsPreviewingVoice] = useState(false);
   const [testResults, setTestResults] = useState<Record<string, { ok: boolean; text: string }>>({});
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -148,7 +154,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
 
   if (!open) return null;
 
-  const handleTestProvider = async (provider: 'gemini' | 'groq' | 'edge-tts') => {
+  const handleTestProvider = async (provider: 'gemini' | 'groq' | 'azure' | 'edge-tts') => {
     setTestingProvider(provider);
     setErrorMsg('');
     try {
@@ -160,6 +166,8 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
         ...(provider === 'gemini' ? { model: geminiModel.trim() } : {}),
         ...(provider === 'groq' && groqApiKey.trim() ? { apiKey: groqApiKey.trim() } : {}),
         ...(provider === 'groq' ? { model: groqModel.trim() } : {}),
+        ...(provider === 'azure' && azureKey.trim() ? { apiKey: azureKey.trim() } : {}),
+        ...(provider === 'azure' ? { region: azureRegion.trim() } : {}),
       });
       setTestResults((prev) => ({
         ...prev,
@@ -175,6 +183,43 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
       }));
     } finally {
       setTestingProvider(null);
+    }
+  };
+
+  const handleTestAllProviders = async () => {
+    setIsTestingAll(true);
+    const list: Array<'gemini' | 'groq' | 'azure' | 'edge-tts'> = ['gemini', 'edge-tts'];
+    if (serverState?.groqConfigured || groqApiKey.trim()) list.push('groq');
+    if (serverState?.azureSpeechConfigured || azureKey.trim()) list.push('azure');
+    await Promise.all(list.map((p) => handleTestProvider(p)));
+    setIsTestingAll(false);
+  };
+
+  const handlePreviewKhmerVoice = async () => {
+    setIsPreviewingVoice(true);
+    setErrorMsg('');
+    try {
+      const voiceToTest =
+        defaultVoice === 'km-KH-SreymomNeural' ? 'km-KH-SreymomNeural' : 'km-KH-PisethNeural';
+      const rateStr = `${ttsRatePercent >= 0 ? '+' : ''}${ttsRatePercent}%`;
+      const pitchStr = `${ttsPitchHz >= 0 ? '+' : ''}${ttsPitchHz}Hz`;
+      const res = await apiPost<{ data: { audioUrl: string } }>('/api/drama/tts', {
+        text: 'សួស្ដី អ្នកទាំងអស់គ្នា នេះជាការសាកល្បងសំឡេងខ្មែរសម្រាប់ការសម្រាយរឿង និងបញ្ចូលសំឡេង។',
+        voice: voiceToTest,
+        rate: rateStr,
+        pitch: pitchStr,
+      });
+      if (res.data?.audioUrl && previewAudioRef.current) {
+        previewAudioRef.current.src = `${API_BASE_URL}${res.data.audioUrl}`;
+        void previewAudioRef.current.play().catch(() => {});
+        setStatusMsg(
+          `Playing ${voiceToTest.includes('Sreymom') ? '♀ Sreymom' : '♂ Piseth'} (${rateStr} · ${pitchStr})`
+        );
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Voice preview failed.');
+    } finally {
+      setIsPreviewingVoice(false);
     }
   };
 
@@ -243,7 +288,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
     setGroqModel('whisper-large-v3-turbo');
     setAsrMode('gemini-audio');
     setAllowCloudUpload(true);
-    setDefaultVoice('km-KH-PisethNeural');
+    setDefaultVoice('auto-gender');
     setTtsRatePercent(0);
     setTtsPitchHz(0);
     setBackingMode('sfx_vocal_cut');
@@ -289,20 +334,22 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
       <div
         className="modal-card"
         style={{
-          width: 620,
+          width: 660,
           maxWidth: '95vw',
-          maxHeight: '88vh',
+          maxHeight: '90vh',
           padding: 0,
           gap: 0,
           background: '#0D1320',
-          border: '1px solid rgba(255,255,255,0.1)',
+          border: '1px solid rgba(154,242,193,0.18)',
           borderRadius: 14,
           overflow: 'hidden',
           display: 'flex',
           flexDirection: 'column',
+          boxShadow: '0 24px 64px rgba(0, 0, 0, 0.65)',
         }}
         onClick={(e) => e.stopPropagation()}
       >
+        <audio ref={previewAudioRef} hidden />
         {/* Modal Header */}
         <div
           style={{
@@ -371,11 +418,57 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
               {/* TAB 1: API KEYS & MODELS */}
               {tab === 'keys' && (
                 <>
+                  {/* Live Provider Health Bar + 1-Click Test All */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      padding: '8px 12px',
+                      borderRadius: 9,
+                      background: 'rgba(154, 242, 193, 0.06)',
+                      border: '1px solid rgba(154, 242, 193, 0.2)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', fontSize: 10.5, fontFamily: 'var(--mono)' }}>
+                      <span style={{ color: serverState?.geminiConfigured ? '#9AF2C1' : '#FCD34D', fontWeight: 700 }}>
+                        ● Gemini {serverState?.geminiConfigured ? 'Ready' : 'Off'}
+                      </span>
+                      <span style={{ color: '#475569' }}>|</span>
+                      <span style={{ color: serverState?.groqConfigured ? '#9AF2C1' : '#94A3B8' }}>
+                        ● Groq {serverState?.groqConfigured ? 'Ready' : 'Opt'}
+                      </span>
+                      <span style={{ color: '#475569' }}>|</span>
+                      <span style={{ color: '#9AF2C1' }}>● Edge-TTS Ready</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="sd-action-btn"
+                      style={{ height: 25, fontSize: 10.5 }}
+                      disabled={isTestingAll}
+                      onClick={() => void handleTestAllProviders()}
+                    >
+                      {isTestingAll ? <Loader2 size={11} className="spin" /> : <RefreshCw size={11} color="#9AF2C1" />}
+                      Test All
+                    </button>
+                  </div>
+
                   {/* Google Gemini API Key */}
                   <div style={fieldBoxStyle}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <div style={{ fontWeight: 700, fontSize: 12.5, color: '#F3F4F6' }}>
-                        Google Gemini API Key (Translation · ASR · Recap · Vision)
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{ fontWeight: 700, fontSize: 12.5, color: '#F3F4F6' }}>
+                          Google Gemini API Key (Translation · ASR · Recap · Vision)
+                        </span>
+                        <a
+                          href="https://aistudio.google.com/apikey"
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ fontSize: 10.5, color: '#9AF2C1', display: 'inline-flex', alignItems: 'center', gap: 3, textDecoration: 'none' }}
+                        >
+                          Get Key <ExternalLink size={10} />
+                        </a>
                       </div>
                       <span
                         style={{
@@ -491,9 +584,19 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
 
                   {/* Groq Whisper API Key */}
                   <div style={fieldBoxStyle}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <div style={{ fontWeight: 700, fontSize: 12.5, color: '#F3F4F6' }}>
-                        Groq Whisper API Key (Optional Fast Cloud Chinese ASR)
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{ fontWeight: 700, fontSize: 12.5, color: '#F3F4F6' }}>
+                          Groq Whisper API Key (Optional Fast Cloud Chinese ASR)
+                        </span>
+                        <a
+                          href="https://console.groq.com/keys"
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ fontSize: 10.5, color: '#9AF2C1', display: 'inline-flex', alignItems: 'center', gap: 3, textDecoration: 'none' }}
+                        >
+                          Get Key <ExternalLink size={10} />
+                        </a>
                       </div>
                       <span
                         style={{
@@ -600,7 +703,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                         {serverState?.azureSpeechConfigured ? `Saved (${serverState.azureSpeechKeyMasked})` : 'Optional (Edge-TTS active)'}
                       </span>
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 140px auto', gap: 6 }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 125px auto auto', gap: 6 }}>
                       <div style={{ position: 'relative' }}>
                         <input
                           type={showAzureKey ? 'text' : 'password'}
@@ -633,6 +736,16 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                         placeholder="southeastasia"
                         style={inputStyle}
                       />
+                      <button
+                        type="button"
+                        className="sd-action-btn"
+                        style={{ height: 34 }}
+                        disabled={testingProvider === 'azure'}
+                        onClick={() => void handleTestProvider('azure')}
+                      >
+                        {testingProvider === 'azure' ? <Loader2 size={12} className="spin" /> : <CheckCircle2 size={12} color="#9AF2C1" />}
+                        Test
+                      </button>
                       {serverState?.azureSpeechConfigured && (
                         <button
                           type="button"
@@ -645,6 +758,18 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                         </button>
                       )}
                     </div>
+                    {testResults.azure && (
+                      <div
+                        style={{
+                          fontSize: 11,
+                          color: testResults.azure.ok ? '#8DE9B8' : '#FCA5A5',
+                          fontFamily: 'var(--mono)',
+                        }}
+                      >
+                        {testResults.azure.ok ? '✓ ' : '✗ '}
+                        {testResults.azure.text}
+                      </div>
+                    )}
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 11, color: '#9CA3AF' }}>
@@ -738,11 +863,24 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
               {tab === 'voice' && (
                 <>
                   <div style={fieldBoxStyle}>
-                    <div style={{ fontWeight: 700, fontSize: 12.5, color: '#F3F4F6' }}>Default Khmer Voice</div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <div style={{ fontWeight: 700, fontSize: 12.5, color: '#F3F4F6' }}>Default Khmer Voice</div>
+                      <button
+                        type="button"
+                        className="sd-action-btn"
+                        style={{ height: 25, fontSize: 10.5 }}
+                        disabled={isPreviewingVoice}
+                        onClick={() => void handlePreviewKhmerVoice()}
+                      >
+                        {isPreviewingVoice ? <Loader2 size={11} className="spin" /> : <Play size={11} color="#9AF2C1" />}
+                        Preview Voice
+                      </button>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
                       {([
-                        { id: 'km-KH-PisethNeural', name: 'Piseth', desc: 'Male · Natural Narrator / Lead' },
-                        { id: 'km-KH-SreymomNeural', name: 'Sreymom', desc: 'Female · Soft Clear Voice' },
+                        { id: 'auto-gender', name: 'Auto ♂ / ♀', desc: 'Scene + Audio Male/Female' },
+                        { id: 'km-KH-PisethNeural', name: '♂ Piseth', desc: 'Male · Natural Narrator' },
+                        { id: 'km-KH-SreymomNeural', name: '♀ Sreymom', desc: 'Female · Soft Clear' },
                       ] as const).map((v) => (
                         <button
                           key={v.id}
@@ -750,7 +888,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                           onClick={() => setDefaultVoice(v.id)}
                           style={{
                             textAlign: 'left',
-                            padding: '10px 12px',
+                            padding: '10px 11px',
                             borderRadius: 8,
                             background: defaultVoice === v.id ? 'rgba(154,242,193,0.12)' : '#0C0E12',
                             border: defaultVoice === v.id
@@ -759,10 +897,10 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                             cursor: 'pointer',
                           }}
                         >
-                          <div style={{ fontSize: 12.5, fontWeight: 700, color: defaultVoice === v.id ? '#8DE9B8' : '#F3F4F6' }}>
+                          <div style={{ fontSize: 12, fontWeight: 700, color: defaultVoice === v.id ? '#8DE9B8' : '#F3F4F6' }}>
                             {v.name}
                           </div>
-                          <div style={{ fontSize: 10.5, color: '#9CA3AF', marginTop: 2 }}>{v.desc}</div>
+                          <div style={{ fontSize: 10, color: '#9CA3AF', marginTop: 2 }}>{v.desc}</div>
                         </button>
                       ))}
                     </div>

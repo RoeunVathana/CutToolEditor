@@ -96,9 +96,10 @@ router.post('/settings', async (req: Request, res: Response) => {
 
 router.post('/test-provider', async (req: Request, res: Response) => {
   const body = req.body as {
-    provider?: 'gemini' | 'groq' | 'edge-tts';
+    provider?: 'gemini' | 'groq' | 'azure' | 'edge-tts';
     apiKey?: string;
     model?: string;
+    region?: string;
   };
   const provider = body.provider || 'gemini';
   try {
@@ -106,6 +107,7 @@ router.post('/test-provider', async (req: Request, res: Response) => {
       provider,
       ...(body.apiKey ? { apiKey: body.apiKey } : {}),
       ...(body.model ? { model: body.model } : {}),
+      ...(body.region ? { region: body.region } : {}),
     });
     return res.json({ data: result });
   } catch (err) {
