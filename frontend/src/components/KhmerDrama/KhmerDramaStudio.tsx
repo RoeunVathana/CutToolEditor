@@ -4494,45 +4494,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           </div>
         </div>
 
-        {/* Synchronized Ruler + Tracks (120fps Pointer Scrubbing + Grabbable Playhead + Non-Passive Ctrl+Wheel Zoom) */}
+        {/* Synchronized Ruler + Tracks (Scrollbar NEVER triggers seek; only Ruler & Playhead scrub!) */}
         <div
           ref={timelineScrollRef}
           className="kd-timeline-scroll"
-          style={{ flex: 1, overflow: 'auto', position: 'relative', padding: '0 12px 6px 0', display: 'flex', flexDirection: 'column', touchAction: 'none', userSelect: 'none' }}
-          onPointerDown={(e) => {
-            const container = timelineScrollRef.current || e.currentTarget;
-            const trackContent = container.querySelector('[data-kd-tracks-area]') as HTMLElement | null;
-            const scrubDurMs = Math.max(1000, activePreviewDurationMs);
-            let scrubRaf = 0;
-            let pendingX = e.clientX;
-            const updateFromClientX = (clientX: number) => {
-              if (trackContent) {
-                const rect = trackContent.getBoundingClientRect();
-                const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
-                seekToMs(Math.round(ratio * scrubDurMs));
-              }
-            };
-            updateFromClientX(e.clientX);
-            const onMove = (ev: PointerEvent) => {
-              ev.preventDefault();
-              pendingX = ev.clientX;
-              if (!scrubRaf) {
-                scrubRaf = window.requestAnimationFrame(() => {
-                  scrubRaf = 0;
-                  updateFromClientX(pendingX);
-                });
-              }
-            };
-            const onUp = () => {
-              if (scrubRaf) window.cancelAnimationFrame(scrubRaf);
-              window.removeEventListener('pointermove', onMove);
-              window.removeEventListener('pointerup', onUp);
-              window.removeEventListener('pointercancel', onUp);
-            };
-            window.addEventListener('pointermove', onMove);
-            window.addEventListener('pointerup', onUp);
-            window.addEventListener('pointercancel', onUp);
-          }}
+          style={{ flex: 1, overflow: 'auto', position: 'relative', padding: '0 12px 6px 0', display: 'flex', flexDirection: 'column', userSelect: 'none' }}
         >
           <div
             style={{
@@ -4544,12 +4510,49 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
               minWidth: `${Math.max(760, Math.round((Math.max(recapSegments.length, 6) * 92 + 150) * Math.max(0.75, timelineZoom)))}px`,
             }}
           >
-            {/* Zoom-Synchronized Ruler (Click or Drag anywhere to scrub playhead) */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '5px 0 6px', borderBottom: '1px solid rgba(255,255,255,0.08)', fontSize: 10, fontFamily: 'var(--mono)', color: '#64748B', position: 'sticky', top: 0, zIndex: 32, background: '#0A0F1C', cursor: 'ew-resize' }}>
+            {/* Zoom-Synchronized Ruler (Click or Drag anywhere on Ruler to scrub playhead at 120fps) */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '5px 0 6px', borderBottom: '1px solid rgba(255,255,255,0.08)', fontSize: 10, fontFamily: 'var(--mono)', color: '#64748B', position: 'sticky', top: 0, zIndex: 32, background: '#0A0F1C' }}>
               <div style={{ width: 126, flexShrink: 0, paddingLeft: 12, paddingRight: 10, color: '#9AF2C1', fontWeight: 700, position: 'sticky', left: 0, background: '#0A0F1C', borderRight: '1px solid rgba(255,255,255,0.09)', boxShadow: '6px 0 14px rgba(0,0,0,0.45)', zIndex: 38 }}>
                 {formatClockShort(playheadMs)}
               </div>
-              <div data-kd-tracks-area="true" className="kd-ruler-ticks" style={{ flex: 1, display: 'flex', justifyContent: 'space-between', minWidth: 320, paddingBottom: 4 }}>
+              <div
+                data-kd-tracks-area="true"
+                className="kd-ruler-ticks"
+                style={{ flex: 1, display: 'flex', justifyContent: 'space-between', minWidth: 320, paddingBottom: 4, cursor: 'ew-resize', touchAction: 'none' }}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  const trackContent = e.currentTarget;
+                  const scrubDurMs = Math.max(1000, activePreviewDurationMs);
+                  let scrubRaf = 0;
+                  let pendingX = e.clientX;
+                  const updateFromClientX = (clientX: number) => {
+                    const rect = trackContent.getBoundingClientRect();
+                    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+                    seekToMs(Math.round(ratio * scrubDurMs));
+                  };
+                  updateFromClientX(e.clientX);
+                  const onMove = (ev: PointerEvent) => {
+                    ev.preventDefault();
+                    pendingX = ev.clientX;
+                    if (!scrubRaf) {
+                      scrubRaf = window.requestAnimationFrame(() => {
+                        scrubRaf = 0;
+                        updateFromClientX(pendingX);
+                      });
+                    }
+                  };
+                  const onUp = () => {
+                    if (scrubRaf) window.cancelAnimationFrame(scrubRaf);
+                    window.removeEventListener('pointermove', onMove);
+                    window.removeEventListener('pointerup', onUp);
+                    window.removeEventListener('pointercancel', onUp);
+                  };
+                  window.addEventListener('pointermove', onMove);
+                  window.addEventListener('pointerup', onUp);
+                  window.addEventListener('pointercancel', onUp);
+                }}
+              >
                 {[0, 0.25, 0.5, 0.75, 1].map((f) => <span key={f}>{formatClockShort(Math.round(Math.max(1000, activePreviewDurationMs) * f))}</span>)}
               </div>
             </div>
