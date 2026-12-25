@@ -25,6 +25,7 @@ import {
   translateSubtitlesZeroDrift,
   type ChineseTextRemovalConfig,
   type DramaGlossaryEntry,
+  type RenderVisualStyle,
   type SubtitleSegmentInput,
 } from '../services/khmerDramaService';
 
@@ -505,6 +506,7 @@ router.post('/render-dubbing-mp4', async (req: Request, res: Response) => {
       voice?: string;
     }>;
     chineseTextRemoval?: ChineseTextRemovalConfig;
+    renderStyle?: RenderVisualStyle;
     aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
     resolution?: '720p' | '1080p' | '4k';
     bgmDuckPercent?: number;
@@ -520,6 +522,7 @@ router.post('/render-dubbing-mp4', async (req: Request, res: Response) => {
       sourceVideoUrl: body.sourceVideoUrl,
       dubSegments: Array.isArray(body.dubSegments) ? body.dubSegments : [],
       ...(body.chineseTextRemoval ? { chineseTextRemoval: body.chineseTextRemoval } : {}),
+      ...(body.renderStyle ? { renderStyle: body.renderStyle } : {}),
       aspectRatio: body.aspectRatio || '16:9',
       resolution: body.resolution || '720p',
       bgmDuckPercent: typeof body.bgmDuckPercent === 'number' ? body.bgmDuckPercent : 0,
@@ -540,7 +543,10 @@ router.post('/render-mp4', async (req: Request, res: Response) => {
     title?: string;
     sourceVideoUrl?: string;
     narrationAudioUrls?: string[];
+    recapCutClips?: Array<{ startSec: number; durationSec: number; windowEndSec?: number }>;
+    burnCaptions?: Array<{ startSec: number; endSec: number; text: string }>;
     chineseTextRemoval?: ChineseTextRemovalConfig;
+    renderStyle?: RenderVisualStyle;
     aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
     resolution?: '720p' | '1080p' | '4k';
     bgmDuckPercent?: number;
@@ -551,7 +557,10 @@ router.post('/render-mp4', async (req: Request, res: Response) => {
       title: String(body.title || 'khmer-drama-recap'),
       ...(body.sourceVideoUrl ? { sourceVideoUrl: body.sourceVideoUrl } : {}),
       narrationAudioUrls: Array.isArray(body.narrationAudioUrls) ? body.narrationAudioUrls : [],
+      ...(Array.isArray(body.recapCutClips) ? { recapCutClips: body.recapCutClips } : {}),
+      ...(Array.isArray(body.burnCaptions) ? { burnCaptions: body.burnCaptions } : {}),
       ...(body.chineseTextRemoval ? { chineseTextRemoval: body.chineseTextRemoval } : {}),
+      ...(body.renderStyle ? { renderStyle: body.renderStyle } : {}),
       aspectRatio: body.aspectRatio || '9:16',
       resolution: body.resolution || '720p',
       bgmDuckPercent: typeof body.bgmDuckPercent === 'number' ? body.bgmDuckPercent : 18,

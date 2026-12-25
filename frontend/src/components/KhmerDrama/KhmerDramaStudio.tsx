@@ -313,7 +313,10 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const [isExportingVideo, setIsExportingVideo] = useState<boolean>(false);
   const [exportProgressPct, setExportProgressPct] = useState<number>(0);
   const [exportResolution, setExportResolution] = useState<'720p' | '1080p' | '4k'>('720p');
+  const [renderStyle, setRenderStyle] = useState<'clean' | 'cinematic' | 'vivid' | 'warm_drama' | 'cool_noir'>('cinematic');
   const [isRenderingMp4, setIsRenderingMp4] = useState<boolean>(false);
+  const [renderStageText, setRenderStageText] = useState<string>('');
+  const [renderElapsedSec, setRenderElapsedSec] = useState<number>(0);
   const [lastRenderedMp4, setLastRenderedMp4] = useState<RenderedMp4Info | null>(null);
   const [chineseRemoveMode, setChineseRemoveMode] = useState<'off' | 'blur' | 'delogo' | 'crop' | 'bar'>('off');
   const [chineseRemoveBottomPct, setChineseRemoveBottomPct] = useState<number>(15);
@@ -2077,17 +2080,31 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  // Live elapsed timer while FFmpeg MP4 render is running
+  useEffect(() => {
+    if (!isRenderingMp4) return;
+    const started = Date.now();
+    const id = window.setInterval(() => {
+      setRenderElapsedSec(Math.floor((Date.now() - started) / 1000));
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [isRenderingMp4]);
+
   const handleRenderRealMp4 = async () => {
+    setRenderElapsedSec(0);
     setIsRenderingMp4(true);
     setLastRenderedMp4(null);
-    appendLog(`Starting real FFmpeg H.264 MP4 render (${aspectRatio}, ${exportResolution})…`);
+    setRenderStageText(`Preparing ${recapSegments.length} Khmer Neural voice clips…`);
+    appendLog(`Starting real FFmpeg H.264 MP4 render (${aspectRatio}, ${exportResolution}, style=${renderStyle})…`);
     try {
       // Ensure every narration beat has a real synthesized Edge-TTS audio file before rendering
       const audioUrls: string[] = [];
-      for (const beat of recapSegments) {
+      for (let idx = 0; idx < recapSegments.length; idx++) {
+        const beat = recapSegments[idx]!;
         if (beat.audioUrl && beat.audioUrl.includes('/uploads/drama-tts/')) {
           audioUrls.push(beat.audioUrl);
         } else if (beat.narration_km.trim()) {
+          setRenderStageText(`Synthesizing Khmer voice ${idx + 1}/${recapSegments.length}…`);
           const spoken = buildTriTextRepresentation(
             beat.narration_km,
             DEFAULT_PRONUNCIATION_RULES
@@ -2107,15 +2124,38 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       const serverVideoUrl =
         videoFileUrl && videoFileUrl.includes('/uploads/media/') ? videoFileUrl : undefined;
 
+      // Build exact cut clips + burned-in Noto Sans Khmer captions synced to beats
+      let capCursor = 0;
+      const burnCaptions: Array<{ startSec: number; endSec: number; text: string }> = [];
+      const recapCutClips = recapSegments.map((b, i) => {
+        const durSec = Math.max(2.5, (b.estimated_duration_ms || 6000) / 1000);
+        const startSec = Math.max(0, (b.source_clips[0]?.start_ms ?? i * 8000) / 1000);
+        const windowEndSec = Math.max(startSec + durSec, (b.source_clips[0]?.end_ms ?? (startSec + durSec) * 1000) / 1000);
+        burnCaptions.push({
+          startSec: Number(capCursor.toFixed(2)),
+          endSec: Number((capCursor + durSec).toFixed(2)),
+          text: b.narration_km,
+        });
+        capCursor += durSec;
+        return { startSec, durationSec: durSec, windowEndSec };
+      });
+
+      setRenderStageText(
+        `Encoding ${exportResolution.toUpperCase()} H.264 MP4 (${renderStyle} grade + Noto Sans Khmer captions)…`
+      );
+
       const res = await apiPost<{ data: RenderedMp4Info }>('/api/drama/render-mp4', {
         title: projectTitle,
         ...(serverVideoUrl ? { sourceVideoUrl: serverVideoUrl } : {}),
         narrationAudioUrls: audioUrls,
+        ...(recapCutClips.length > 0 ? { recapCutClips } : {}),
+        ...(burnCaptions.length > 0 ? { burnCaptions } : {}),
         chineseTextRemoval: {
           mode: chineseRemoveMode,
           bottomPct: chineseRemoveBottomPct,
           topPct: chineseRemoveTopPct,
         },
+        renderStyle,
         aspectRatio,
         resolution: exportResolution,
         bgmDuckPercent,
@@ -2163,10 +2203,12 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       flashToast('Translate subtitles to Khmer first (Step 02 or Translate Subs) before AI Dubbing.');
       return;
     }
+    setRenderElapsedSec(0);
     setIsRenderingMp4(true);
     setLastRenderedMp4(null);
+    setRenderStageText(`Synthesizing & mixing ${dubSegments.length} character voices (${exportResolution.toUpperCase()} · ${renderStyle})…`);
     appendLog(
-      `Starting real FFmpeg AI Character Dubbing MP4 render (${dubSegments.length} timestamp-synced lines · ${aspectRatio} · ${exportResolution})…`
+      `Starting real FFmpeg AI Character Dubbing MP4 render (${dubSegments.length} timestamp-synced lines · ${aspectRatio} · ${exportResolution} · ${renderStyle})…`
     );
     try {
       const res = await apiPost<{ data: RenderedMp4Info }>('/api/drama/render-dubbing-mp4', {
@@ -2178,6 +2220,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           bottomPct: chineseRemoveBottomPct,
           topPct: chineseRemoveTopPct,
         },
+        renderStyle,
         aspectRatio,
         resolution: exportResolution,
         bgmDuckPercent,
@@ -4986,6 +5029,32 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 <Download size={14} /> Script .JSON
               </button>
             </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-secondary)' }}>
+                <span>Render Visual Style</span>
+                <span style={{ fontFamily: 'var(--mono)', fontSize: 10.5, color: '#9AF2C1', textTransform: 'uppercase' }}>{renderStyle.replace('_', ' ')}</span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 5 }}>
+                {([
+                  { id: 'clean', label: 'Clean' },
+                  { id: 'cinematic', label: 'Cinematic' },
+                  { id: 'vivid', label: 'Vivid' },
+                  { id: 'warm_drama', label: 'Warm' },
+                  { id: 'cool_noir', label: 'Noir' },
+                ] as const).map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    className={`kd-dur-pill${renderStyle === st.id ? ' active' : ''}`}
+                    style={{ fontSize: 10.5, padding: '6px 4px' }}
+                    disabled={isRenderingMp4}
+                    onClick={() => setRenderStyle(st.id)}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
               <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>FFmpeg Output Resolution ({aspectRatio})</span>
               <div className="pill-tabs" style={{ padding: 2 }}>
@@ -5002,6 +5071,30 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 ))}
               </div>
             </div>
+            {isRenderingMp4 && (
+              <div className="kd-render-card">
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12, fontWeight: 700, color: '#ECFDF5' }}>
+                    <span className="kd-render-dot" />
+                    <span>FFmpeg Studio Render Engine</span>
+                  </div>
+                  <span style={{ fontFamily: 'var(--mono)', fontSize: 11, fontWeight: 700, color: '#9AF2C1' }}>
+                    {formatClockShort(renderElapsedSec * 1000)}
+                  </span>
+                </div>
+                <div className="kd-render-shimmer-track">
+                  <div className="kd-render-shimmer-bar" />
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 10.5, color: '#94A3B8' }}>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {renderStageText || 'Encoding H.264/AAC MP4…'}
+                  </span>
+                  <span style={{ fontFamily: 'var(--mono)', fontSize: 9.5, color: '#A7F3D0', flexShrink: 0, textTransform: 'uppercase' }}>
+                    {exportResolution} · {renderStyle.replace('_', ' ')}
+                  </span>
+                </div>
+              </div>
+            )}
             {hasStaleRequiredSteps && workMode === 'recap' && (
               <div style={{ padding: '8px 10px', borderRadius: 9, background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.35)', color: '#FDE68A', fontSize: 11 }}>
                 <strong>Recap export blocked — STALE artifacts detected:</strong> Re-run stale pipeline steps so final Recap MP4 uses fresh narration, scenes, and mixed audio.

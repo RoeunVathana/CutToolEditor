@@ -1785,6 +1785,24 @@ export async function removeChineseTextFromVideo(params: {
  * + EBU R128 loudness normalization + BGM sidechain ducking + smooth fades + burned-in Noto Sans Khmer captions
  * + aspect-ratio framing (setsar=1, yuv420p, AAC 192k, +faststart) and validates output.
  */
+export type RenderVisualStyle = 'clean' | 'cinematic' | 'vivid' | 'warm_drama' | 'cool_noir';
+
+export function getRenderStyleFfmpegFilter(style?: RenderVisualStyle): string | null {
+  switch (style) {
+    case 'cinematic':
+      return 'eq=contrast=1.08:saturation=1.12:brightness=-0.02,vignette=PI/5';
+    case 'vivid':
+      return 'eq=contrast=1.06:saturation=1.28:gamma=1.02,unsharp=5:5:0.65:5:5:0.0';
+    case 'warm_drama':
+      return 'eq=contrast=1.05:saturation=1.14,colorbalance=rs=0.06:gs=0.02:bs=-0.05';
+    case 'cool_noir':
+      return 'eq=contrast=1.12:saturation=0.88,colorbalance=rs=-0.05:gs=0.01:bs=0.08';
+    case 'clean':
+    default:
+      return null;
+  }
+}
+
 export async function renderKhmerDramaMp4(params: {
   title: string;
   sourceVideoUrl?: string;
@@ -1792,6 +1810,7 @@ export async function renderKhmerDramaMp4(params: {
   recapCutClips?: Array<{ startSec: number; durationSec: number; windowEndSec?: number }>;
   burnCaptions?: Array<{ startSec: number; endSec: number; text: string }>;
   chineseTextRemoval?: ChineseTextRemovalConfig;
+  renderStyle?: RenderVisualStyle;
   aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
   resolution?: '720p' | '1080p' | '4k';
   bgmDuckPercent?: number;
@@ -2100,9 +2119,12 @@ export async function renderKhmerDramaMp4(params: {
     filterParts.push(`[vraw]null[vclean]`);
   }
 
-  // Smooth fade-in/out + burned-in Noto Sans Khmer bold captions directly inside final video
+  // Smooth fade-in/out + optional FFmpeg Render Style color grade + burned-in Noto Sans Khmer bold captions
   const fadeOutStart = Math.max(0.5, Number((targetDurSec - 0.45).toFixed(2)));
-  const videoPostFilters = [`fade=t=in:st=0:d=0.35`, `fade=t=out:st=${fadeOutStart}:d=0.45`];
+  const styleFilter = getRenderStyleFfmpegFilter(params.renderStyle);
+  const videoPostFilters: string[] = [];
+  if (styleFilter) videoPostFilters.push(styleFilter);
+  videoPostFilters.push(`fade=t=in:st=0:d=0.35`, `fade=t=out:st=${fadeOutStart}:d=0.45`);
   if (assCaptionPath) {
     videoPostFilters.push(`ass='${escapeFfmpegAssPath(assCaptionPath)}'`);
   }
@@ -2217,6 +2239,7 @@ export async function renderKhmerDubbingMp4(params: {
     voice?: string;
   }>;
   chineseTextRemoval?: ChineseTextRemovalConfig;
+  renderStyle?: RenderVisualStyle;
   aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
   resolution?: '720p' | '1080p' | '4k';
   bgmDuckPercent?: number;
@@ -2291,15 +2314,17 @@ export async function renderKhmerDubbingMp4(params: {
   }
 
   const filterParts: string[] = [];
+  const dubStyleFilter = getRenderStyleFfmpegFilter(params.renderStyle);
   filterParts.push(
     `[0:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#070B14,setsar=1,format=yuv420p[vdub_raw]`,
     ...buildChineseTextRemovalFilters({
       inputLabel: '[vdub_raw]',
-      outputLabel: '[vout]',
+      outputLabel: dubStyleFilter ? '[vdub_clean]' : '[vout]',
       width,
       height,
       config: params.chineseTextRemoval,
-    })
+    }),
+    ...(dubStyleFilter ? [`[vdub_clean]${dubStyleFilter}[vout]`] : [])
   );
 
   const mixInputs: string[] = [];
