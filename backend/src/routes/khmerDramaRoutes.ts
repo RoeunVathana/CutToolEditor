@@ -16,6 +16,7 @@ import {
   detectDramaCapabilities,
   extractBackingTrackAndWaveform,
   generateStoryRecapPlan,
+  getCustomDramaSettings,
   getDramaCacheStats,
   getDramaExportsDir,
   isLiveGeminiKeyConfigured,
@@ -27,8 +28,10 @@ import {
   resolveSafeFileInDir,
   saveAndVerifyGeminiApiKey,
   synthesizeKhmerVoice,
+  testAiProviderConnection,
   transcribeMediaChineseAsr,
   translateSubtitlesZeroDrift,
+  updateCustomDramaSettings,
   type ChineseTextRemovalConfig,
   type DramaGlossaryEntry,
   type RenderVisualStyle,
@@ -70,6 +73,50 @@ const memoryGlossary: DramaGlossaryEntry[] = [
     notes: 'Female lead',
   },
 ];
+
+router.get('/settings', (_req: Request, res: Response) => {
+  return res.json({ data: getCustomDramaSettings() });
+});
+
+router.post('/settings', async (req: Request, res: Response) => {
+  try {
+    const updated = await updateCustomDramaSettings(
+      req.body as Parameters<typeof updateCustomDramaSettings>[0]
+    );
+    return res.json({ data: updated });
+  } catch (err) {
+    return res.status(400).json({
+      error: {
+        code: 'SETTINGS_SAVE_ERROR',
+        message: err instanceof Error ? err.message : 'Failed to save custom AI settings.',
+      },
+    });
+  }
+});
+
+router.post('/test-provider', async (req: Request, res: Response) => {
+  const body = req.body as {
+    provider?: 'gemini' | 'groq' | 'edge-tts';
+    apiKey?: string;
+    model?: string;
+  };
+  const provider = body.provider || 'gemini';
+  try {
+    const result = await testAiProviderConnection({
+      provider,
+      ...(body.apiKey ? { apiKey: body.apiKey } : {}),
+      ...(body.model ? { model: body.model } : {}),
+    });
+    return res.json({ data: result });
+  } catch (err) {
+    return res.status(400).json({
+      error: {
+        code: 'PROVIDER_TEST_ERROR',
+        message: err instanceof Error ? err.message : `Failed to verify ${provider}.`,
+      },
+    });
+  }
+});
 
 router.get('/capabilities', async (_req: Request, res: Response) => {
   try {

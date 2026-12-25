@@ -412,7 +412,280 @@ export function validateKhmerTextBackend(
   return { valid: warnings.length === 0, warnings };
 }
 
-const GEMINI_DRAMA_MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
+let GEMINI_DRAMA_MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
+
+function maskSecretKey(raw?: string): string | null {
+  const k = (raw || '').trim();
+  if (!k || k === 'your_gemini_api_key_here' || k.length < 8) return null;
+  return `${k.slice(0, 4)}…${k.slice(-4)}`;
+}
+
+function upsertBackendEnvVar(varName: string, value: string | null): void {
+  if (value !== null && /[\r\n]/.test(value)) {
+    throw new Error(`Invalid characters in ${varName}.`);
+  }
+  const envPath = path.resolve(process.cwd(), '.env');
+  const existing = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8') : '';
+  const lines = existing ? existing.split(/\r?\n/) : [];
+  let found = false;
+  const nextLines: string[] = [];
+  for (const line of lines) {
+    if (line.trim().startsWith(`${varName}=`)) {
+      found = true;
+      if (value !== null && value.trim().length > 0) {
+        nextLines.push(`${varName}=${value.trim()}`);
+      }
+      continue;
+    }
+    nextLines.push(line);
+  }
+  if (!found && value !== null && value.trim().length > 0) {
+    nextLines.push(`${varName}=${value.trim()}`);
+  }
+  fs.writeFileSync(envPath, nextLines.join('\n'), 'utf8');
+  if (value === null || value.trim().length === 0) {
+    delete process.env[varName];
+  } else {
+    process.env[varName] = value.trim();
+  }
+}
+
+export interface CustomDramaSettingsState {
+  geminiConfigured: boolean;
+  geminiKeyMasked: string | null;
+  geminiModel: string;
+  groqConfigured: boolean;
+  groqKeyMasked: string | null;
+  groqModel: string;
+  azureSpeechConfigured: boolean;
+  azureSpeechKeyMasked: string | null;
+  azureSpeechRegion: string;
+  asrMode: 'gemini-audio' | 'local-faster-whisper' | 'cloud-groq';
+  allowCloudUpload: boolean;
+  defaultVoice: 'km-KH-PisethNeural' | 'km-KH-SreymomNeural';
+  ttsRatePercent: number;
+  ttsPitchHz: number;
+  backingMode: SourceAudioMixMode;
+  backingVolumePct: number;
+  renderStyle: RenderVisualStyle;
+  chineseRemoveMode: ChineseTextRemovalConfig['mode'];
+  chineseRemoveBottomPct: number;
+  chineseRemoveTopPct: number;
+  defaultResolution: '720p' | '1080p' | '4k';
+  encoderChoice: 'libx264' | 'h264_nvenc' | 'h264_qsv' | 'h264_amf';
+}
+
+const DEFAULT_CUSTOM_PREFS = {
+  asrMode: 'gemini-audio' as const,
+  allowCloudUpload: true,
+  defaultVoice: 'km-KH-PisethNeural' as const,
+  ttsRatePercent: 0,
+  ttsPitchHz: 0,
+  backingMode: 'sfx_vocal_cut' as SourceAudioMixMode,
+  backingVolumePct: 35,
+  renderStyle: 'clean' as RenderVisualStyle,
+  chineseRemoveMode: 'off' as ChineseTextRemovalConfig['mode'],
+  chineseRemoveBottomPct: 16,
+  chineseRemoveTopPct: 0,
+  defaultResolution: '720p' as const,
+  encoderChoice: 'libx264' as const,
+};
+
+function getSettingsJsonPath(): string {
+  const dir = path.resolve(process.cwd(), 'uploads');
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  return path.join(dir, 'drama-settings.json');
+}
+
+export function getCustomDramaSettings(): CustomDramaSettingsState {
+  let savedPrefs: Partial<typeof DEFAULT_CUSTOM_PREFS> = {};
+  const settingsPath = getSettingsJsonPath();
+  if (fs.existsSync(settingsPath)) {
+    try {
+      savedPrefs = JSON.parse(fs.readFileSync(settingsPath, 'utf8')) as Partial<typeof DEFAULT_CUSTOM_PREFS>;
+    } catch {
+      savedPrefs = {};
+    }
+  }
+  const merged = { ...DEFAULT_CUSTOM_PREFS, ...savedPrefs };
+  const geminiKey = process.env.GEMINI_API_KEY?.trim() || '';
+  const groqKey = process.env.GROQ_API_KEY?.trim() || '';
+  const azureKey = process.env.AZURE_SPEECH_KEY?.trim() || '';
+  return {
+    geminiConfigured: isLiveGeminiKeyConfigured(),
+    geminiKeyMasked: maskSecretKey(geminiKey),
+    geminiModel: GEMINI_DRAMA_MODEL,
+    groqConfigured: Boolean(groqKey && groqKey.length > 10),
+    groqKeyMasked: maskSecretKey(groqKey),
+    groqModel: process.env.GROQ_WHISPER_MODEL?.trim() || 'whisper-large-v3-turbo',
+    azureSpeechConfigured: Boolean(azureKey && azureKey.length > 8),
+    azureSpeechKeyMasked: maskSecretKey(azureKey),
+    azureSpeechRegion: process.env.AZURE_SPEECH_REGION?.trim() || 'southeastasia',
+    ...merged,
+  };
+}
+
+export async function updateCustomDramaSettings(payload: {
+  geminiApiKey?: string;
+  clearGeminiKey?: boolean;
+  geminiModel?: string;
+  groqApiKey?: string;
+  clearGroqKey?: boolean;
+  groqModel?: string;
+  azureSpeechKey?: string;
+  clearAzureKey?: boolean;
+  azureSpeechRegion?: string;
+  asrMode?: 'gemini-audio' | 'local-faster-whisper' | 'cloud-groq';
+  allowCloudUpload?: boolean;
+  defaultVoice?: 'km-KH-PisethNeural' | 'km-KH-SreymomNeural';
+  ttsRatePercent?: number;
+  ttsPitchHz?: number;
+  backingMode?: SourceAudioMixMode;
+  backingVolumePct?: number;
+  renderStyle?: RenderVisualStyle;
+  chineseRemoveMode?: ChineseTextRemovalConfig['mode'];
+  chineseRemoveBottomPct?: number;
+  chineseRemoveTopPct?: number;
+  defaultResolution?: '720p' | '1080p' | '4k';
+  encoderChoice?: 'libx264' | 'h264_nvenc' | 'h264_qsv' | 'h264_amf';
+}): Promise<CustomDramaSettingsState> {
+  if (payload.clearGeminiKey) {
+    upsertBackendEnvVar('GEMINI_API_KEY', null);
+  } else if (typeof payload.geminiApiKey === 'string' && payload.geminiApiKey.trim().length > 0) {
+    const k = payload.geminiApiKey.trim();
+    if (k.length < 16) throw new Error('Gemini API key looks too short.');
+    upsertBackendEnvVar('GEMINI_API_KEY', k);
+  }
+
+  if (typeof payload.geminiModel === 'string' && payload.geminiModel.trim().length > 0) {
+    const m = payload.geminiModel.trim();
+    if (!/^[a-zA-Z0-9._-]{3,80}$/.test(m)) {
+      throw new Error('Invalid Gemini model identifier.');
+    }
+    GEMINI_DRAMA_MODEL = m;
+    upsertBackendEnvVar('GEMINI_MODEL', m);
+  }
+
+  if (payload.clearGroqKey) {
+    upsertBackendEnvVar('GROQ_API_KEY', null);
+  } else if (typeof payload.groqApiKey === 'string' && payload.groqApiKey.trim().length > 0) {
+    const k = payload.groqApiKey.trim();
+    if (k.length < 12) throw new Error('Groq API key looks too short.');
+    upsertBackendEnvVar('GROQ_API_KEY', k);
+  }
+
+  if (typeof payload.groqModel === 'string' && payload.groqModel.trim().length > 0) {
+    upsertBackendEnvVar('GROQ_WHISPER_MODEL', payload.groqModel.trim());
+  }
+
+  if (payload.clearAzureKey) {
+    upsertBackendEnvVar('AZURE_SPEECH_KEY', null);
+  } else if (typeof payload.azureSpeechKey === 'string' && payload.azureSpeechKey.trim().length > 0) {
+    upsertBackendEnvVar('AZURE_SPEECH_KEY', payload.azureSpeechKey.trim());
+  }
+
+  if (typeof payload.azureSpeechRegion === 'string' && payload.azureSpeechRegion.trim().length > 0) {
+    upsertBackendEnvVar('AZURE_SPEECH_REGION', payload.azureSpeechRegion.trim());
+  }
+
+  const current = getCustomDramaSettings();
+  const nextPrefs = {
+    asrMode: payload.asrMode ?? current.asrMode,
+    allowCloudUpload:
+      typeof payload.allowCloudUpload === 'boolean'
+        ? payload.allowCloudUpload
+        : current.allowCloudUpload,
+    defaultVoice: payload.defaultVoice ?? current.defaultVoice,
+    ttsRatePercent:
+      typeof payload.ttsRatePercent === 'number'
+        ? Math.max(-30, Math.min(30, Math.round(payload.ttsRatePercent)))
+        : current.ttsRatePercent,
+    ttsPitchHz:
+      typeof payload.ttsPitchHz === 'number'
+        ? Math.max(-15, Math.min(15, Math.round(payload.ttsPitchHz)))
+        : current.ttsPitchHz,
+    backingMode: payload.backingMode ?? current.backingMode,
+    backingVolumePct:
+      typeof payload.backingVolumePct === 'number'
+        ? Math.max(0, Math.min(100, Math.round(payload.backingVolumePct)))
+        : current.backingVolumePct,
+    renderStyle: payload.renderStyle ?? current.renderStyle,
+    chineseRemoveMode: payload.chineseRemoveMode ?? current.chineseRemoveMode,
+    chineseRemoveBottomPct:
+      typeof payload.chineseRemoveBottomPct === 'number'
+        ? Math.max(0, Math.min(40, Math.round(payload.chineseRemoveBottomPct)))
+        : current.chineseRemoveBottomPct,
+    chineseRemoveTopPct:
+      typeof payload.chineseRemoveTopPct === 'number'
+        ? Math.max(0, Math.min(35, Math.round(payload.chineseRemoveTopPct)))
+        : current.chineseRemoveTopPct,
+    defaultResolution: payload.defaultResolution ?? current.defaultResolution,
+    encoderChoice: payload.encoderChoice ?? current.encoderChoice,
+  };
+  fs.writeFileSync(getSettingsJsonPath(), JSON.stringify(nextPrefs, null, 2), 'utf8');
+  return getCustomDramaSettings();
+}
+
+export async function testAiProviderConnection(params: {
+  provider: 'gemini' | 'groq' | 'edge-tts';
+  apiKey?: string;
+  model?: string;
+}): Promise<{ ok: boolean; provider: string; model: string; latencyMs: number; message: string }> {
+  const t0 = Date.now();
+  if (params.provider === 'gemini') {
+    const key = (params.apiKey || process.env.GEMINI_API_KEY || '').trim();
+    const model = (params.model || GEMINI_DRAMA_MODEL).trim();
+    if (!key || key === 'your_gemini_api_key_here') {
+      throw new Error('Gemini API key is not configured.');
+    }
+    const client = new GoogleGenAI({ apiKey: key });
+    const resp = await client.models.generateContent({
+      model,
+      contents: 'Reply with OK',
+    });
+    const text = (resp.text || '').trim();
+    if (!text) throw new Error('Gemini returned empty response.');
+    return {
+      ok: true,
+      provider: 'gemini',
+      model,
+      latencyMs: Date.now() - t0,
+      message: `Connected to ${model} (${Date.now() - t0}ms)`,
+    };
+  }
+
+  if (params.provider === 'groq') {
+    const key = (params.apiKey || process.env.GROQ_API_KEY || '').trim();
+    const model = (params.model || process.env.GROQ_WHISPER_MODEL || 'whisper-large-v3-turbo').trim();
+    if (!key) throw new Error('Groq API key is not configured.');
+    const resp = await fetch('https://api.groq.com/openai/v1/models', {
+      headers: { Authorization: `Bearer ${key}` },
+    });
+    if (!resp.ok) {
+      throw new Error(`Groq API rejected key (HTTP ${resp.status}).`);
+    }
+    return {
+      ok: true,
+      provider: 'groq',
+      model,
+      latencyMs: Date.now() - t0,
+      message: `Connected to Groq Whisper (${model} · ${Date.now() - t0}ms)`,
+    };
+  }
+
+  // edge-tts live test
+  const tts = await synthesizeKhmerVoice({
+    text: 'សួស្ដី',
+    voice: 'km-KH-PisethNeural',
+  });
+  return {
+    ok: true,
+    provider: 'edge-tts',
+    model: 'km-KH-PisethNeural',
+    latencyMs: Date.now() - t0,
+    message: `Edge-TTS Ready (${tts.cached ? 'cached' : `${Date.now() - t0}ms`})`,
+  };
+}
 
 function getAiClient(): GoogleGenAI | null {
   const key = process.env.GEMINI_API_KEY?.trim();

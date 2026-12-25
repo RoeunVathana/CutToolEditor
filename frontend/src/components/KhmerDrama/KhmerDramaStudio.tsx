@@ -38,6 +38,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { API_BASE_URL, apiPost, persistMediaFile } from '../../services/apiClient';
+import { AiSettingsModal, type CustomDramaSettingsDto } from './AiSettingsModal';
 import { AutoDubWorkspace } from './AutoDubWorkspace';
 import type { VideoClip } from '../../types/studio';
 import {
@@ -372,6 +373,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     '[Studio] KhmerDrama AI Studio V2.0 ready.',
   ]);
   const [showExportModal, setShowExportModal] = useState<boolean>(false);
+  const [showAiSettingsModal, setShowAiSettingsModal] = useState<boolean>(false);
   const [subSearch, setSubSearch] = useState<string>('');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -2695,6 +2697,38 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     }
   };
 
+  // Load persisted custom AI settings on mount so user defaults apply automatically
+  useEffect(() => {
+    let active = true;
+    void fetch(`${API_BASE_URL}/api/drama/settings`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json: { data?: CustomDramaSettingsDto } | null) => {
+        if (!active || !json?.data) return;
+        const d = json.data;
+        setSelectedVoice(d.defaultVoice);
+        setSourceAudioMode(d.backingMode);
+        setBgmDuckPercent(d.backingVolumePct);
+        setRenderStyle(d.renderStyle);
+        setChineseRemoveMode(d.chineseRemoveMode);
+        setChineseRemoveBottomPct(d.chineseRemoveBottomPct);
+        setChineseRemoveTopPct(d.chineseRemoveTopPct);
+        setExportResolution(d.defaultResolution);
+        setEncoderChoice(d.encoderChoice);
+        setCloudConsent(d.allowCloudUpload);
+        setAsrMode(
+          d.asrMode === 'cloud-groq'
+            ? 'cloud-groq'
+            : d.asrMode === 'local-faster-whisper'
+              ? 'local-only'
+              : 'local-first'
+        );
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // Auto-load real PCM waveform & backing track when an existing uploaded video is restored
   useEffect(() => {
     if (!videoFileUrl || !videoFileUrl.includes('/uploads/media/')) return;
@@ -2788,10 +2822,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           onImportVideoClick={() => fileInputRef.current?.click()}
           onImportSrtClick={() => srtInputRef.current?.click()}
           onSaveProject={() => flashToast(`Saved "${projectTitle}" automatically.`)}
-          onOpenAiSettings={() => {
-            setWorkMode('recap');
-            setLeftTab('setup');
-          }}
+          onOpenAiSettings={() => setShowAiSettingsModal(true)}
           onOpenExportModal={() => setShowExportModal(true)}
           onOpenSpeakersModal={() => {
             setWorkMode('recap');
@@ -2913,6 +2944,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         </div>
 
         <div className="editor-topbar-right" style={{ display: 'flex', alignItems: 'center', gap: 6, justifySelf: 'end' }}>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowAiSettingsModal(true)}>
+            <Settings size={13} color={capabilities?.geminiConfigured ? '#9AF2C1' : '#94A3B8'} /> <span className="editor-btn-label">AI Settings</span>
+          </button>
           {onSendToVideoEditor && (
             <button type="button" className="btn btn-secondary btn-sm" onClick={handlePushToVideoEditor}>
               <Film size={13} color="#BCA6FF" /> <span className="editor-btn-label">Video Editor</span>
@@ -5462,6 +5496,44 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       </div>
       </>
       )}
+
+      {/* Custom AI Settings Modal (API Keys, Models, ASR, Voice, Video & Export Defaults) */}
+      <AiSettingsModal
+        open={showAiSettingsModal}
+        onClose={() => setShowAiSettingsModal(false)}
+        onSaved={(d) => {
+          setSelectedVoice(d.defaultVoice);
+          setSourceAudioMode(d.backingMode);
+          setBgmDuckPercent(d.backingVolumePct);
+          setRenderStyle(d.renderStyle);
+          setChineseRemoveMode(d.chineseRemoveMode);
+          setChineseRemoveBottomPct(d.chineseRemoveBottomPct);
+          setChineseRemoveTopPct(d.chineseRemoveTopPct);
+          setExportResolution(d.defaultResolution);
+          setEncoderChoice(d.encoderChoice);
+          setCloudConsent(d.allowCloudUpload);
+          setAsrMode(
+            d.asrMode === 'cloud-groq'
+              ? 'cloud-groq'
+              : d.asrMode === 'local-faster-whisper'
+                ? 'local-only'
+                : 'local-first'
+          );
+          setCapabilities((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  geminiConfigured: d.geminiConfigured,
+                  groqConfigured: d.groqConfigured,
+                }
+              : prev
+          );
+          appendLog(
+            `Saved custom AI settings (Gemini=${d.geminiModel}, ASR=${d.asrMode}, Style=${d.renderStyle}, Backing=${d.backingMode} ${d.backingVolumePct}%).`
+          );
+          flashToast('Saved custom AI & Studio settings!');
+        }}
+      />
 
       {/* Export Modal with Automated Pre-Export QA Gate */}
       {showExportModal && (
