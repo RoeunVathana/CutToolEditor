@@ -2774,6 +2774,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     <label className="prop-field-label">Active Series Name</label>
                     <input className="input" value={seriesName} onChange={(e) => setSeriesName(e.target.value)} />
                   </div>
+                  <div style={{ fontSize: 10, fontWeight: 700, color: '#F4C56B', letterSpacing: '0.04em' }}>
+                    ISOLATED DEMO TEMPLATES (NON-PRODUCTION)
+                  </div>
                   {[
                     { title: 'The Hidden Heir · 隐藏继承人 Ep.01', series: 'The Hidden Heir', style: 'Cinematic' as DramaNarrationStyle, voice: 'km-KH-PisethNeural' },
                     { title: 'Imperial Palace Secret · 宫廷秘事 Ep.12', series: 'Imperial Palace Secret', style: 'Historical' as DramaNarrationStyle, voice: 'km-KH-SreymomNeural' },
@@ -3753,12 +3756,47 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       {activeRecapBeat.lockedScene ? 'Locked' : 'Lock Scene'}
                     </button>
                   </div>
-                  <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between' }}>
-                    <span>
-                      Source: {formatClockShort(activeRecapBeat.source_clips[0]?.start_ms ?? 0)}–{formatClockShort(activeRecapBeat.source_clips[0]?.end_ms ?? 4000)}
-                    </span>
+                  <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ padding: '2px 5px', fontSize: 10, fontFamily: 'var(--mono)' }}
+                      title="Jump video preview to source footage"
+                      onClick={() => {
+                        const startMs = activeRecapBeat.source_clips[0]?.start_ms ?? 0;
+                        setPreviewModeSource('source');
+                        seekToMs(startMs);
+                      }}
+                    >
+                      Source: {formatClockShort(activeRecapBeat.source_clips[0]?.start_ms ?? 0)}–{formatClockShort(activeRecapBeat.source_clips[0]?.end_ms ?? 4000)} ↗
+                    </button>
                     <span>Est: {(activeRecapBeat.estimated_duration_ms / 1000).toFixed(1)}s</span>
                   </div>
+                  {(() => {
+                    const evIds = activeRecapBeat.evidence_ids || [];
+                    const evLines = segments.filter((s) => evIds.includes(s.id)).slice(0, 3);
+                    if (evLines.length === 0) return null;
+                    return (
+                      <div style={{ padding: 7, borderRadius: 8, background: 'rgba(15, 23, 42, 0.75)', border: '1px solid rgba(148,163,184,0.18)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <div style={{ fontSize: 9.5, fontWeight: 700, color: '#9AF2C1', letterSpacing: '0.03em' }}>
+                          SOURCE EVIDENCE ({evLines.length} DIALOGUE LINE{evLines.length > 1 ? 'S' : ''})
+                        </div>
+                        {evLines.map((ev) => (
+                          <div key={ev.id} style={{ fontSize: 10.5, lineHeight: 1.35, borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: 3 }}>
+                            <div style={{ color: '#CBD5E1' }}>
+                              <span style={{ color: '#94A3B8', fontFamily: 'var(--mono)', marginRight: 4 }}>#{ev.id}</span>
+                              {ev.source_text}
+                            </div>
+                            {ev.translated_text && (
+                              <div style={{ color: '#9AF2C1', fontFamily: "'Noto Sans Khmer', var(--sans)" }}>
+                                → {ev.translated_text}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
                   <textarea
                     className="input"
                     rows={5}

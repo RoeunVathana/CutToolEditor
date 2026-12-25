@@ -1152,46 +1152,9 @@ export async function generateStoryRecapPlan(params: {
 
 /**
  * Generates a valid 48 kHz mono PCM WAV file with gentle Khmer-cadence studio tone
- * when external TTS binaries are offline, or invokes Python edge_tts when installed.
+ * Synthesizes real Khmer Neural speech via Python edge_tts with SHA-256 caching,
+ * atomic .part writes, and 3x exponential backoff + jitter. Never fabricates fake WAV audio.
  */
-function writeSynthesizedWav(filePath: string, durationSec: number, pitchHz: number): void {
-  const sampleRate = 48000;
-  const clampedDur = Math.max(1.2, Math.min(25, durationSec));
-  const numSamples = Math.floor(sampleRate * clampedDur);
-  const dataSize = numSamples * 2;
-  const buffer = Buffer.alloc(44 + dataSize);
-
-  buffer.write('RIFF', 0);
-  buffer.writeUInt32LE(36 + dataSize, 4);
-  buffer.write('WAVE', 8);
-  buffer.write('fmt ', 12);
-  buffer.writeUInt32LE(16, 16);
-  buffer.writeUInt16LE(1, 20); // PCM
-  buffer.writeUInt16LE(1, 22); // Mono
-  buffer.writeUInt32LE(sampleRate, 24);
-  buffer.writeUInt32LE(sampleRate * 2, 28);
-  buffer.writeUInt16LE(2, 32);
-  buffer.writeUInt16LE(16, 34);
-  buffer.write('data', 36);
-  buffer.writeUInt32LE(dataSize, 40);
-
-  for (let i = 0; i < numSamples; i++) {
-    const t = i / sampleRate;
-    const syllableGate = 0.55 + 0.45 * Math.sin(2 * Math.PI * 3.4 * t);
-    const fadeIn = Math.min(1, t / 0.08);
-    const fadeOut = Math.min(1, (clampedDur - t) / 0.12);
-    const env = Math.max(0, fadeIn * fadeOut * syllableGate);
-    const sample =
-      0.14 * env * Math.sin(2 * Math.PI * pitchHz * t) +
-      0.06 * env * Math.sin(2 * Math.PI * (pitchHz * 1.5) * t);
-    buffer.writeInt16LE(Math.max(-32767, Math.min(32767, Math.round(sample * 32767))), 44 + i * 2);
-  }
-
-  const partPath = `${filePath}.part`;
-  fs.writeFileSync(partPath, buffer);
-  fs.renameSync(partPath, filePath);
-}
-
 export async function synthesizeKhmerVoice(params: {
   text: string;
   voice: string;
@@ -1199,7 +1162,7 @@ export async function synthesizeKhmerVoice(params: {
   pitch?: string;
 }): Promise<{
   audioUrl: string;
-  provider: 'edge-tts' | 'local-wav';
+  provider: 'edge-tts';
   fileName: string;
   cached: boolean;
 }> {
@@ -1213,7 +1176,6 @@ export async function synthesizeKhmerVoice(params: {
     .slice(0, 16);
 
   const cachedMp3 = `tts-${cacheHash}.mp3`;
-  const cachedWav = `tts-${cacheHash}.wav`;
   if (fs.existsSync(path.join(dir, cachedMp3))) {
     return {
       audioUrl: `/uploads/drama-tts/${cachedMp3}`,
@@ -1222,19 +1184,12 @@ export async function synthesizeKhmerVoice(params: {
       cached: true,
     };
   }
-  if (fs.existsSync(path.join(dir, cachedWav))) {
-    return {
-      audioUrl: `/uploads/drama-tts/${cachedWav}`,
-      provider: 'local-wav',
-      fileName: cachedWav,
-      cached: true,
-    };
-  }
 
   const mp3Path = path.join(dir, cachedMp3);
   const partMp3Path = `${mp3Path}.part`;
+  let lastTtsError = 'edge-tts did not produce a valid audio file.';
 
-  // Retry up to 3 times with generous 35s timeout so real Edge-TTS Khmer speech never degrades to local-wav
+  // Retry up to 3 times with exponential backoff + jitter; NEVER fabricate a fake sine-wave WAV on failure.
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
       await execFileAsync(
@@ -1262,7 +1217,8 @@ export async function synthesizeKhmerVoice(params: {
           cached: false,
         };
       }
-    } catch {
+    } catch (err) {
+      lastTtsError = err instanceof Error ? err.message : String(err);
       if (fs.existsSync(partMp3Path)) {
         try {
           fs.unlinkSync(partMp3Path);
@@ -1271,21 +1227,15 @@ export async function synthesizeKhmerVoice(params: {
         }
       }
       if (attempt < 3) {
-        await new Promise((r) => setTimeout(r, 900 * attempt));
+        const jitterMs = Math.round(Math.random() * 400);
+        await new Promise((r) => setTimeout(r, 900 * attempt + jitterMs));
       }
     }
   }
 
-  const wavPath = path.join(dir, cachedWav);
-  const estDuration = Math.max(1.8, Math.min(18, params.text.length / 11));
-  const pitchHz = voiceName.toLowerCase().includes('sreymom') ? 235 : 148;
-  writeSynthesizedWav(wavPath, estDuration, pitchHz);
-  return {
-    audioUrl: `/uploads/drama-tts/${cachedWav}`,
-    provider: 'local-wav',
-    fileName: cachedWav,
-    cached: false,
-  };
+  throw new Error(
+    `Khmer TTS synthesis failed after 3 attempts (provider=edge-tts, voice=${voiceName}): ${lastTtsError}`
+  );
 }
 
 export async function regenerateSingleRecapBeat(params: {
@@ -2101,6 +2051,42 @@ export async function transcribeMediaChineseAsr(params: {
     wavDurationSec = wavProbe.durationSec || 0;
   } catch {
     wavDurationSec = 0;
+  }
+
+  // Real PCM silence detector: locate the actual WAV 'data' chunk and inspect 16-bit PCM energy
+  // so pure silence (< -48 dBFS) NEVER triggers hallucinated ASR!
+  {
+    const wavBuf = fs.readFileSync(wavPath);
+    const dataMarkerIdx = wavBuf.indexOf(Buffer.from('data'));
+    const dataStart = dataMarkerIdx >= 0 ? dataMarkerIdx + 8 : 44;
+    let maxAbs = 0;
+    const stepBytes = Math.max(2, Math.floor((wavBuf.length - dataStart) / 200000) * 2);
+    for (let off = dataStart; off + 1 < wavBuf.length; off += stepBytes) {
+      const sample = Math.abs(wavBuf.readInt16LE(off));
+      if (sample > maxAbs) maxAbs = sample;
+    }
+    if (maxAbs < 120) {
+      return {
+        provider: process.env.GEMINI_API_KEY?.trim() ? 'gemini-audio-asr' : 'faster-whisper',
+        model: process.env.GEMINI_API_KEY?.trim() ? GEMINI_DRAMA_MODEL : params.model || 'base',
+        language: 'none',
+        languageProbability: 0,
+        durationSec: Number(wavDurationSec.toFixed(2)),
+        wavFileName,
+        segments: [],
+        qualityGate: {
+          status: 'no_speech',
+          validSegmentCount: 0,
+          removedGibberishCount: 0,
+          removedDuplicateCount: 0,
+          lowConfidenceIds: [],
+          avgConfidence: 0,
+          warnings: [
+            'Silent audio track detected (< -48 dBFS); skipped ASR to prevent hallucinated speech.',
+          ],
+        },
+      };
+    }
   }
 
   // Priority 1: Gemini Native Multimodal Audio ASR (when GEMINI_API_KEY is configured)
