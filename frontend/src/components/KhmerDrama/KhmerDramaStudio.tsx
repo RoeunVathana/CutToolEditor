@@ -360,6 +360,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const stagePreviewRef = useRef<HTMLDivElement | null>(null);
+  const timelineScrollRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lastPlayedBeatRef = useRef<string | null>(null);
 
@@ -402,6 +403,33 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       setToastMsg((cur) => (cur === msg ? null : cur));
     }, 3000);
   };
+
+  // Non-passive native wheel listeners so Ctrl+Wheel zooms ONLY video/timeline (never Chrome whole-page zoom!)
+  useEffect(() => {
+    const stageEl = stagePreviewRef.current;
+    if (!stageEl) return;
+    const onStageWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.12 : -0.12;
+      setStageZoom((z) => Math.max(0.5, Math.min(3, Number((z + delta).toFixed(2)))));
+    };
+    stageEl.addEventListener('wheel', onStageWheel, { passive: false });
+    return () => stageEl.removeEventListener('wheel', onStageWheel);
+  }, []);
+
+  useEffect(() => {
+    const tlEl = timelineScrollRef.current;
+    if (!tlEl) return;
+    const onTimelineWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.15 : -0.15;
+      setTimelineZoom((z) => Math.max(0.5, Math.min(3, Number((z + delta).toFixed(2)))));
+    };
+    tlEl.addEventListener('wheel', onTimelineWheel, { passive: false });
+    return () => tlEl.removeEventListener('wheel', onTimelineWheel);
+  }, []);
 
   // Pause media cleanly on unmount so narration never leaks when navigating away
   useEffect(() => {
@@ -2738,15 +2766,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             </div>
           )}
 
-          {/* Centered Preview Frame (Supports CapCut Ctrl+Wheel Zoom In/Out) */}
+          {/* Centered Preview Frame (Non-passive Ctrl+Wheel zooms ONLY video inside frame) */}
           <div
             ref={stagePreviewRef}
-            onWheel={(e) => {
-              if (!e.ctrlKey && !e.metaKey) return;
-              e.preventDefault();
-              const delta = e.deltaY < 0 ? 0.12 : -0.12;
-              setStageZoom((z) => Math.max(0.5, Math.min(3, Number((z + delta).toFixed(2)))));
-            }}
             style={{ flex: 1, width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 14, gap: 12, overflow: 'hidden' }}
           >
             <div
@@ -3349,15 +3371,10 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           </div>
         </div>
 
-        {/* Synchronized Ruler + Tracks (120fps Pointer Scrubbing + Exact Playhead Alignment at Every Zoom Level) */}
+        {/* Synchronized Ruler + Tracks (120fps Pointer Scrubbing + Non-Passive Ctrl+Wheel Timeline Zoom) */}
         <div
+          ref={timelineScrollRef}
           style={{ flex: 1, overflow: 'auto', position: 'relative', padding: '0 12px 6px', display: 'flex', flexDirection: 'column', touchAction: 'none' }}
-          onWheel={(e) => {
-            if (!e.ctrlKey && !e.metaKey) return;
-            e.preventDefault();
-            const delta = e.deltaY < 0 ? 0.15 : -0.15;
-            setTimelineZoom((z) => Math.max(0.5, Math.min(3, Number((z + delta).toFixed(2)))));
-          }}
           onPointerDown={(e) => {
             const container = e.currentTarget;
             const trackContent = container.querySelector('[data-kd-tracks-area]') as HTMLElement | null;
