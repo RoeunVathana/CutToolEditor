@@ -1709,6 +1709,8 @@ export async function transcribeMediaChineseAsr(params: {
       '-i',
       mediaPath,
       '-vn',
+      '-af',
+      'highpass=f=120,lowpass=f=3800,dynaudnorm',
       '-acodec',
       'pcm_s16le',
       '-ar',
@@ -1738,7 +1740,7 @@ export async function transcribeMediaChineseAsr(params: {
       '--language',
       params.language || 'zh',
       '--model',
-      params.model || 'tiny',
+      params.model || 'small',
     ],
     { timeout: 900000, maxBuffer: 32 * 1024 * 1024 }
   );

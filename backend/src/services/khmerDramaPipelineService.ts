@@ -297,7 +297,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     const asr = await transcribeMediaChineseAsr({
       mediaUrl: srcUrl,
       language: 'zh',
-      model: 'tiny',
+      model: 'small',
     });
 
     // Automatically translate every transcribed Chinese line into Khmer (Zero-Drift)

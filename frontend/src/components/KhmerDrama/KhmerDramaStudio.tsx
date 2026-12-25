@@ -959,7 +959,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       }>('/api/drama/transcribe', {
         mediaUrl: videoFileUrl,
         language: 'zh',
-        model: 'tiny',
+        model: 'small',
       });
       if (res.data?.segments && res.data.segments.length > 0) {
         const mapped: DramaSubtitleSegment[] = res.data.segments.map((s) => ({
