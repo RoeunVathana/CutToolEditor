@@ -2885,7 +2885,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                           >
                             Google AI Studio
                           </a>{' '}
-                          to activate live Gemini 2.5 Flash recap &amp; translation.
+                          to activate live Gemini 3.5 Flash Lite recap &amp; translation.
                         </div>
                         <div style={{ display: 'flex', gap: 5 }}>
                           <input
@@ -3715,7 +3715,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       )}
 
       {toastMsg && (
-        <div style={{ position: 'fixed', top: 68, right: 20, zIndex: 120, padding: '9px 14px', borderRadius: 12, background: 'rgba(13, 19, 31, 0.96)', border: '1px solid rgba(154, 242, 193, 0.45)', color: '#9AF2C1', fontSize: 12, fontWeight: 600, boxShadow: '0 14px 36px rgba(0,0,0,0.55)' }}>
+        <div style={{ position: 'fixed', top: 68, right: 20, zIndex: 120, maxWidth: 440, padding: '9px 14px', borderRadius: 12, background: 'rgba(13, 19, 31, 0.96)', border: '1px solid rgba(154, 242, 193, 0.45)', color: '#9AF2C1', fontSize: 12, fontWeight: 600, boxShadow: '0 14px 36px rgba(0,0,0,0.55)', wordBreak: 'break-word' }}>
           {toastMsg}
         </div>
       )}
