@@ -290,38 +290,67 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
   }
 
   if (req.step === 2) {
-    // 02. AI Transcription + Auto Khmer Translation -> transcript.json + source.srt + khmer_subtitles.srt
+    // 02. AI Transcription (Auto-Detect Language: zh / km / en) + Auto Khmer Translation -> transcript.json + source.srt + khmer_subtitles.srt
     const srcUrl = req.sourceVideoUrl || '';
     if (!srcUrl) {
-      throw new Error('Step 02 depends on Step 01: import a Chinese drama video first.');
+      throw new Error('Step 02 depends on Step 01: import a video first.');
     }
     const asr = await transcribeMediaChineseAsr({
       mediaUrl: srcUrl,
-      language: 'zh',
+      language: 'auto',
       model: 'base',
     });
 
-    // Automatically translate every transcribed Chinese line into Khmer (Zero-Drift)
-    const tr = await translateSubtitlesZeroDrift({
-      segments: asr.segments,
-      glossary: Array.isArray(req.glossary) ? req.glossary : [],
-      style: req.narrationStyle || 'natural spoken Khmer',
-    });
+    // If the video's spoken language is ALREADY Khmer ('km'), preserve the native Khmer transcript directly!
+    // Otherwise translate every line into natural Khmer (Zero-Drift).
+    let translatedSegments: Array<{
+      id: number;
+      start_ms: number;
+      end_ms: number;
+      source_text: string;
+      translated_text: string;
+      speaker: string;
+      status: 'valid' | 'needs_review';
+      warnings: string[];
+    }>;
+    let translationProvider: string;
+
+    if (asr.language === 'km') {
+      translationProvider = 'native-khmer-audio';
+      translatedSegments = asr.segments.map((s) => ({
+        id: s.id,
+        start_ms: s.start_ms,
+        end_ms: s.end_ms,
+        source_text: s.source_text,
+        translated_text: s.source_text,
+        speaker: s.speaker || 'Speaker 1',
+        status: 'valid',
+        warnings: [],
+      }));
+    } else {
+      const tr = await translateSubtitlesZeroDrift({
+        segments: asr.segments,
+        glossary: Array.isArray(req.glossary) ? req.glossary : [],
+        style: req.narrationStyle || 'natural spoken Khmer',
+      });
+      translationProvider = tr.provider;
+      translatedSegments = tr.translations;
+    }
 
     const enrichedAsr = {
       ...asr,
-      translationProvider: tr.provider,
-      segments: tr.translations,
+      translationProvider,
+      segments: translatedSegments,
     };
 
     writeJsonAtomic(path.join(dir, 'transcript.json'), enrichedAsr);
-    const srtContent = tr.translations
+    const srtContent = translatedSegments
       .map(
         (s, idx) =>
           `${idx + 1}\n${toSrtTimestamp(s.start_ms)} --> ${toSrtTimestamp(s.end_ms)}\n${s.source_text}`
       )
       .join('\n\n');
-    const khmerSrtContent = tr.translations
+    const khmerSrtContent = translatedSegments
       .map(
         (s, idx) =>
           `${idx + 1}\n${toSrtTimestamp(s.start_ms)} --> ${toSrtTimestamp(s.end_ms)}\n${s.translated_text}`
@@ -332,12 +361,12 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     const art: PipelineStepArtifact = {
       step: 2,
       status: 'completed',
-      artifactVersionId: makeVersionId(2, `${asr.wavFileName}|${tr.translations.length}|${tr.provider}`),
-      provider: `faster-whisper + ${tr.provider}`,
-      model: `${asr.model} / ${tr.provider === 'gemini' ? geminiModelName : tr.provider}`,
+      artifactVersionId: makeVersionId(2, `${asr.wavFileName}|${translatedSegments.length}|${asr.provider}|${asr.language}`),
+      provider: `${asr.provider} + ${translationProvider}`,
+      model: `${asr.model} (${asr.language})`,
       outputFiles: ['transcript.json', 'source.srt', 'khmer_subtitles.srt'],
       outputUrls: [`${urlBase}/transcript.json`, `${urlBase}/source.srt`, `${urlBase}/khmer_subtitles.srt`],
-      summary: `Transcribed ${asr.segments.length} Chinese lines & translated all to Khmer (${tr.provider})`,
+      summary: `Transcribed ${asr.segments.length} ${asr.language.toUpperCase()} lines via ${asr.provider} → Khmer (${translationProvider})`,
       durationMs: elapsedMs(),
       updatedAt: now,
       data: { asr: enrichedAsr },
