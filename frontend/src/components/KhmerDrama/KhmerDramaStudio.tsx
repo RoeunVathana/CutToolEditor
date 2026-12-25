@@ -1164,18 +1164,28 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   };
 
   const handleRunFullRecapPipeline = async () => {
+    const hasUploadedVideo = Boolean(videoFileUrl && videoFileUrl.includes('/uploads/media/'));
+    if (!hasUploadedVideo && segments.length === 0) {
+      flashToast('Import a drama video first to generate a real AI Story Recap.');
+      return;
+    }
+
+    // If a real uploaded video is loaded, delegate directly to the real 10-Step Pipeline
+    // (automatically resumes from Step 04 if Steps 01–03 are already COMPLETED so re-generating with a new duration/style is fast!).
+    if (hasUploadedVideo) {
+      const s1Done = normalizeLegacyStatus(pipelineSteps[1]?.status) === 'COMPLETED';
+      const s2Done = normalizeLegacyStatus(pipelineSteps[2]?.status) === 'COMPLETED';
+      const s3Done = normalizeLegacyStatus(pipelineSteps[3]?.status) === 'COMPLETED';
+      const startStep = s1Done && s2Done && s3Done ? 4 : !s1Done ? 1 : !s2Done ? 2 : 3;
+      await handleRunAllPipelineSteps(startStep);
+      return;
+    }
+
+    // Subtitle-only fallback (when user imported an .SRT without a video)
     setIsRunningPipeline(true);
     try {
-      setActivePipelineStage(0);
-      setPipelineMessage('Stage 01/06 · Analyzing video scenes & duration…');
-      await new Promise((r) => setTimeout(r, 120));
-
-      setActivePipelineStage(1);
-      setPipelineMessage('Stage 02/06 · Checking dialogue transcript segments…');
-
       setActivePipelineStage(2);
-      setPipelineMessage('Stage 03/06 · Translating & building Khmer Story Recap…');
-
+      setPipelineMessage('Generating Khmer Story Recap from imported subtitles…');
       const hasPendingSubs = segments.some((s) => s.status === 'pending' || !s.translated_text.trim());
       if (hasPendingSubs && segments.length > 0) {
         await handleTranslateAllSubtitles(true);
@@ -1201,36 +1211,35 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       const lockedMap = new Map(
         recapSegments.filter((r) => r.lockedScene).map((r) => [r.segment_id, r])
       );
-      const nextRecap = (recapRes.data?.recapSegments || SAMPLE_DRAMA_RECAP).map((beat) => {
+      const nextRecap = (recapRes.data?.recapSegments || []).map((beat) => {
         const locked = lockedMap.get(beat.segment_id);
         return locked ? { ...beat, source_clips: locked.source_clips, lockedScene: true } : beat;
       });
+      if (nextRecap.length === 0) {
+        throw new Error('Recap generator returned 0 beats.');
+      }
 
       setActivePipelineStage(3);
-      setPipelineMessage(`Stage 04/06 · Synthesizing Khmer voice (${selectedVoice})…`);
+      setPipelineMessage(`Synthesizing Khmer voice (${selectedVoice})…`);
       const withAudio: DramaRecapSegment[] = [...nextRecap];
-      const CONCURRENCY = 3;
+      const CONCURRENCY = 4;
       for (let i = 0; i < nextRecap.length; i += CONCURRENCY) {
         const batch = nextRecap.slice(i, i + CONCURRENCY);
         const results = await Promise.all(
           batch.map(async (beat) => {
-            try {
-              const spoken = buildTriTextRepresentation(
-                beat.narration_km,
-                DEFAULT_PRONUNCIATION_RULES
-              ).ttsPronunciationText;
-              const tts = await apiPost<{ data: { audioUrl: string } }>('/api/drama/tts', {
-                text: spoken,
-                voice: selectedVoice,
-                rate: directorPlan.ratePercent,
-              });
-              return {
-                ...beat,
-                audioUrl: tts.data?.audioUrl ? `${API_BASE_URL}${tts.data.audioUrl}` : undefined,
-              };
-            } catch {
-              return beat;
-            }
+            const spoken = buildTriTextRepresentation(
+              beat.narration_km,
+              DEFAULT_PRONUNCIATION_RULES
+            ).ttsPronunciationText;
+            const tts = await apiPost<{ data: { audioUrl: string } }>('/api/drama/tts', {
+              text: spoken,
+              voice: selectedVoice,
+              rate: directorPlan.ratePercent,
+            });
+            return {
+              ...beat,
+              audioUrl: tts.data?.audioUrl ? `${API_BASE_URL}${tts.data.audioUrl}` : undefined,
+            };
           })
         );
         results.forEach((b, offset) => {
@@ -1238,15 +1247,14 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         });
       }
       setRecapSegments(withAudio);
-      setActivePipelineStage(4);
-      setPipelineMessage(`Stage 05/06 · Mixing audio with ${bgmDuckPercent}% BGM ducking…`);
-      await new Promise((r) => setTimeout(r, 120));
       setActivePipelineStage(5);
-      setPipelineMessage('Stage 06/06 · Khmer Story Recap ready to preview & export!');
-      appendLog(`Generated ${withAudio.length}-scene Khmer Recap (${aspectRatio}).`);
-      flashToast(`Generated ${withAudio.length}-scene Khmer Story Recap!`);
-    } catch {
-      flashToast('Recap pipeline encountered an error.');
+      setPipelineMessage('Khmer Story Recap ready!');
+      appendLog(`Generated ${withAudio.length}-beat Khmer Recap from subtitles.`);
+      flashToast(`Generated ${withAudio.length}-beat Khmer Story Recap!`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Recap pipeline encountered an error.';
+      appendLog(`Generate Recap error: ${msg}`);
+      flashToast(msg);
     } finally {
       setIsRunningPipeline(false);
     }
