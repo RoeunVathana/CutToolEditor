@@ -11,6 +11,7 @@ import {
 } from '../services/khmerDramaPipelineService';
 import {
   analyzeVideoScenesWithFfmpeg,
+  checkAndPolishKhmerWords,
   clearDramaCache,
   detectDramaCapabilities,
   detectSceneSpeakerGendersMultimodal,
@@ -349,6 +350,33 @@ router.post('/tts', async (req: Request, res: Response) => {
       error: {
         code: 'TTS_ERROR',
         message: err instanceof Error ? err.message : 'Voice synthesis failed',
+      },
+    });
+  }
+});
+
+router.post('/check-khmer-words', async (req: Request, res: Response) => {
+  const body = req.body as {
+    text?: string;
+    customRules?: Array<{ pattern: string; spoken: string }>;
+  };
+  const text = String(body.text || '').trim();
+  if (!text) {
+    return res.status(400).json({
+      error: { code: 'VALIDATION_ERROR', message: 'text is required to check Khmer words.' },
+    });
+  }
+  try {
+    const result = await checkAndPolishKhmerWords({
+      text,
+      ...(Array.isArray(body.customRules) ? { customRules: body.customRules } : {}),
+    });
+    return res.json({ data: result });
+  } catch (err) {
+    return res.status(500).json({
+      error: {
+        code: 'WORD_CHECK_ERROR',
+        message: err instanceof Error ? err.message : 'Khmer word check failed.',
       },
     });
   }

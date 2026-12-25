@@ -377,6 +377,40 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   ]);
   const [showExportModal, setShowExportModal] = useState<boolean>(false);
   const [showAiSettingsModal, setShowAiSettingsModal] = useState<boolean>(false);
+  const [customPronunciationRules, setCustomPronunciationRules] = useState<
+    Array<{ pattern: string; spoken: string }>
+  >(() => {
+    try {
+      const raw = localStorage.getItem('cuttool.drama.pronunciation.v1');
+      const parsed = raw ? (JSON.parse(raw) as Array<{ pattern: string; spoken: string }>) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const allPronunciationRules = useMemo(
+    () => [
+      ...customPronunciationRules.map((r, i) => ({
+        id: `custom-${i}-${r.pattern}`,
+        source: r.pattern,
+        spokenKhmer: r.spoken,
+      })),
+      ...DEFAULT_PRONUNCIATION_RULES,
+    ],
+    [customPronunciationRules]
+  );
+  const [newPronPattern, setNewPronPattern] = useState<string>('');
+  const [newPronSpoken, setNewPronSpoken] = useState<string>('');
+  const [isCheckingWords, setIsCheckingWords] = useState<boolean>(false);
+  const [sayingWord, setSayingWord] = useState<string | null>(null);
+  const [wordCheckResult, setWordCheckResult] = useState<{
+    originalText: string;
+    correctedText: string;
+    spokenText: string;
+    issues: Array<{ word: string; type: string; suggestion: string; reason: string }>;
+    estimatedSec: number;
+    provider: string;
+  } | null>(null);
   const [isCompactViewport, setIsCompactViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? shouldUseCompactDrawers(window.innerWidth) : false
   );
@@ -939,7 +973,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         const beatId = activeRecapBeat.segment_id;
         const spoken = buildTriTextRepresentation(
           activeRecapBeat.narration_km,
-          DEFAULT_PRONUNCIATION_RULES
+          allPronunciationRules
         ).ttsPronunciationText;
         void apiPost<{ data: { audioUrl: string } }>('/api/drama/tts', {
           text: spoken,
@@ -975,6 +1009,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     previewModeSource,
     previewVideoUrl,
     videoFileUrl,
+    allPronunciationRules,
   ]);
 
   const handleImportMediaFiles = async (files: FileList | null) => {
@@ -1278,7 +1313,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           batch.map(async (beat) => {
             const spoken = buildTriTextRepresentation(
               beat.narration_km,
-              DEFAULT_PRONUNCIATION_RULES
+              allPronunciationRules
             ).ttsPronunciationText;
             const tts = await apiPost<{ data: { audioUrl: string } }>('/api/drama/tts', {
               text: spoken,
@@ -2205,7 +2240,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           setRenderStageText(`Synthesizing Khmer voice ${idx + 1}/${recapSegments.length}…`);
           const spoken = buildTriTextRepresentation(
             beat.narration_km,
-            DEFAULT_PRONUNCIATION_RULES
+            allPronunciationRules
           ).ttsPronunciationText;
           const tts = await apiPost<{ data: { audioUrl: string } }>('/api/drama/tts', {
             text: spoken,
@@ -2891,6 +2926,74 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     } finally {
       setIsAutoDubRunning(false);
       setAutoDubStatusText('');
+    }
+  };
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('cuttool.drama.pronunciation.v1', JSON.stringify(customPronunciationRules));
+    } catch {
+      // ignore storage quota
+    }
+  }, [customPronunciationRules]);
+
+  const handleCheckKhmerWords = async (text: string) => {
+    const clean = text.trim();
+    if (!clean) {
+      flashToast('No Khmer script text to check.');
+      return;
+    }
+    setIsCheckingWords(true);
+    try {
+      const res = await apiPost<{
+        data: {
+          originalText: string;
+          correctedText: string;
+          spokenText: string;
+          issues: Array<{ word: string; type: string; suggestion: string; reason: string }>;
+          estimatedSec: number;
+          provider: string;
+        };
+      }>('/api/drama/check-khmer-words', {
+        text: clean,
+        customRules: customPronunciationRules,
+      });
+      if (res.data) {
+        setWordCheckResult(res.data);
+        flashToast(
+          res.data.issues.length > 0
+            ? `Found ${res.data.issues.length} word issue(s) — AI fix ready!`
+            : `All Khmer words checked cleanly (~${res.data.estimatedSec}s spoken)!`
+        );
+      }
+    } catch (err) {
+      flashToast(err instanceof Error ? err.message : 'Word check failed.');
+    } finally {
+      setIsCheckingWords(false);
+    }
+  };
+
+  const handleSayWordOrPhrase = async (word: string, voiceOverride?: string) => {
+    const clean = word.trim();
+    if (!clean) return;
+    setSayingWord(clean);
+    try {
+      const spoken = buildTriTextRepresentation(clean, allPronunciationRules).ttsPronunciationText;
+      const v = voiceOverride || resolvedDefaultVoice;
+      const res = await apiPost<{ data: { audioUrl: string } }>('/api/drama/tts', {
+        text: spoken || clean,
+        voice: v,
+        rate: directorPlan.ratePercent,
+      });
+      if (res.data?.audioUrl && audioRef.current) {
+        audioRef.current.volume = 1;
+        audioRef.current.src = `${API_BASE_URL}${res.data.audioUrl}`;
+        void audioRef.current.play().catch(() => {});
+      }
+    } catch {
+      flashToast('Could not pronounce word.');
+    } finally {
+      setSayingWord(null);
     }
   };
 
@@ -3948,7 +4051,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       onClick={() =>
                         void handleSynthesizePreview(
                           v.id,
-                          buildTriTextRepresentation(voiceTestText, DEFAULT_PRONUNCIATION_RULES).ttsPronunciationText,
+                          buildTriTextRepresentation(voiceTestText, allPronunciationRules).ttsPronunciationText,
                           v.id
                         )
                       }
@@ -5309,7 +5412,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                         );
                         const spoken = buildTriTextRepresentation(
                           activeRecapBeat.narration_km,
-                          DEFAULT_PRONUNCIATION_RULES
+                          allPronunciationRules
                         ).ttsPronunciationText;
                         void apiPost<{ data: { audioUrl: string } }>('/api/drama/tts', {
                           text: spoken,
@@ -5343,7 +5446,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       onClick={() =>
                         void handleSynthesizePreview(
                           activeRecapBeat.segment_id,
-                          buildTriTextRepresentation(activeRecapBeat.narration_km, DEFAULT_PRONUNCIATION_RULES).ttsPronunciationText,
+                          buildTriTextRepresentation(activeRecapBeat.narration_km, allPronunciationRules).ttsPronunciationText,
                           activeRecapBeat.voice || resolvedDefaultVoice
                         )
                       }
@@ -5380,6 +5483,233 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     >
                       <RefreshCw size={12} /> Regen Beat
                     </button>
+                  </div>
+
+                  {/* CHECK WORDS & SAY (Word-by-Word Pronunciation Check + AI Khmer Fix + Custom Say-As Dictionary) */}
+                  <div
+                    style={{
+                      marginTop: 4,
+                      padding: 9,
+                      borderRadius: 10,
+                      background: 'rgba(8, 12, 22, 0.85)',
+                      border: '1px solid rgba(154, 242, 193, 0.22)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 7,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                      <span style={{ fontSize: 10.5, fontWeight: 700, color: '#9AF2C1', letterSpacing: '0.04em' }}>
+                        CHECK WORDS &amp; SAY
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        style={{ padding: '3px 8px', fontSize: 10 }}
+                        disabled={isCheckingWords}
+                        onClick={() => void handleCheckKhmerWords(activeRecapBeat.narration_km)}
+                      >
+                        {isCheckingWords ? <Loader2 size={11} className="spin" /> : <Sparkles size={11} />}
+                        Check &amp; Fix Words
+                      </button>
+                    </div>
+
+                    {/* Clickable Word Chips — click ANY word to hear Edge-TTS say it aloud! */}
+                    <div style={{ fontSize: 9.5, color: '#94A3B8' }}>
+                      Click any word to hear AI say it ({(activeRecapBeat.voice || resolvedDefaultVoice).includes('Sreymom') ? '♀ Sreymom' : '♂ Piseth'}):
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, maxHeight: 96, overflowY: 'auto' }}>
+                      {activeRecapBeat.narration_km
+                        .split(/\s+/)
+                        .map((w) => w.trim())
+                        .filter(Boolean)
+                        .slice(0, 48)
+                        .map((token, tIdx) => {
+                          const hasAlert = /[\u4E00-\u9FFF\u0E00-\u0E7F]|[A-Za-z]{2,}|\d/.test(token);
+                          const isSayingThis = sayingWord === token;
+                          return (
+                            <button
+                              key={`${token}-${tIdx}`}
+                              type="button"
+                              onClick={() =>
+                                void handleSayWordOrPhrase(
+                                  token,
+                                  activeRecapBeat.voice || resolvedDefaultVoice
+                                )
+                              }
+                              title={hasAlert ? 'Needs check (foreign/number) — click to hear AI say it' : 'Click to hear AI say this word'}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 3,
+                                padding: '2px 7px',
+                                borderRadius: 6,
+                                fontSize: 11,
+                                fontFamily: "'Noto Sans Khmer', var(--sans)",
+                                cursor: 'pointer',
+                                background: isSayingThis
+                                  ? 'rgba(154, 242, 193, 0.28)'
+                                  : hasAlert
+                                    ? 'rgba(245, 158, 11, 0.16)'
+                                    : 'rgba(255, 255, 255, 0.05)',
+                                border: isSayingThis
+                                  ? '1px solid #9AF2C1'
+                                  : hasAlert
+                                    ? '1px solid rgba(245, 158, 11, 0.45)'
+                                    : '1px solid rgba(255, 255, 255, 0.1)',
+                                color: hasAlert ? '#FDE68A' : '#E2E8F0',
+                              }}
+                            >
+                              {isSayingThis ? <Loader2 size={9} className="spin" /> : <Volume2 size={9} color="#9AF2C1" />}
+                              {token}
+                            </button>
+                          );
+                        })}
+                    </div>
+
+                    {/* AI Word Check Findings & 1-Click Apply */}
+                    {wordCheckResult && (
+                      <div
+                        style={{
+                          padding: 7,
+                          borderRadius: 8,
+                          background: 'rgba(16, 185, 129, 0.09)',
+                          border: '1px solid rgba(154, 242, 193, 0.28)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 5,
+                          fontSize: 10.5,
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', color: '#9AF2C1', fontWeight: 700 }}>
+                          <span>
+                            {wordCheckResult.issues.length > 0
+                              ? `${wordCheckResult.issues.length} Issue(s) Found`
+                              : '✓ Clean Khmer Words'}
+                          </span>
+                          <span style={{ fontFamily: 'var(--mono)', fontSize: 9.5 }}>
+                            ~{wordCheckResult.estimatedSec}s · {wordCheckResult.provider}
+                          </span>
+                        </div>
+                        {wordCheckResult.issues.slice(0, 4).map((iss, idx) => (
+                          <div key={idx} style={{ fontSize: 10, color: '#FDE68A', lineHeight: 1.35 }}>
+                            • <strong>{iss.word}</strong> → {iss.suggestion} <span style={{ color: '#94A3B8' }}>({iss.reason})</span>
+                          </div>
+                        ))}
+                        <div style={{ fontSize: 11, color: '#F1F5F9', fontFamily: "'Noto Sans Khmer', var(--sans)", lineHeight: 1.45 }}>
+                          {wordCheckResult.correctedText}
+                        </div>
+                        <div style={{ display: 'flex', gap: 5 }}>
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            style={{ flex: 1, fontSize: 10, padding: '3px 6px' }}
+                            onClick={() => {
+                              updateRecapWithUndo((prev) =>
+                                prev.map((r) =>
+                                  r.segment_id === activeRecapBeat.segment_id
+                                    ? { ...r, narration_km: wordCheckResult.correctedText }
+                                    : r
+                                )
+                              );
+                              flashToast('Applied checked & polished Khmer words!');
+                            }}
+                          >
+                            Apply Fixed Khmer
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{ fontSize: 10, padding: '3px 7px' }}
+                            onClick={() =>
+                              void handleSayWordOrPhrase(
+                                wordCheckResult.spokenText,
+                                activeRecapBeat.voice || resolvedDefaultVoice
+                              )
+                            }
+                          >
+                            <Volume2 size={11} /> Say Fixed
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Custom Word Pronunciation Override (Word -> Say As) */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: 6 }}>
+                      <span style={{ fontSize: 9.5, color: '#94A3B8', fontWeight: 600 }}>
+                        Custom Pronunciation (teach AI how to say any word):
+                      </span>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: 4 }}>
+                        <input
+                          className="input"
+                          value={newPronPattern}
+                          onChange={(e) => setNewPronPattern(e.target.value)}
+                          placeholder="Word (e.g. CEO)"
+                          style={{ fontSize: 10.5, padding: '4px 6px' }}
+                        />
+                        <input
+                          className="input"
+                          value={newPronSpoken}
+                          onChange={(e) => setNewPronSpoken(e.target.value)}
+                          placeholder="Say as (ស៊ីអ៊ីអូ)"
+                          style={{ fontSize: 10.5, padding: '4px 6px', fontFamily: "'Noto Sans Khmer', var(--sans)" }}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ fontSize: 10, padding: '4px 7px' }}
+                          disabled={!newPronPattern.trim() || !newPronSpoken.trim()}
+                          onClick={() => {
+                            const pat = newPronPattern.trim();
+                            const spk = newPronSpoken.trim();
+                            setCustomPronunciationRules((prev) => [
+                              { pattern: pat, spoken: spk },
+                              ...prev.filter((r) => r.pattern !== pat),
+                            ]);
+                            setNewPronPattern('');
+                            setNewPronSpoken('');
+                            void handleSayWordOrPhrase(spk, activeRecapBeat.voice || resolvedDefaultVoice);
+                            flashToast(`Saved pronunciation: "${pat}" → "${spk}"`);
+                          }}
+                        >
+                          + Say
+                        </button>
+                      </div>
+                      {customPronunciationRules.length > 0 && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                          {customPronunciationRules.map((rule) => (
+                            <span
+                              key={rule.pattern}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 4,
+                                fontSize: 9.5,
+                                padding: '2px 6px',
+                                borderRadius: 5,
+                                background: 'rgba(154,242,193,0.1)',
+                                border: '1px solid rgba(154,242,193,0.28)',
+                                color: '#A7F3D0',
+                              }}
+                            >
+                              {rule.pattern} → {rule.spoken}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setCustomPronunciationRules((prev) =>
+                                    prev.filter((r) => r.pattern !== rule.pattern)
+                                  )
+                                }
+                                style={{ background: 'transparent', border: 'none', color: '#FCA5A5', cursor: 'pointer', padding: 0, lineHeight: 1 }}
+                                title="Remove rule"
+                              >
+                                ×
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               )}

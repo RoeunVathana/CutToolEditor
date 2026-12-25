@@ -1801,6 +1801,175 @@ export async function regenerateSingleRecapBeat(params: {
   };
 }
 
+export interface KhmerWordIssue {
+  word: string;
+  type: 'chinese_leak' | 'thai_leak' | 'number' | 'foreign_word' | 'spelling';
+  suggestion: string;
+  reason: string;
+}
+
+/**
+ * Checks Khmer narration/dialogue word-by-word for untranslated Chinese/Thai/English leaks,
+ * raw numbers/currency, and unnatural phrasing, then optionally polishes with Gemini into
+ * natural spoken Cambodian Khmer ready for Edge-TTS pronunciation.
+ */
+export async function checkAndPolishKhmerWords(params: {
+  text: string;
+  customRules?: Array<{ pattern: string; spoken: string }>;
+}): Promise<{
+  originalText: string;
+  correctedText: string;
+  spokenText: string;
+  issues: KhmerWordIssue[];
+  estimatedSec: number;
+  provider: 'gemini' | 'local-rules';
+}> {
+  const originalText = String(params.text || '').trim();
+  const issues: KhmerWordIssue[] = [];
+
+  // 1. Deterministic word-level diagnostics
+  const zhMatches = originalText.match(/[\u4E00-\u9FFF]+/g) || [];
+  for (const w of Array.from(new Set(zhMatches))) {
+    issues.push({
+      word: w,
+      type: 'chinese_leak',
+      suggestion: '(បកប្រែជាខ្មែរ)',
+      reason: 'Untranslated Chinese characters — Khmer TTS will skip or misread.',
+    });
+  }
+  const thMatches = originalText.match(/[\u0E00-\u0E7F]+/g) || [];
+  for (const w of Array.from(new Set(thMatches))) {
+    issues.push({
+      word: w,
+      type: 'thai_leak',
+      suggestion: '(កែជាអក្សរខ្មែរ)',
+      reason: 'Thai script detected inside Khmer text.',
+    });
+  }
+  const numMatches = originalText.match(/\d[\d,.]*(?:\s*(?:元|¥|\$|%|RMB|USD))?/g) || [];
+  for (const w of Array.from(new Set(numMatches))) {
+    issues.push({
+      word: w,
+      type: 'number',
+      suggestion: '(សរសេរជាពាក្យខ្មែរ)',
+      reason: 'Raw digits/currency may read unnaturally in Khmer TTS.',
+    });
+  }
+  const latinMatches = originalText.match(/[A-Za-z]{2,}/g) || [];
+  for (const w of Array.from(new Set(latinMatches))) {
+    issues.push({
+      word: w,
+      type: 'foreign_word',
+      suggestion: '(សរសេរតាមសូរខ្មែរ)',
+      reason: 'English/Latin word — add a Khmer phonetic spelling for smooth TTS.',
+    });
+  }
+
+  let correctedText = originalText;
+  let spokenText = originalText;
+  let provider: 'gemini' | 'local-rules' = 'local-rules';
+
+  const ai = getAiClient();
+  if (ai && originalText.length > 0) {
+    const candidateModels = Array.from(
+      new Set([GEMINI_DRAMA_MODEL, 'gemini-2.5-flash', 'gemini-2.0-flash'].filter(Boolean))
+    );
+    for (const modelName of candidateModels) {
+      try {
+        const resp = await ai.models.generateContent({
+          model: modelName,
+          contents: [
+            'You are a native Cambodian Khmer Voiceover Editor & Pronunciation Specialist.',
+            'Check the Khmer text below for:',
+            '1) Untranslated Chinese, Thai, or stray English words -> replace with natural spoken Khmer.',
+            '2) Raw Arabic numbers/currency -> convert into natural spoken Khmer words for TTS.',
+            '3) Awkward literal translation or spelling typos -> polish into smooth, clear spoken Cambodian Khmer.',
+            'Preserve the exact meaning. Do NOT add new story events.',
+            `TEXT:\n${originalText}`,
+          ].join('\n'),
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                corrected_khmer: { type: Type.STRING },
+                spoken_tts_khmer: { type: Type.STRING },
+                extra_notes: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      word: { type: Type.STRING },
+                      suggestion: { type: Type.STRING },
+                      reason: { type: Type.STRING },
+                    },
+                    required: ['word', 'suggestion', 'reason'],
+                  },
+                },
+              },
+              required: ['corrected_khmer', 'spoken_tts_khmer'],
+            },
+          },
+        });
+        const parsed = JSON.parse(resp.text || '{}') as {
+          corrected_khmer?: string;
+          spoken_tts_khmer?: string;
+          extra_notes?: Array<{ word: string; suggestion: string; reason: string }>;
+        };
+        if (parsed.corrected_khmer && /[\u1780-\u17FF]/.test(parsed.corrected_khmer)) {
+          correctedText = sanitizeKhmerNarrationText(parsed.corrected_khmer);
+          spokenText = sanitizeKhmerNarrationText(parsed.spoken_tts_khmer || parsed.corrected_khmer);
+          provider = 'gemini';
+          for (const n of parsed.extra_notes || []) {
+            if (n.word && !issues.some((i) => i.word === n.word)) {
+              issues.push({
+                word: n.word,
+                type: 'spelling',
+                suggestion: n.suggestion,
+                reason: n.reason,
+              });
+            }
+          }
+          break;
+        }
+      } catch {
+        // try next fallback Gemini model
+      }
+    }
+  }
+
+  if (provider === 'local-rules') {
+    spokenText = spokenText
+      .replace(/\bCEO\b/g, 'ស៊ីអ៊ីអូ')
+      .replace(/\bVIP\b/g, 'វីអាយភី')
+      .replace(/\bAI\b/g, 'អេអាយ')
+      .replace(/(\d[\d,.]*)\s*(?:元|RMB)/g, '$1 យ័ន')
+      .replace(/(\d[\d,.]*)\s*(?:USD|\$)/g, '$1 ដុល្លារ')
+      .replace(/(\d[\d,.]*)\s*%/g, '$1 ភាគរយ');
+  }
+
+  // Apply user's custom pronunciation dictionary overrides on top of spokenText
+  for (const rule of params.customRules || []) {
+    const pat = String(rule.pattern || '').trim();
+    const spk = String(rule.spoken || '').trim();
+    if (pat && spk) {
+      spokenText = spokenText.split(pat).join(spk);
+    }
+  }
+
+  const baseChars = spokenText.replace(/[\u17B6-\u17DD\s]/g, '').length;
+  const estimatedSec = Number(Math.max(0.8, (baseChars * 0.078)).toFixed(1));
+
+  return {
+    originalText,
+    correctedText,
+    spokenText,
+    issues,
+    estimatedSec,
+    provider,
+  };
+}
+
 export function getDramaCacheStats(): { fileCount: number; totalBytes: number; totalMb: number } {
   const dir = getDramaTtsDir();
   const files = fs.readdirSync(dir).filter((f) => !f.endsWith('.part'));
