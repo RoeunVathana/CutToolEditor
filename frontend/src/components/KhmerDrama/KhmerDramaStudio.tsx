@@ -1751,6 +1751,15 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           flashToast('Pipeline cancelled.');
           break;
         }
+        // Smart Resume: reuse already-COMPLETED upstream Import/ASR/Scene Analysis steps (1-3) for 5x faster re-runs!
+        if (
+          startFromStep === 1 &&
+          s <= 3 &&
+          normalizeLegacyStatus(stateCursor[s]?.status) === 'COMPLETED'
+        ) {
+          appendLog(`[Step 0${s}] Reusing verified artifact (already completed).`);
+          continue;
+        }
         // Stop automatically at Step 05 (Script Review) when manual approval gate is enabled
         if (s === 5 && stopAtScriptReview && normalizeLegacyStatus(stateCursor[5]?.status) !== 'COMPLETED') {
           stateCursor = {
@@ -4019,26 +4028,71 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             </div>
           </div>
 
-          {/* Live Processing Progress Banner */}
-          {isRunningPipeline && (
+          {/* Sleek Live Processing HUD Banner (visible from ANY tab while Recap / Auto Dub / Voice / Backing runs) */}
+          {(isRunningPipeline || isAutoDubRunning || isSynthesizingVoices || isExtractingBacking || isRemovingChineseText) && (
             <div
               style={{
                 width: '100%',
-                padding: '6px 14px',
-                background: 'rgba(13, 20, 34, 0.96)',
-                borderBottom: '1px solid rgba(154, 242, 193, 0.28)',
+                padding: '7px 14px',
+                background: 'linear-gradient(90deg, rgba(16, 185, 129, 0.14), rgba(11, 17, 30, 0.96))',
+                borderBottom: '1px solid rgba(154, 242, 193, 0.32)',
                 display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                fontSize: 11.5,
-                color: '#9AF2C1',
+                flexDirection: 'column',
+                gap: 5,
+                flexShrink: 0,
               }}
             >
-              <Loader2 size={13} className="spin" />
-              <span style={{ flex: 1 }}>{pipelineMessage || 'Processing AI pipeline…'}</span>
-              <span style={{ fontFamily: 'var(--mono)', fontSize: 11 }}>
-                {Math.min(100, Math.max(12, Math.round(((activePipelineStage + 1) / 6) * 100)))}%
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, fontSize: 11.5, color: '#ECFDF5' }}>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                  <span className="kd-render-dot" />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 }}>
+                    {autoDubStatusText ||
+                      pipelineMessage ||
+                      (isExtractingBacking
+                        ? 'Extracting vocal-cut SFX & BGM backing track…'
+                        : isRemovingChineseText
+                          ? 'Cleaning hardcoded Chinese text/title with FFmpeg…'
+                          : 'Processing AI Drama Studio pipeline…')}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexShrink: 0 }}>
+                  {isRunningPipeline && (
+                    <>
+                      <span style={{ fontFamily: 'var(--mono)', fontSize: 10.5, fontWeight: 700, color: '#9AF2C1' }}>
+                        {pipelineProgress.completedCount}/10 ({pipelineProgress.percent}%)
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ padding: '2px 7px', fontSize: 10, color: '#FCA5A5' }}
+                        onClick={() => {
+                          pipelineCancelledRef.current = true;
+                          pipelinePausedRef.current = false;
+                          setIsPipelinePaused(false);
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+              <div className="kd-render-shimmer-track">
+                <div
+                  className={isRunningPipeline && pipelineProgress.percent > 5 ? undefined : 'kd-render-shimmer-bar'}
+                  style={
+                    isRunningPipeline && pipelineProgress.percent > 5
+                      ? {
+                          width: `${Math.max(8, pipelineProgress.percent)}%`,
+                          height: '100%',
+                          borderRadius: 999,
+                          background: 'linear-gradient(90deg, #34D399, #9AF2C1)',
+                          transition: 'width 280ms ease',
+                        }
+                      : undefined
+                  }
+                />
+              </div>
             </div>
           )}
 
@@ -4387,6 +4441,54 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   <ZoomIn size={11} />
                 </button>
               </div>
+            </div>
+
+            {/* Compact Live Studio Telemetry Strip */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexWrap: 'wrap',
+                gap: 6,
+                marginTop: 5,
+                fontSize: 10,
+                fontFamily: 'var(--mono)',
+                color: '#94A3B8',
+              }}
+            >
+              {mediaProbe && (
+                <span className="badge" style={{ fontSize: 9.5, color: '#CBD5E1', background: 'rgba(255,255,255,0.05)' }}>
+                  {mediaProbe.width}×{mediaProbe.height} · {mediaProbe.fps}fps
+                </span>
+              )}
+              <span
+                className="badge"
+                style={{ fontSize: 9.5, color: '#9AF2C1', background: 'rgba(154,242,193,0.1)', cursor: 'pointer' }}
+                onClick={() => setShowAiSettingsModal(true)}
+                title="Click to customize AI Settings"
+              >
+                {selectedVoice === 'auto-gender'
+                  ? `Auto ♂/♀${recapSegments.some((r) => r.gender) ? ` (${recapSegments.filter((r) => r.gender !== 'female').length}♂/${recapSegments.filter((r) => r.gender === 'female').length}♀)` : ''}`
+                  : selectedVoice.includes('Sreymom')
+                    ? '♀ Sreymom'
+                    : '♂ Piseth'}
+              </span>
+              <span
+                className="badge"
+                style={{ fontSize: 9.5, color: sourceAudioMode === 'muted' ? '#64748B' : '#A7F3D0', background: 'rgba(255,255,255,0.05)' }}
+              >
+                {sourceAudioMode === 'muted' || bgmDuckPercent === 0
+                  ? 'SFX Muted'
+                  : sourceAudioMode === 'sfx_vocal_cut'
+                    ? `SFX Vocal-Cut ${bgmDuckPercent}%`
+                    : `Orig Audio ${bgmDuckPercent}%`}
+              </span>
+              {renderStyle !== 'clean' && (
+                <span className="badge" style={{ fontSize: 9.5, color: '#C4B5FD', background: 'rgba(196,181,253,0.1)', textTransform: 'capitalize' }}>
+                  Grade: {renderStyle.replace('_', ' ')}
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -5416,16 +5518,28 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     const realPeaks = waveformPeaks[r.segment_id];
                     const isNarSel =
                       selectedTimelineItem?.kind === 'narration' && selectedTimelineItem.id === r.segment_id;
+                    const isFemaleBeat =
+                      r.gender === 'female' || (r.voice || '').toLowerCase().includes('sreymom');
                     return (
                       <div
                         key={`nar-${r.segment_id}`}
                         className={`kd-clip-bar${isNarSel ? ' is-active' : ''}`}
+                        title={`${isFemaleBeat ? '♀ Sreymom' : '♂ Piseth'}${r.voiceReason ? ` · ${r.voiceReason}` : ''}\n${r.narration_km}`}
                         onPointerDown={(ev) => ev.stopPropagation()}
                         onClick={(ev) => {
                           ev.stopPropagation();
                           setSelectedTimelineItem({ kind: 'narration', id: r.segment_id });
+                          seekToMs(r.source_clips[0]?.start_ms ?? i * 4000);
+                          setRightTab('script');
                         }}
-                        style={{ flex: '1 0 84px', minWidth: 84, background: 'linear-gradient(90deg, #0D9488, #059669)', color: '#ECFDF5' }}
+                        style={{
+                          flex: '1 0 84px',
+                          minWidth: 84,
+                          background: isFemaleBeat
+                            ? 'linear-gradient(90deg, #7C3AED, #6D28D9)'
+                            : 'linear-gradient(90deg, #0D9488, #059669)',
+                          color: isFemaleBeat ? '#F5F3FF' : '#ECFDF5',
+                        }}
                       >
                         {realPeaks && recapSegments.length <= 24 ? (
                           <span
@@ -5465,7 +5579,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                             fontSize: 10.5,
                           }}
                         >
-                          Narration {i + 1} {realPeaks || r.audioUrl ? '● PCM' : '· ready'}
+                          {isFemaleBeat ? '♀' : '♂'} #{i + 1} {isFemaleBeat ? 'Sreymom' : 'Piseth'}
                         </span>
                         <button
                           type="button"

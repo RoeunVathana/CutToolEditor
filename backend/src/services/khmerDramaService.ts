@@ -2133,8 +2133,8 @@ export function buildSourceAudioMixFilter(
   if (mode === 'sfx_vocal_cut') {
     return (
       `${inputLabel}asplit=2[sfx_low][sfx_wide];` +
-      `[sfx_low]lowpass=f=180,volume=1.25[sfx_bass];` +
-      `[sfx_wide]highpass=f=180,stereotools=mlev=0.06:slev=1.45,equalizer=f=1100:t=q:w=1.1:g=-12,equalizer=f=2400:t=q:w=1.2:g=-10[sfx_stereo];` +
+      `[sfx_low]lowpass=f=240,volume=1.35[sfx_bass];` +
+      `[sfx_wide]highpass=f=240,stereotools=mlev=0.12:slev=1.45,equalizer=f=1100:t=q:w=1.1:g=-13,equalizer=f=2400:t=q:w=1.2:g=-11[sfx_stereo];` +
       `[sfx_bass][sfx_stereo]amix=inputs=2:duration=longest:normalize=0,volume=${safeGain.toFixed(2)}${outputLabel}`
     );
   }
