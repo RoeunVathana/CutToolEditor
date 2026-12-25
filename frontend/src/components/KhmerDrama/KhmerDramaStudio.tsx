@@ -3503,7 +3503,8 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     ? activeRecapBeat?.narration_km?.trim() || ''
                     : (activeSubtitle?.translated_text || activeSubtitle?.source_text || '').trim();
                 const hasBurnedInPreviewCaptions =
-                  previewModeSource === 'recap' && Boolean(previewVideoUrl);
+                  (previewModeSource === 'recap' || previewModeSource === 'compare') &&
+                  Boolean(previewVideoUrl);
                 if (
                   hasBurnedInPreviewCaptions ||
                   !liveCaptionText ||

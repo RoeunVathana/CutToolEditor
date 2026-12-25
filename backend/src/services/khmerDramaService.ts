@@ -959,12 +959,12 @@ export async function generateStoryRecapPlan(params: {
   } = params;
   const safeMediaMs = Math.max(15000, mediaDurationMs || 120000);
   // Calibrate beat count & multi-chapter chunking to Edge-TTS Khmer speaking speed (~13.5 chars/sec)
-  // Supports 1 min up to 60 min (3600s) long-form Cambodian movie recaps without LLM truncation!
+  // Supports 1 min up to 60 min (3600s) long-form Cambodian movie recaps with per-chapter retry resilience!
   const clampedTargetSec = Math.max(20, Math.min(3600, Math.round(targetDurationSec || 60)));
-  const chapterCount = Math.max(1, Math.min(18, Math.ceil(clampedTargetSec / 130)));
+  const chapterCount = Math.max(1, Math.min(14, Math.ceil(clampedTargetSec / 160)));
   const totalTargetBeats = Math.max(
     5,
-    Math.min(144, Math.round(clampedTargetSec / (clampedTargetSec >= 180 ? 14 : 11)))
+    Math.min(168, Math.round(clampedTargetSec / (clampedTargetSec >= 180 ? 15 : 11)))
   );
   const ai = getAiClient();
 
@@ -994,11 +994,11 @@ export async function generateStoryRecapPlan(params: {
         const chapterTargetSec = Math.round(clampedTargetSec / chapterCount);
         const beatsThisChapter = Math.max(
           4,
-          Math.min(12, Math.round(totalTargetBeats / chapterCount))
+          Math.min(14, Math.round(totalTargetBeats / chapterCount))
         );
         const charsPerBeat = Math.max(
-          145,
-          Math.min(260, Math.round((chapterTargetSec / beatsThisChapter) * 14.5))
+          155,
+          Math.min(300, Math.round((chapterTargetSec / beatsThisChapter) * 14.5))
         );
 
         const chapterSegsRaw = segments.filter(
@@ -1074,38 +1074,8 @@ export async function generateStoryRecapPlan(params: {
           .filter(Boolean)
           .join('\n');
 
-        const response = await ai.models.generateContent({
-          model: GEMINI_DRAMA_MODEL,
-          contents: prompt,
-          config: {
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  segment_id: { type: Type.STRING },
-                  narration_km: { type: Type.STRING },
-                  start_ms: { type: Type.INTEGER },
-                  end_ms: { type: Type.INTEGER },
-                  emotion: { type: Type.STRING },
-                  estimated_duration_ms: { type: Type.INTEGER },
-                  evidence_ids: { type: Type.ARRAY, items: { type: Type.INTEGER } },
-                },
-                required: [
-                  'segment_id',
-                  'narration_km',
-                  'start_ms',
-                  'end_ms',
-                  'emotion',
-                  'estimated_duration_ms',
-                ],
-              },
-            },
-          },
-        });
-
-        const raw = JSON.parse(response.text || '[]') as Array<{
+        // Per-chapter retry with backoff so 1 transient Gemini 429/JSON hiccup NEVER discards completed chapters!
+        let raw: Array<{
           segment_id: string;
           narration_km: string;
           start_ms: number;
@@ -1113,7 +1083,85 @@ export async function generateStoryRecapPlan(params: {
           emotion: string;
           estimated_duration_ms: number;
           evidence_ids?: number[];
-        }>;
+        }> = [];
+
+        for (let attempt = 1; attempt <= 3; attempt++) {
+          try {
+            if (ch > 0 && attempt === 1) {
+              await new Promise((r) => setTimeout(r, 350));
+            }
+            const response = await ai.models.generateContent({
+              model: GEMINI_DRAMA_MODEL,
+              contents: prompt,
+              config: {
+                responseMimeType: 'application/json',
+                responseSchema: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      segment_id: { type: Type.STRING },
+                      narration_km: { type: Type.STRING },
+                      start_ms: { type: Type.INTEGER },
+                      end_ms: { type: Type.INTEGER },
+                      emotion: { type: Type.STRING },
+                      estimated_duration_ms: { type: Type.INTEGER },
+                      evidence_ids: { type: Type.ARRAY, items: { type: Type.INTEGER } },
+                    },
+                    required: [
+                      'segment_id',
+                      'narration_km',
+                      'start_ms',
+                      'end_ms',
+                      'emotion',
+                      'estimated_duration_ms',
+                    ],
+                  },
+                },
+              },
+            });
+            const parsed = JSON.parse(response.text || '[]') as typeof raw;
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              raw = parsed;
+              break;
+            }
+          } catch {
+            if (attempt < 3) {
+              await new Promise((r) => setTimeout(r, 1200 * attempt));
+            }
+          }
+        }
+
+        // If a single chapter still failed after 3 retries, translate that chapter's dialogue cleanly instead of aborting the whole recap
+        if (raw.length === 0 && sampledSegments.length > 0) {
+          const perSub = Math.max(1, Math.ceil(sampledSegments.length / beatsThisChapter));
+          const fallbackZhChunks: string[] = [];
+          const fallbackSlices: SubtitleSegmentInput[][] = [];
+          for (let bIdx = 0; bIdx < beatsThisChapter; bIdx++) {
+            const subSlice = sampledSegments.slice(bIdx * perSub, (bIdx + 1) * perSub);
+            if (subSlice.length === 0) break;
+            fallbackSlices.push(subSlice);
+            fallbackZhChunks.push(subSlice.map((s) => s.source_text).join(' '));
+          }
+          const neuralRes = await translateLinesNeuralFree(fallbackZhChunks, relevantGlossary);
+          fallbackSlices.forEach((subSlice, bIdx) => {
+            const existingKm = subSlice
+              .map((s) => s.translated_text || '')
+              .filter(Boolean)
+              .join(' ')
+              .trim();
+            const kmChunk = existingKm || neuralRes.translated[bIdx] || fallbackZhChunks[bIdx] || '';
+            raw.push({
+              segment_id: `ch${ch + 1}_${bIdx + 1}`,
+              narration_km: kmChunk,
+              start_ms: subSlice[0]!.start_ms,
+              end_ms: subSlice[subSlice.length - 1]!.end_ms,
+              emotion: isNonDrama ? 'informative' : style,
+              estimated_duration_ms: Math.max(4000, Math.round((kmChunk.length / 13.5) * 1000)),
+              evidence_ids: subSlice.map((s) => s.id),
+            });
+          });
+        }
 
         if (Array.isArray(raw) && raw.length > 0) {
           for (const item of raw) {
@@ -1202,18 +1250,18 @@ export async function generateStoryRecapPlan(params: {
 
   // Build a real, transcript-grounded chronological Khmer recap from actual transcribed segments
   if (segments.length > 0) {
-    const chapterCount = Math.min(8, Math.max(4, Math.min(segments.length, totalTargetBeats)));
+    const fallbackBeatCount = Math.min(120, Math.max(5, Math.min(segments.length, totalTargetBeats)));
     const emotions = ['intro', 'part_2', 'part_3', 'part_4', 'part_5', 'part_6', 'part_7', 'summary'];
-    const perChapter = Math.max(1, Math.ceil(segments.length / chapterCount));
+    const perChapter = Math.max(1, Math.ceil(segments.length / fallbackBeatCount));
     const chapterZhSummaries: string[] = [];
     const chapterMeta: Array<{ startMs: number; endMs: number; evidenceIds: number[]; emotion: string }> = [];
 
-    for (let c = 0; c < chapterCount; c++) {
+    for (let c = 0; c < fallbackBeatCount; c++) {
       const slice = segments.slice(c * perChapter, (c + 1) * perChapter);
       if (slice.length === 0) break;
-      const picked = slice.slice(0, 4).map((s) => s.source_text.trim()).filter(Boolean).join(' ');
+      const picked = slice.slice(0, Math.max(6, perChapter)).map((s) => s.source_text.trim()).filter(Boolean).join(' ');
       chapterZhSummaries.push(picked);
-      const startMs = slice[0]?.start_ms ?? Math.round((c * safeMediaMs) / chapterCount);
+      const startMs = slice[0]?.start_ms ?? Math.round((c * safeMediaMs) / fallbackBeatCount);
       const endMs = Math.max(
         startMs + 2000,
         Math.min(safeMediaMs, slice[slice.length - 1]?.end_ms ?? startMs + 8000)
@@ -1221,7 +1269,7 @@ export async function generateStoryRecapPlan(params: {
       chapterMeta.push({
         startMs,
         endMs,
-        evidenceIds: slice.slice(0, 6).map((s) => s.id),
+        evidenceIds: slice.slice(0, 8).map((s) => s.id),
         emotion: emotions[c % emotions.length] || 'informative',
       });
     }
