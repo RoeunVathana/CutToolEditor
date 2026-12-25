@@ -571,7 +571,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       })
       .catch(() => {});
 
-    // Resume project pipeline manifest from disk if present
+    // Resume project pipeline manifest from disk if present (including preview.mp4, scenes, and content type!)
     void fetch(`${API_BASE_URL}/api/drama/pipeline/status/${encodeURIComponent(pipelineProjectId)}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((res: {
@@ -581,10 +581,15 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             {
               step: number;
               status: 'completed' | 'failed';
+              artifactVersionId?: string;
+              provider?: string;
+              model?: string;
               outputFiles: string[];
               outputUrls: string[];
               summary: string;
+              durationMs?: number;
               updatedAt: string;
+              data?: Record<string, unknown>;
             }
           >;
         };
@@ -596,14 +601,49 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             Object.values(manifest).forEach((art) => {
               next[art.step] = {
                 status: normalizeLegacyStatus(art.status),
+                artifactVersionId: art.artifactVersionId,
+                provider: art.provider,
+                model: art.model,
                 outputFiles: art.outputFiles || [],
                 outputUrls: art.outputUrls || [],
                 summary: art.summary || '',
+                durationMs: art.durationMs,
                 updatedAt: art.updatedAt,
               };
             });
             return next;
           });
+
+          // Restore real analyzed scenes & content type from Step 03
+          const step3 = manifest['3']?.data;
+          if (step3 && Array.isArray(step3.scenes)) {
+            const scList = step3.scenes as AnalyzedSceneCard[];
+            setAnalyzedScenes(
+              scList.map((s) => ({
+                ...s,
+                keyframeUrl: s.keyframeUrl.startsWith('http')
+                  ? s.keyframeUrl
+                  : `${API_BASE_URL}${s.keyframeUrl}`,
+              }))
+            );
+            setVideoThumbs(
+              scList.map((s) =>
+                s.keyframeUrl.startsWith('http') ? s.keyframeUrl : `${API_BASE_URL}${s.keyframeUrl}`
+              )
+            );
+            if (typeof step3.contentType === 'string') setDetectedContentType(step3.contentType);
+            if (typeof step3.visualProvider === 'string') setSceneVisualProvider(step3.visualProvider);
+            if (typeof step3.globalStorySummary === 'string') setGlobalStorySummary(step3.globalStorySummary);
+          }
+
+          // Restore rendered Cut Recap preview.mp4 from Step 09 and switch monitor to Recap mode!
+          const step9 = manifest['9']?.data;
+          if (step9 && typeof step9.previewUrl === 'string') {
+            setPreviewVideoUrl(`${API_BASE_URL}${step9.previewUrl}?t=${Date.now()}`);
+            setPreviewModeSource('recap');
+            const pr = step9.probe as MediaProbeInfo | undefined;
+            if (pr?.durationSec) setRecapDurationMs(Math.round(pr.durationSec * 1000));
+          }
         }
       })
       .catch(() => {});
@@ -657,16 +697,32 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     };
   }, [recapSegments, waveformPeaks]);
 
-  // Playback ticker (frame-locked to <video> when loaded!)
+  // Playback ticker:
+  // - In rendered Recap Preview (preview.mp4) or Dubbing mode: frame-locked to <video> currentTime
+  // - In live Recap mode on raw Source video: drives the recap timeline clock so each beat jumps <video> to its real source scene!
+  const totalRecapTimelineMs = useMemo(
+    () => recapSegments.reduce((sum, r) => sum + Math.max(1500, r.estimated_duration_ms || 4500), 0),
+    [recapSegments]
+  );
+
   useEffect(() => {
     if (!isPlaying) return;
     let last = performance.now();
     let rafId = 0;
+    const isPlayingRenderedRecap = previewModeSource !== 'source' && Boolean(previewVideoUrl);
+    const isLiveRecapJumpMode =
+      workMode === 'recap' && !isPlayingRenderedRecap && recapSegments.length > 0;
+    const endMs = isPlayingRenderedRecap
+      ? Math.max(1000, recapDurationMs || totalRecapTimelineMs)
+      : isLiveRecapJumpMode
+        ? Math.max(1000, totalRecapTimelineMs)
+        : Math.max(1000, mediaDurationMs);
+
     const tick = (now: number) => {
       const v = videoRef.current;
-      if (v && videoFileUrl && Number.isFinite(v.duration) && v.duration > 0) {
+      if (!isLiveRecapJumpMode && v && (videoFileUrl || previewVideoUrl) && Number.isFinite(v.duration) && v.duration > 0) {
         const ms = Math.round(v.currentTime * 1000);
-        if (v.ended || ms >= mediaDurationMs) {
+        if (v.ended || ms >= endMs) {
           setIsPlaying(false);
           setPlayheadMs(0);
           v.currentTime = 0;
@@ -678,7 +734,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         last = now;
         setPlayheadMs((prev) => {
           const next = prev + dt;
-          if (next >= mediaDurationMs) {
+          if (next >= endMs) {
             setIsPlaying(false);
             return 0;
           }
@@ -689,7 +745,18 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, mediaDurationMs, playbackRate, videoFileUrl]);
+  }, [
+    isPlaying,
+    mediaDurationMs,
+    recapDurationMs,
+    totalRecapTimelineMs,
+    playbackRate,
+    videoFileUrl,
+    previewVideoUrl,
+    previewModeSource,
+    workMode,
+    recapSegments.length,
+  ]);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -734,6 +801,15 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     }
     if (workMode === 'recap' && activeRecapBeat && lastPlayedBeatRef.current !== activeRecapBeat.segment_id) {
       lastPlayedBeatRef.current = activeRecapBeat.segment_id;
+
+      // Immediately seek the raw source <video> to this beat's real source scene timestamp so footage ALWAYS matches the Khmer narrator!
+      if (videoRef.current && videoFileUrl && previewModeSource === 'source') {
+        const targetSceneSec = Math.max(0, (activeRecapBeat.source_clips[0]?.start_ms ?? 0) / 1000);
+        if (Number.isFinite(videoRef.current.duration) && targetSceneSec < videoRef.current.duration) {
+          videoRef.current.currentTime = targetSceneSec;
+        }
+      }
+
       const hasRealMp3 = Boolean(activeRecapBeat.audioUrl && activeRecapBeat.audioUrl.endsWith('.mp3'));
       if (hasRealMp3 && activeRecapBeat.audioUrl && audioRef.current) {
         audioRef.current.volume = 1;
@@ -776,6 +852,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     directorPlan.ratePercent,
     previewModeSource,
     previewVideoUrl,
+    videoFileUrl,
   ]);
 
   const handleImportMediaFiles = async (files: FileList | null) => {
