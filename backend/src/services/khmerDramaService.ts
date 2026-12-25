@@ -30,6 +30,18 @@ export interface SubtitleSegmentInput {
   translated_text?: string;
   speaker?: string;
   voice?: string;
+  confidence?: number;
+  no_speech_prob?: number;
+}
+
+export interface AsrQualityGateReport {
+  status: 'passed' | 'needs_review' | 'no_speech';
+  validSegmentCount: number;
+  removedGibberishCount: number;
+  removedDuplicateCount: number;
+  lowConfidenceIds: number[];
+  avgConfidence: number;
+  warnings: string[];
 }
 
 export interface SpeakerProfile {
@@ -64,6 +76,14 @@ export interface RecapSegmentPlan {
   emotion: string;
   estimated_duration_ms: number;
   evidence_ids: number[];
+  source_start_ms?: number;
+  source_end_ms?: number;
+  transcript_segment_ids?: number[];
+  visual_evidence_ids?: string[];
+  original_dialogue_zh?: string;
+  translated_dialogue_km?: string;
+  character_ids?: string[];
+  validation_status?: 'valid' | 'needs_review';
 }
 
 export interface DramaCapabilities {
@@ -157,6 +177,7 @@ export interface AsrTranscriptionResult {
   durationSec: number;
   wavFileName: string;
   segments: SubtitleSegmentInput[];
+  qualityGate?: AsrQualityGateReport;
 }
 
 const DRAMA_AUDIO_DIR = path.resolve(process.cwd(), 'uploads', 'drama-tts');
@@ -1020,17 +1041,57 @@ export async function generateStoryRecapPlan(params: {
       }>;
 
       if (Array.isArray(raw) && raw.length > 0) {
+        const segById = new Map(segments.map((sg) => [sg.id, sg]));
         const clamped: RecapSegmentPlan[] = raw.map((item, idx) => {
-          const s = Math.max(0, Math.min(safeMediaMs - 2000, Math.round(item.start_ms || 0)));
-          const e = Math.max(s + 1500, Math.min(safeMediaMs, Math.round(item.end_ms || s + 6000)));
+          const evIds = Array.isArray(item.evidence_ids)
+            ? item.evidence_ids.filter((id) => segById.has(id))
+            : [];
+          const evSegs = evIds
+            .map((id) => segById.get(id))
+            .filter((x): x is SubtitleSegmentInput => Boolean(x));
+          // Keep authoritative source timestamps anchored to verified transcript evidence when available
+          const authStart =
+            evSegs.length > 0
+              ? Math.max(0, Math.min(safeMediaMs - 1500, evSegs[0]!.start_ms))
+              : Math.max(0, Math.min(safeMediaMs - 2000, Math.round(item.start_ms || 0)));
+          const authEnd =
+            evSegs.length > 0
+              ? Math.max(
+                  authStart + 1500,
+                  Math.min(safeMediaMs, Math.max(evSegs[evSegs.length - 1]!.end_ms, item.end_ms || authStart + 5000))
+                )
+              : Math.max(authStart + 1500, Math.min(safeMediaMs, Math.round(item.end_ms || authStart + 6000)));
           const cleanKm = sanitizeKhmerNarrationText(item.narration_km);
+          const matchingSceneIds = analyzedScenes
+            .filter((sc) => sc.end_ms >= authStart && sc.start_ms <= authEnd)
+            .map((sc) => sc.scene_id || `scene_${String(sc.sceneIndex).padStart(3, '0')}`);
+          const charSet = new Set<string>();
+          for (const sg of evSegs) {
+            if (sg.speaker) charSet.add(sg.speaker);
+          }
+          for (const sc of analyzedScenes) {
+            if (sc.end_ms >= authStart && sc.start_ms <= authEnd) {
+              for (const ch of sc.detected_characters || []) charSet.add(ch);
+            }
+          }
+          const origZh = evSegs.map((sg) => sg.source_text).join(' ').trim();
+          const transKm = evSegs.map((sg) => sg.translated_text || '').filter(Boolean).join(' ').trim();
+          const hasKhmer = /[\u1780-\u17FF]/.test(cleanKm);
           return {
             segment_id: item.segment_id || `recap_${String(idx + 1).padStart(3, '0')}`,
             narration_km: cleanKm || item.narration_km,
-            source_clips: [{ start_ms: s, end_ms: e }],
+            source_clips: [{ start_ms: authStart, end_ms: authEnd }],
+            source_start_ms: authStart,
+            source_end_ms: authEnd,
             emotion: isNonDrama ? (item.emotion || 'informative') : (item.emotion || style),
             estimated_duration_ms: Math.max(2500, Math.min(25000, item.estimated_duration_ms || 6500)),
-            evidence_ids: Array.isArray(item.evidence_ids) ? item.evidence_ids : [],
+            evidence_ids: evIds,
+            transcript_segment_ids: evIds,
+            visual_evidence_ids: matchingSceneIds,
+            ...(origZh ? { original_dialogue_zh: origZh } : {}),
+            ...(transKm ? { translated_dialogue_km: transKm } : {}),
+            character_ids: Array.from(charSet),
+            validation_status: hasKhmer && (evIds.length > 0 || matchingSceneIds.length > 0) ? 'valid' : 'needs_review',
           };
         });
         return { recapSegments: clamped, provider: 'gemini', contentType };
@@ -1864,6 +1925,117 @@ export async function analyzeVideoScenesWithFfmpeg(params: {
 }
 
 /**
+ * Phase 4 — Chinese Transcript Quality Gate:
+ * Filters gibberish non-CJK hallucinations (e.g., "LipSand", "NifHost", "NipSand"),
+ * repeated hallucination loops, and invalid timestamps while preserving valid Chinese
+ * dialogue and legitimate short proper nouns / acronyms.
+ */
+export function validateChineseTranscriptQuality(
+  rawSegments: SubtitleSegmentInput[],
+  expectedLanguage = 'zh'
+): { segments: SubtitleSegmentInput[]; qualityGate: AsrQualityGateReport } {
+  const cjkRegex = /[\u4E00-\u9FFF]/;
+  const approvedEnglishAcronym = /^(CEO|VIP|HSK|OK|TV|AI|APP|PPT|PDF|KTV|CCTV|NBA|USA|UK)$/i;
+  const hallucinationPhrases = [
+    '请不吝点赞',
+    '订阅 转发',
+    '打赏',
+    '明镜与点点',
+    '字幕由',
+    'Thank you for watching',
+    'Subscribe',
+  ];
+
+  let removedGibberishCount = 0;
+  let removedDuplicateCount = 0;
+  const lowConfidenceIds: number[] = [];
+  const warnings: string[] = [];
+  const cleaned: SubtitleSegmentInput[] = [];
+  let prevNorm = '';
+
+  for (const seg of rawSegments) {
+    const text = String(seg.source_text || '').trim();
+    if (!text) continue;
+    if (hallucinationPhrases.some((p) => text.includes(p))) {
+      removedGibberishCount += 1;
+      continue;
+    }
+    if (expectedLanguage === 'zh' && !cjkRegex.test(text) && !approvedEnglishAcronym.test(text)) {
+      removedGibberishCount += 1;
+      continue;
+    }
+    const norm = text.replace(/\s+/g, '').toLowerCase();
+    if (norm === prevNorm && norm.length <= 24) {
+      removedDuplicateCount += 1;
+      continue;
+    }
+    if ((seg.no_speech_prob ?? 0) > 0.85) {
+      removedGibberishCount += 1;
+      continue;
+    }
+
+    const startMs = Math.max(0, Math.round(seg.start_ms || 0));
+    const endMs = Math.max(startMs + 200, Math.round(seg.end_ms || startMs + 1000));
+    const nextId = cleaned.length + 1;
+    const conf = typeof seg.confidence === 'number' ? seg.confidence : 0.85;
+    if (conf < 0.45) {
+      lowConfidenceIds.push(nextId);
+    }
+    prevNorm = norm;
+    cleaned.push({
+      ...seg,
+      id: nextId,
+      start_ms: startMs,
+      end_ms: endMs,
+      source_text: text,
+      confidence: conf,
+    });
+  }
+
+  const avgConfidence =
+    cleaned.length > 0
+      ? Number(
+          (
+            cleaned.reduce((acc, s) => acc + (s.confidence ?? 0.85), 0) / cleaned.length
+          ).toFixed(3)
+        )
+      : 0;
+
+  if (removedGibberishCount > 0) {
+    warnings.push(`Filtered ${removedGibberishCount} non-Chinese/hallucinated ASR segment(s).`);
+  }
+  if (removedDuplicateCount > 0) {
+    warnings.push(`Removed ${removedDuplicateCount} repeated duplicate ASR segment(s).`);
+  }
+  if (lowConfidenceIds.length > 0) {
+    warnings.push(`${lowConfidenceIds.length} low-confidence segment(s) flagged for review.`);
+  }
+  if (cleaned.length === 0) {
+    warnings.push('No valid Chinese speech detected (video may be music-only or silent).');
+  }
+
+  const status: AsrQualityGateReport['status'] =
+    cleaned.length === 0
+      ? 'no_speech'
+      : lowConfidenceIds.length > Math.max(3, Math.floor(cleaned.length * 0.4))
+        ? 'needs_review'
+        : 'passed';
+
+  return {
+    segments: cleaned,
+    qualityGate: {
+      status,
+      validSegmentCount: cleaned.length,
+      removedGibberishCount,
+      removedDuplicateCount,
+      lowConfidenceIds,
+      avgConfidence,
+      warnings,
+    },
+  };
+}
+
+/**
  * Real Chinese Speech Recognition (ASR):
  * 1) Extracts 16 kHz mono PCM WAV using FFmpeg.
  * 2) Runs local Python faster-whisper (engine/asr_transcribe.py).
@@ -1957,6 +2129,7 @@ export async function transcribeMediaChineseAsr(params: {
             source_text: txt,
           });
         }
+        const gatedGroq = validateChineseTranscriptQuality(groqSegments, params.language || 'zh');
         return {
           provider: 'groq-whisper',
           model: 'whisper-large-v3-turbo',
@@ -1964,7 +2137,8 @@ export async function transcribeMediaChineseAsr(params: {
           languageProbability: 0.99,
           durationSec: Number((groqJson.duration ?? 0).toFixed(2)),
           wavFileName,
-          segments: groqSegments,
+          segments: gatedGroq.segments,
+          qualityGate: gatedGroq.qualityGate,
         };
       }
     } catch {
@@ -2007,6 +2181,11 @@ export async function transcribeMediaChineseAsr(params: {
     throw new Error(parsed.error);
   }
 
+  const gatedLocal = validateChineseTranscriptQuality(
+    Array.isArray(parsed.segments) ? parsed.segments : [],
+    params.language || 'zh'
+  );
+
   return {
     provider: 'faster-whisper',
     model: parsed.model || params.model || 'base',
@@ -2014,7 +2193,8 @@ export async function transcribeMediaChineseAsr(params: {
     languageProbability: parsed.language_probability ?? 0,
     durationSec: parsed.duration_sec ?? 0,
     wavFileName,
-    segments: Array.isArray(parsed.segments) ? parsed.segments : [],
+    segments: gatedLocal.segments,
+    qualityGate: gatedLocal.qualityGate,
   };
 }
 

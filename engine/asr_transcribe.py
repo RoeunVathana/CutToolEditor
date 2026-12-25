@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import sys
@@ -111,12 +112,17 @@ def main() -> int:
             continue
 
         prev_text = text
+        avg_logprob = float(getattr(seg, "avg_logprob", -0.35))
+        confidence = round(min(0.99, max(0.05, math.exp(max(-4.0, avg_logprob)))), 3)
+        no_speech_prob = round(float(getattr(seg, "no_speech_prob", 0.0)), 3)
         segments.append(
             {
                 "id": len(segments) + 1,
                 "start_ms": max(0, int(round(seg.start * 1000))),
                 "end_ms": max(100, int(round(seg.end * 1000))),
                 "source_text": text,
+                "confidence": confidence,
+                "no_speech_prob": no_speech_prob,
             }
         )
 
