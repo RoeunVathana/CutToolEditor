@@ -958,7 +958,14 @@ export async function generateStoryRecapPlan(params: {
     analyzedScenes = [],
   } = params;
   const safeMediaMs = Math.max(15000, mediaDurationMs || 120000);
-  const targetSegmentCount = Math.max(5, Math.min(16, Math.round(targetDurationSec / 11)));
+  // Calibrate beat count & Khmer character budget to Edge-TTS Khmer speaking speed (~13.5 chars/sec)
+  // so 1m -> ~60s, 3m -> ~180s, 5m -> ~300s (instead of falling short at 33s!)
+  const clampedTargetSec = Math.max(20, Math.min(900, Math.round(targetDurationSec || 60)));
+  const targetSegmentCount = Math.max(5, Math.min(36, Math.round(clampedTargetSec / 11)));
+  const targetCharsPerBeat = Math.max(
+    145,
+    Math.min(280, Math.round((clampedTargetSec / targetSegmentCount) * 14.5))
+  );
   const ai = getAiClient();
 
   // Only include glossary entries that actually appear in this video's transcript/scenes (prevents demo characters like 林凡/陈总 from leaking!)
@@ -1008,10 +1015,10 @@ export async function generateStoryRecapPlan(params: {
         isNonDrama
           ? `4. This is an "${contentType}" video — narrate with warm, lively, easy-to-follow Cambodian Khmer storytelling (like a friendly Khmer YouTuber walking viewers through each real moment). Use neutral/informative emotion labels ("hook", "lesson", "example", "highlight", "summary"). NEVER invent fake romance/violence/drama.`
           : `4. Narrate like a viral Cambodian movie recap channel: start Beat 1 with an engaging Hook grounded in the real opening conflict, then flow chronologically with natural Cambodian transitions ("បន្ទាប់មក...", "មិនទាន់អស់ទេ...", "ពេលនោះដែរ...", "ចុងក្រោយ...") through key turning points, climax, and ending.`,
-        `5. Write 2 to 3 vivid, natural spoken Cambodian sentences per beat (~28–48 Khmer words per beat) so the voice narration feels rich, smooth, and hits the target duration — AVOID stiff robotic textbook words like "អន្តរកម្ម", "ដំណើរការប្រព្រឹត្តទៅ", or "សកម្មភាពប្រចាំថ្ងៃបញ្ចប់ទៅដោយ".`,
+        `5. DURATION BUDGET (CRITICAL): Target total spoken duration is ${clampedTargetSec} seconds. Generate EXACTLY ${targetSegmentCount} beats, and write 3 to 4 rich, natural spoken Cambodian sentences (~${targetCharsPerBeat} Khmer characters) in EVERY SINGLE BEAT so the final Edge-TTS voice reaches ~${clampedTargetSec} seconds — do NOT write short 1-sentence summaries! Avoid stiff robotic words like "អន្តរកម្ម", "ដំណើរការប្រព្រឹត្តទៅ", or "សកម្មភាពប្រចាំថ្ងៃបញ្ចប់ទៅដោយ".`,
         `6. Every narration beat MUST cite exact start_ms/end_ms within [0, ${safeMediaMs}] matching the visual scene and evidence_ids from the transcript.`,
         `7. Report what characters actually say or do directly. Only describe emotions when explicitly supported by visual or audio evidence — NEVER invent off-screen plot events.`,
-        `Target Duration: ${targetDurationSec} seconds (generate ${targetSegmentCount} engaging beats).`,
+        `Target Duration: ${clampedTargetSec} seconds (${targetSegmentCount} beats × ~${Math.round(clampedTargetSec / targetSegmentCount)}s each).`,
         'Verified Character Glossary (only characters present in this video):',
         relevantGlossary.map((g) => `${g.zh} -> ${g.km}`).join(', ') || 'None — refer to speakers naturally (e.g., បុរសវ័យក្មេង, នារីម្នាក់, អ្នកលក់, តួប្រុស, តួស្រី)',
         'Visual Scene Evidence:',
@@ -1521,7 +1528,7 @@ export async function renderKhmerDramaMp4(params: {
   // anchored strictly inside each beat's real source window for viral CapCut/TikTok pacing!
   const expandedCuts: Array<{ startSec: number; durationSec: number }> = [];
   if (sourceVideoPath && Array.isArray(params.recapCutClips) && params.recapCutClips.length > 0) {
-    for (const c of params.recapCutClips.slice(0, 18)) {
+    for (const c of params.recapCutClips.slice(0, 48)) {
       const totalBeatDur = Math.max(1.2, Math.min(35, Number(c.durationSec) || 4));
       const beatStart = Math.max(0, Math.min(Math.max(0, srcDur - 1.5), Number(c.startSec) || 0));
       const windowEnd = Math.min(
@@ -1546,7 +1553,7 @@ export async function renderKhmerDramaMp4(params: {
       }
     }
   }
-  const validCuts = expandedCuts.slice(0, 32);
+  const validCuts = expandedCuts.slice(0, 80);
 
   // Optional burned-in Noto Sans Khmer ASS captions
   let assCaptionPath: string | null = null;
