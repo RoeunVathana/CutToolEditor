@@ -161,12 +161,14 @@ export function matchRecapBeatsToScenes(
       reason = `Grounded in ${evidenceSegs.length} transcript evidence segment(s)`;
     }
 
-    const overlapsPrevious = usedRanges.some(
-      (r) => Math.max(r.start, startMs) < Math.min(r.end, endMs)
-    );
-    if (overlapsPrevious) {
+    const beatLen = Math.max(1000, endMs - startMs);
+    const significantOverlap = usedRanges.some((r) => {
+      const overlapMs = Math.min(r.end, endMs) - Math.max(r.start, startMs);
+      return overlapMs > 1500 && overlapMs / beatLen >= 0.6;
+    });
+    if (significantOverlap) {
       confidence = Math.max(0.35, confidence - 0.35);
-      reason += ' · Overlaps earlier clip';
+      reason += ' · Duplicates earlier clip (>60% overlap)';
     }
     usedRanges.push({ start: startMs, end: Math.max(startMs + 1000, endMs) });
 
