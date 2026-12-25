@@ -22,6 +22,9 @@ export interface PipelineStepDefinition {
 
 export interface PipelineStepRuntimeState {
   status: PipelineStepStatus;
+  artifactVersionId?: string;
+  provider?: string;
+  model?: string;
   outputFiles: string[];
   outputUrls: string[];
   summary: string;

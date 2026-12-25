@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -53,6 +54,9 @@ export function getProjectWorkspaceDir(projectId: string): string {
 export interface PipelineStepArtifact {
   step: number;
   status: 'completed' | 'failed';
+  artifactVersionId: string;
+  provider: string;
+  model: string;
   outputFiles: string[];
   outputUrls: string[];
   summary: string;
@@ -135,6 +139,9 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
   const urlBase = `/uploads/drama-projects/${safeId}`;
   const now = new Date().toISOString();
   const elapsedMs = () => Math.max(1, Date.now() - startedAt);
+  const makeVersionId = (stepNum: number, seed: string) =>
+    `v${stepNum}-${crypto.createHash('sha1').update(`${safeId}|${stepNum}|${seed}|${now}`).digest('hex').slice(0, 8)}`;
+  const geminiModelName = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
 
   // Helper to resolve uploaded video
   const resolveSourceVideo = (): string | null => {
@@ -166,6 +173,9 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     const art: PipelineStepArtifact = {
       step: 1,
       status: 'completed',
+      artifactVersionId: makeVersionId(1, `${probe.fileName}|${probe.sizeBytes}`),
+      provider: 'ffmpeg',
+      model: 'ffmpeg-9.0.2',
       outputFiles: ['source.mp4', 'source_meta.json'],
       outputUrls: [`${urlBase}/source.mp4`, `${urlBase}/source_meta.json`],
       summary: `Imported ${probe.width}×${probe.height} · ${probe.fps || 30}fps · ${probe.durationSec}s (${probe.videoCodec || 'video'}/${probe.audioCodec || 'no-audio'})`,
@@ -220,6 +230,9 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     const art: PipelineStepArtifact = {
       step: 2,
       status: 'completed',
+      artifactVersionId: makeVersionId(2, `${asr.wavFileName}|${tr.translations.length}|${tr.provider}`),
+      provider: `faster-whisper + ${tr.provider}`,
+      model: `${asr.model} / ${tr.provider === 'gemini' ? geminiModelName : tr.provider}`,
       outputFiles: ['transcript.json', 'source.srt', 'khmer_subtitles.srt'],
       outputUrls: [`${urlBase}/transcript.json`, `${urlBase}/source.srt`, `${urlBase}/khmer_subtitles.srt`],
       summary: `Transcribed ${asr.segments.length} Chinese lines & translated all to Khmer (${tr.provider})`,
@@ -266,6 +279,9 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     const art: PipelineStepArtifact = {
       step: 3,
       status: 'completed',
+      artifactVersionId: makeVersionId(3, `${sceneRes.contentType}|${sceneRes.scenes.length}`),
+      provider: sceneRes.visualProvider,
+      model: sceneRes.visualProvider === 'gemini-multimodal' ? geminiModelName : 'ffmpeg-scene',
       outputFiles: ['scenes.json', 'characters.json'],
       outputUrls: [`${urlBase}/scenes.json`, `${urlBase}/characters.json`],
       summary: `${sceneRes.visualProvider}: ${sceneRes.scenes.length} scenes · type="${sceneRes.contentType}" · style="${sceneRes.recommendedStyle}"`,
@@ -326,6 +342,9 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     const art: PipelineStepArtifact = {
       step: 4,
       status: 'completed',
+      artifactVersionId: makeVersionId(4, `${recap.provider}|${recap.recapSegments.length}|${recap.contentType}`),
+      provider: recap.provider,
+      model: recap.provider === 'gemini' ? geminiModelName : recap.provider,
       outputFiles: ['recap.json'],
       outputUrls: [`${urlBase}/recap.json`],
       summary: `Generated ${recap.recapSegments.length}-beat Khmer recap (${recap.provider}, type="${recap.contentType}")`,
@@ -362,6 +381,9 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     const art: PipelineStepArtifact = {
       step: 5,
       status: 'completed',
+      artifactVersionId: makeVersionId(5, `${beats.length}|${beats[0]?.narration_km.slice(0, 24) || ''}`),
+      provider: 'manual-review',
+      model: 'approved-script',
       outputFiles: ['approved_script.json'],
       outputUrls: [`${urlBase}/approved_script.json`],
       summary: `Approved ${beats.length} Khmer narration beats for voice generation`,
@@ -442,6 +464,9 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     const art: PipelineStepArtifact = {
       step: 6,
       status: 'completed',
+      artifactVersionId: makeVersionId(6, `${voice}|${beatAudioUrls.length}|${wavProbe.durationSec}`),
+      provider: beatAudioUrls[0]?.provider || 'edge-tts',
+      model: voice,
       outputFiles: ['narration.wav'],
       outputUrls: [`${urlBase}/narration.wav`],
       summary: `Synthesized ${beatAudioUrls.length} Khmer Neural clips → narration.wav (${wavProbe.durationSec}s)`,
@@ -541,6 +566,9 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     const art: PipelineStepArtifact = {
       step: 7,
       status: 'completed',
+      artifactVersionId: makeVersionId(7, `${timelineClips.length}|${cursorMs}`),
+      provider: 'semantic-matcher',
+      model: 'evidence+overlap-v2',
       outputFiles: ['timeline.json'],
       outputUrls: [`${urlBase}/timeline.json`],
       summary: `Semantically matched ${timelineClips.length} scenes → ${(cursorMs / 1000).toFixed(1)}s recap timeline`,
@@ -597,6 +625,9 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     const art: PipelineStepArtifact = {
       step: 8,
       status: 'completed',
+      artifactVersionId: makeVersionId(8, `${mixProbe.durationSec}|${req.bgmDuckPercent ?? 18}`),
+      provider: 'ffmpeg-sidechain',
+      model: 'sidechaincompress+alimiter',
       outputFiles: ['mixed_audio.wav'],
       outputUrls: [`${urlBase}/mixed_audio.wav`],
       summary: `Sidechain-ducked (${req.bgmDuckPercent ?? 18}%) + limiter → mixed_audio.wav (${mixProbe.durationSec}s)`,
@@ -651,6 +682,9 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     const art: PipelineStepArtifact = {
       step: 9,
       status: 'completed',
+      artifactVersionId: makeVersionId(9, `${prevProbe.sizeBytes}|${prevProbe.durationSec}`),
+      provider: 'ffmpeg-recap-cut',
+      model: 'libx264+aac',
       outputFiles: ['preview.mp4'],
       outputUrls: [`${urlBase}/preview.mp4`],
       summary: `Recap preview ready: preview.mp4 (${prevProbe.width}×${prevProbe.height} · ${prevProbe.durationSec}s cut recap)`,
@@ -738,6 +772,9 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     const art: PipelineStepArtifact = {
       step: 10,
       status: 'completed',
+      artifactVersionId: makeVersionId(10, `${rendered.sizeBytes}|${rendered.probe.durationSec}`),
+      provider: 'ffmpeg-recap-export',
+      model: `${rendered.videoCodecUsed}+aac`,
       outputFiles: outFiles,
       outputUrls: outUrls,
       summary: `Exported final.mp4 (${(rendered.sizeBytes / 1024 / 1024).toFixed(2)} MB · ${rendered.probe.width}×${rendered.probe.height} · ${rendered.probe.videoCodec}/${rendered.probe.audioCodec}) + WAV/SRT/JSON`,

@@ -277,9 +277,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
 
   const [videoFileUrl, setVideoFileUrl] = useState<string>(initialDraft?.videoFileUrl || '');
   const [previewVideoUrl, setPreviewVideoUrl] = useState<string>('');
-  const [previewModeSource, setPreviewModeSource] = useState<'recap' | 'source'>('source');
+  const [previewModeSource, setPreviewModeSource] = useState<'recap' | 'source' | 'compare'>('source');
   const [detectedContentType, setDetectedContentType] = useState<string>('');
   const [recapDurationMs, setRecapDurationMs] = useState<number>(0);
+  const stepEpochRef = useRef<Record<number, number>>({});
+  const compareSourceVideoRef = useRef<HTMLVideoElement | null>(null);
   const [videoFileName, setVideoFileName] = useState<string>(
     initialDraft?.videoFileName || 'No video imported yet'
   );
@@ -377,8 +379,22 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lastPlayedBeatRef = useRef<string | null>(null);
 
+  const hasStaleRequiredSteps = useMemo(
+    () =>
+      [2, 3, 4, 5, 6, 7, 8].some(
+        (s) => normalizeLegacyStatus(pipelineSteps[s]?.status) === 'STALE'
+      ),
+    [pipelineSteps]
+  );
+
+  const isRecapStaleOrRunning = useMemo(() => {
+    const s4 = normalizeLegacyStatus(pipelineSteps[4]?.status);
+    const s6 = normalizeLegacyStatus(pipelineSteps[6]?.status);
+    return s4 === 'STALE' || s4 === 'RUNNING' || s6 === 'STALE' || s6 === 'RUNNING';
+  }, [pipelineSteps]);
+
   const activePreviewDurationMs =
-    previewModeSource === 'recap' && recapDurationMs > 0 ? recapDurationMs : mediaDurationMs;
+    previewModeSource !== 'source' && recapDurationMs > 0 ? recapDurationMs : mediaDurationMs;
 
   const seekToMs = (targetMs: number) => {
     const clamped = Math.max(0, Math.min(activePreviewDurationMs, Math.round(targetMs)));
@@ -662,11 +678,18 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
 
   useEffect(() => {
     const v = videoRef.current;
-    if (!v || !videoFileUrl) return;
-    v.playbackRate = playbackRate;
-    if (isPlaying && v.paused) void v.play().catch(() => {});
-    else if (!isPlaying && !v.paused) v.pause();
-  }, [isPlaying, videoFileUrl, playbackRate]);
+    const cmp = compareSourceVideoRef.current;
+    if (v && (videoFileUrl || previewVideoUrl)) {
+      v.playbackRate = playbackRate;
+      if (isPlaying && v.paused) void v.play().catch(() => {});
+      else if (!isPlaying && !v.paused) v.pause();
+    }
+    if (cmp && previewModeSource === 'compare' && videoFileUrl) {
+      cmp.playbackRate = playbackRate;
+      if (isPlaying && cmp.paused) void cmp.play().catch(() => {});
+      else if (!isPlaying && !cmp.paused) cmp.pause();
+    }
+  }, [isPlaying, videoFileUrl, previewVideoUrl, previewModeSource, playbackRate]);
 
   const activeSubtitle = useMemo(
     () => segments.find((s) => playheadMs >= s.start_ms && playheadMs <= s.end_ms) || null,
@@ -1096,6 +1119,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     }
 
     const def = TEN_STEP_PIPELINE_DEFS.find((d) => d.step === stepNum);
+    const myEpoch = (stepEpochRef.current[stepNum] || 0) + 1;
+    stepEpochRef.current[stepNum] = myEpoch;
+
     setPipelineSteps((prev) => ({
       ...prev,
       [stepNum]: {
@@ -1113,6 +1139,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         data: {
           step: number;
           status: 'completed' | 'failed';
+          artifactVersionId?: string;
+          provider?: string;
+          model?: string;
           outputFiles: string[];
           outputUrls: string[];
           summary: string;
@@ -1141,6 +1170,12 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         recapSegments,
         glossary,
       });
+
+      // Prevent cancelled or outdated in-flight jobs from overwriting newer results!
+      if (stepEpochRef.current[stepNum] !== myEpoch || pipelineCancelledRef.current) {
+        appendLog(`[Step ${def?.code || stepNum}] Discarded outdated/cancelled job result.`);
+        return { ok: false, nextState: currentMap };
+      }
 
       const art = res.data;
       // Sync live workspace state from real backend outputs
@@ -1262,6 +1297,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
 
       const updatedStep = {
         status: 'COMPLETED' as const,
+        artifactVersionId: art.artifactVersionId,
+        provider: art.provider,
+        model: art.model,
         outputFiles: art.outputFiles || [],
         outputUrls: art.outputUrls || [],
         summary: art.summary || '',
@@ -2395,6 +2433,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                                     {(st.durationMs / 1000).toFixed(1)}s
                                   </span>
                                 )}
+                                {st.provider && (
+                                  <span style={{ fontSize: 9, fontFamily: 'var(--mono)', color: '#94A3B8' }}>
+                                    {st.provider}{st.model ? ` · ${st.model}` : ''}{st.artifactVersionId ? ` (${st.artifactVersionId})` : ''}
+                                  </span>
+                                )}
                               </div>
                             )}
 
@@ -2793,6 +2836,15 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   >
                     Source {formatClockShort(mediaDurationMs)}
                   </button>
+                  <button
+                    type="button"
+                    className={`pill-tab${previewModeSource === 'compare' ? ' active' : ''}`}
+                    style={{ padding: '3px 7px', fontSize: 10 }}
+                    onClick={() => setPreviewModeSource('compare')}
+                    title="Side-by-side comparison: Original Source vs Cut Recap"
+                  >
+                    Compare
+                  </button>
                 </div>
               )}
               <button
@@ -2865,7 +2917,33 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   willChange: 'transform',
                 }}
               >
-                {(previewModeSource === 'recap' && previewVideoUrl) || videoFileUrl ? (
+                {previewModeSource === 'compare' && previewVideoUrl && videoFileUrl ? (
+                  <div style={{ width: '100%', height: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2, background: '#05080F' }}>
+                    <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden' }}>
+                      <span style={{ position: 'absolute', top: 6, left: 6, zIndex: 2, fontSize: 9.5, fontFamily: 'var(--mono)', padding: '2px 6px', borderRadius: 5, background: 'rgba(0,0,0,0.68)', color: '#CBD5E1' }}>
+                        ORIGINAL ({formatClockShort(mediaDurationMs)})
+                      </span>
+                      <video
+                        ref={compareSourceVideoRef}
+                        src={videoFileUrl}
+                        muted
+                        playsInline
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      />
+                    </div>
+                    <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden' }}>
+                      <span style={{ position: 'absolute', top: 6, left: 6, zIndex: 2, fontSize: 9.5, fontFamily: 'var(--mono)', padding: '2px 6px', borderRadius: 5, background: 'rgba(16,185,129,0.78)', color: '#FFFFFF' }}>
+                        RECAP ({formatClockShort(recapDurationMs)})
+                      </span>
+                      <video
+                        ref={videoRef}
+                        src={previewVideoUrl}
+                        playsInline
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      />
+                    </div>
+                  </div>
+                ) : (previewModeSource === 'recap' && previewVideoUrl) || videoFileUrl ? (
                   <video
                     ref={videoRef}
                     src={previewModeSource === 'recap' && previewVideoUrl ? previewVideoUrl : videoFileUrl}
@@ -2894,8 +2972,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 )}
               </div>
 
-              {/* Khmer Subtitle Overlay (hidden while Step 02 transcription is running or stale) */}
+              {/* Khmer Subtitle Overlay (hidden while Step 02/04 is running or stale) */}
               {!mutedTracks.subtitles &&
+                !isRecapStaleOrRunning &&
                 normalizeLegacyStatus(pipelineSteps[2]?.status) !== 'RUNNING' &&
                 normalizeLegacyStatus(pipelineSteps[2]?.status) !== 'STALE' && (
                 <div
@@ -3782,10 +3861,15 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 ))}
               </div>
             </div>
+            {hasStaleRequiredSteps && (
+              <div style={{ padding: '8px 10px', borderRadius: 9, background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.35)', color: '#FDE68A', fontSize: 11 }}>
+                <strong>Export blocked — STALE artifacts detected:</strong> Re-run stale pipeline steps so final MP4 uses fresh narration, scenes, and mixed audio.
+              </div>
+            )}
             <button
               type="button"
               className="btn btn-primary"
-              disabled={isRenderingMp4 || isExportingVideo || (!videoFileUrl && recapSegments.length === 0)}
+              disabled={hasStaleRequiredSteps || isRenderingMp4 || isExportingVideo || (!videoFileUrl && recapSegments.length === 0)}
               onClick={() => void handleRenderRealMp4()}
             >
               {isRenderingMp4 ? <Loader2 size={15} className="spin" /> : <Download size={15} />}
