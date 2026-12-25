@@ -4706,17 +4706,30 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
               })()}
             </div>
 
-            {/* Clean Transport Pill Bar (Matches Video Editor Screenshot!) */}
+            {/* Clean Single-Row Pro Transport Pill Bar */}
             <div className="kd-transport-capsule">
-              <button type="button" className="icon-btn" style={{ width: 26, height: 26 }} onClick={() => seekToMs(0)} title="Jump to start">
-                <SkipBack size={13} />
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ width: 26, height: 26, borderRadius: '50%', flexShrink: 0 }}
+                onClick={() => seekToMs(0)}
+                title="Jump to start"
+              >
+                <SkipBack size={12} />
               </button>
-              <button type="button" className="btn btn-primary btn-sm" style={{ borderRadius: 999, padding: '5px 14px' }} onClick={() => setIsPlaying((p) => !p)}>
-                {isPlaying ? <Pause size={13} /> : <Play size={13} />}
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                style={{ borderRadius: 999, padding: '5px 12px', fontSize: 11.5, flexShrink: 0 }}
+                onClick={() => setIsPlaying((p) => !p)}
+              >
+                {isPlaying ? <Pause size={12} /> : <Play size={12} />}
                 {isPlaying ? 'Pause' : 'Play'}
               </button>
-              <span style={{ fontFamily: 'var(--mono)', fontSize: 11.5, color: '#E2E8F0', minWidth: 96, textAlign: 'center' }}>
-                {formatClockShort(playheadMs)} / {formatClockShort(activePreviewDurationMs)}
+              <span style={{ fontFamily: 'var(--mono)', fontSize: 10.5, whiteSpace: 'nowrap', flexShrink: 0 }}>
+                <span style={{ color: '#F8FAFC', fontWeight: 700 }}>{formatClockShort(playheadMs)}</span>
+                <span style={{ color: '#475569', margin: '0 3px' }}>/</span>
+                <span style={{ color: '#94A3B8' }}>{formatClockShort(activePreviewDurationMs)}</span>
               </span>
               <input
                 type="range"
@@ -4726,32 +4739,37 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 value={Math.min(playheadMs, Math.max(1000, activePreviewDurationMs))}
                 onChange={(e) => seekToMs(Number(e.target.value))}
                 style={{
-                  width: 112,
+                  width: 'clamp(56px, 8.5vw, 112px)',
+                  minWidth: 52,
                   accentColor: '#9AF2C1',
                   cursor: 'pointer',
                   height: 4,
+                  flexShrink: 1,
                 }}
                 title="Drag to scrub playback"
               />
-              <div className="pill-tabs" style={{ padding: 2 }}>
+              <div className="pill-tabs kd-segmented-tray" style={{ borderRadius: 999, flexShrink: 0 }}>
                 {[0.5, 1, 1.5, 2].map((spd) => (
                   <button
                     key={spd}
                     type="button"
                     className={`pill-tab${playbackRate === spd ? ' active' : ''}`}
-                    style={{ padding: '2px 7px', fontSize: 10.5, fontFamily: 'var(--mono)' }}
+                    style={{ padding: '2px 6px', fontSize: 10, fontFamily: 'var(--mono)', borderRadius: 999 }}
                     onClick={() => setPlaybackRate(spd)}
                   >
                     {spd}x
                   </button>
                 ))}
               </div>
-              <div className="video-dock-divider" />
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+              <div className="video-dock-divider kd-transport-divider" />
+              <div
+                className="kd-segmented-tray"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 1, borderRadius: 999, flexShrink: 0 }}
+              >
                 <button
                   type="button"
                   className="icon-btn"
-                  style={{ width: 22, height: 22 }}
+                  style={{ width: 22, height: 22, borderRadius: '50%', border: 'none', background: 'transparent' }}
                   title="Zoom Out Video Inside Frame (Ctrl+Wheel)"
                   onClick={() => setStageZoom((z) => Math.max(0.5, Number((z - 0.15).toFixed(2))))}
                 >
@@ -4760,7 +4778,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
-                  style={{ padding: '2px 5px', fontSize: 10, fontFamily: 'var(--mono)', minWidth: 38 }}
+                  style={{ padding: '1px 5px', fontSize: 10, fontFamily: 'var(--mono)', minWidth: 36 }}
                   title="Reset Video Zoom to 100% (Shift+Z)"
                   onClick={() => setStageZoom(1)}
                 >
@@ -4769,7 +4787,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 <button
                   type="button"
                   className="icon-btn"
-                  style={{ width: 22, height: 22 }}
+                  style={{ width: 22, height: 22, borderRadius: '50%', border: 'none', background: 'transparent' }}
                   title="Zoom In Video Inside Frame (Ctrl+Wheel)"
                   onClick={() => setStageZoom((z) => Math.min(3, Number((z + 0.15).toFixed(2))))}
                 >
