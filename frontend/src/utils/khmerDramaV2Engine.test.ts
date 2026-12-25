@@ -5,6 +5,7 @@ import {
   buildNarrationDirectorPlan,
   buildTriTextRepresentation,
   computeRetryBackoffMs,
+  deduplicateRecapSceneClips,
   estimateKhmerSpeechMs,
   matchRecapBeatsToScenes,
   mergeMultiEpisodeSegments,
@@ -65,5 +66,34 @@ describe('khmerDramaV2Engine', () => {
     expect(merged.combinedSegments).toHaveLength(4);
     expect(merged.combinedSegments[2].start_ms).toBeGreaterThanOrEqual(20000);
     expect(merged.totalDurationMs).toBe(40000);
+  });
+
+  it('deduplicates over-generated beats on short videos into clean PASS scene matches', () => {
+    const shortSubs = SAMPLE_DRAMA_SEGMENTS.slice(0, 4);
+    // Simulate 16 duplicate beats all pointing to the same first clip
+    const duplicateBeats = Array.from({ length: 16 }, (_, idx) => ({
+      ...SAMPLE_DRAMA_RECAP[0],
+      segment_id: `recap_${String(idx + 1).padStart(3, '0')}`,
+      evidence_ids: [shortSubs[0].id],
+      source_clips: [{ start_ms: shortSubs[0].start_ms, end_ms: shortSubs[0].end_ms }],
+    }));
+
+    const beforeQa = runDramaQaGate({
+      subtitles: shortSubs,
+      recapBeats: duplicateBeats,
+      mediaDurationMs: 22000,
+    });
+    expect(beforeQa.items.find((i) => i.code === 'SCENE_CONFIDENCE')?.severity).toBe('WARNING');
+
+    const cleaned = deduplicateRecapSceneClips(duplicateBeats, shortSubs, 22000);
+    expect(cleaned).toHaveLength(shortSubs.length);
+
+    const afterQa = runDramaQaGate({
+      subtitles: shortSubs,
+      recapBeats: cleaned,
+      mediaDurationMs: 22000,
+    });
+    expect(afterQa.items.find((i) => i.code === 'SCENE_CONFIDENCE')?.severity).toBe('PASS');
+    expect(afterQa.overall).toBe('PASS');
   });
 });

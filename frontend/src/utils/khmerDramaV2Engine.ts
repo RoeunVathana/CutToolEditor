@@ -155,8 +155,16 @@ export function matchRecapBeatsToScenes(
     let reason = 'Chronological fallback (no direct transcript evidence)';
 
     if (evidenceSegs.length > 0) {
-      startMs = Math.max(0, Math.min(...evidenceSegs.map((s) => s.start_ms)));
-      endMs = Math.min(safeMax, Math.max(...evidenceSegs.map((s) => s.end_ms)));
+      const evStart = Math.max(0, Math.min(...evidenceSegs.map((s) => s.start_ms)));
+      const evEnd = Math.min(safeMax, Math.max(...evidenceSegs.map((s) => s.end_ms)));
+      const clip0 = beat.source_clips[0];
+      if (clip0 && clip0.end_ms > clip0.start_ms && clip0.start_ms >= evStart - 1500 && clip0.end_ms <= evEnd + 2000) {
+        startMs = Math.max(0, clip0.start_ms);
+        endMs = Math.min(safeMax, clip0.end_ms);
+      } else {
+        startMs = evStart;
+        endMs = evEnd;
+      }
       confidence = 0.92;
       reason = `Grounded in ${evidenceSegs.length} transcript evidence segment(s)`;
     }
@@ -181,6 +189,70 @@ export function matchRecapBeatsToScenes(
       reason,
     };
   });
+}
+
+/**
+ * Repairs legacy or over-generated recap beats where multiple beats were mapped to the same
+ * repeated source clip (e.g. 120 beats generated against a 7-line 49s video), collapsing duplicate
+ * clips into clean, strictly disjoint, chronologically grounded beats.
+ */
+export function deduplicateRecapSceneClips(
+  beats: DramaRecapSegment[],
+  subtitles: DramaSubtitleSegment[],
+  mediaDurationMs: number
+): DramaRecapSegment[] {
+  if (beats.length === 0) return [];
+  const safeMax = Math.max(5000, mediaDurationMs);
+  const sortedSubs = [...subtitles].sort((a, b) => a.start_ms - b.start_ms);
+
+  // If there are more beats than unique transcript segments, merge consecutive beats sharing the same clip
+  const targetCount = sortedSubs.length > 0 ? Math.min(beats.length, sortedSubs.length) : beats.length;
+  const merged: DramaRecapSegment[] = [];
+  let prevEndMs = 0;
+
+  for (let i = 0; i < targetCount; i++) {
+    const bStart = Math.floor((i * beats.length) / targetCount);
+    const bEnd = Math.max(bStart + 1, Math.floor(((i + 1) * beats.length) / targetCount));
+    const beatGroup = beats.slice(bStart, bEnd);
+    const primary = beatGroup[0]!;
+    const combinedNarration = beatGroup
+      .map((b) => b.narration_km.trim())
+      .filter(Boolean)
+      .slice(0, 2)
+      .join(' ');
+
+    let clipStart = primary.source_clips[0]?.start_ms ?? Math.round((i * safeMax) / targetCount);
+    let clipEnd = primary.source_clips[0]?.end_ms ?? Math.round(((i + 1) * safeMax) / targetCount);
+    let evIds = primary.evidence_ids;
+
+    if (sortedSubs.length > 0) {
+      const sStart = Math.floor((i * sortedSubs.length) / targetCount);
+      const sEnd = Math.max(sStart + 1, Math.floor(((i + 1) * sortedSubs.length) / targetCount));
+      const subSlice = sortedSubs.slice(sStart, sEnd);
+      if (subSlice.length > 0) {
+        evIds = subSlice.map((s) => s.id);
+        clipStart = Math.max(prevEndMs, Math.max(0, subSlice[0]!.start_ms));
+        clipEnd = Math.max(clipStart + 1200, Math.min(safeMax, subSlice[subSlice.length - 1]!.end_ms));
+      }
+    } else {
+      clipStart = Math.max(prevEndMs, Math.round((i * safeMax) / targetCount));
+      clipEnd = Math.max(clipStart + 1200, Math.min(safeMax, Math.round(((i + 1) * safeMax) / targetCount)));
+    }
+    prevEndMs = clipEnd;
+
+    merged.push({
+      ...primary,
+      segment_id: `recap_${String(i + 1).padStart(3, '0')}`,
+      narration_km: combinedNarration || primary.narration_km,
+      evidence_ids: evIds,
+      source_clips: [{ start_ms: clipStart, end_ms: clipEnd }],
+      estimated_duration_ms: Math.max(
+        3500,
+        Math.min(35000, estimateKhmerSpeechMs(combinedNarration || primary.narration_km))
+      ),
+    });
+  }
+  return merged;
 }
 
 /**

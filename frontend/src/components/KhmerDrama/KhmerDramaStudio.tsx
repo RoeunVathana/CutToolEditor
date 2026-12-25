@@ -72,6 +72,7 @@ import {
 import {
   buildNarrationDirectorPlan,
   buildTriTextRepresentation,
+  deduplicateRecapSceneClips,
   DEFAULT_PRONUNCIATION_RULES,
   mergeMultiEpisodeSegments,
   runDramaQaGate,
@@ -1008,7 +1009,12 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
               if (probeRes.data) {
                 setMediaProbe(probeRes.data);
                 if (probeRes.data.durationSec > 0) {
-                  setMediaDurationMs(Math.round(probeRes.data.durationSec * 1000));
+                  const probedMs = Math.round(probeRes.data.durationSec * 1000);
+                  setMediaDurationMs(probedMs);
+                  const maxSensibleTarget = Math.max(60, Math.round(probeRes.data.durationSec * 1.8));
+                  setTargetDurationSec((prev) =>
+                    prev > maxSensibleTarget ? Math.max(30, Math.round(probeRes.data.durationSec)) : prev
+                  );
                 }
                 appendLog(
                   `FFmpeg probed "${file.name}": ${probeRes.data.width}x${probeRes.data.height} · ${probeRes.data.fps}fps · ${probeRes.data.durationSec}s · ${probeRes.data.videoCodec || 'video'}/${probeRes.data.audioCodec || 'no-audio'}.`
@@ -1464,7 +1470,13 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       if (stepNum === 1 && art.data?.probe) {
         const pr = art.data.probe as MediaProbeInfo;
         setMediaProbe(pr);
-        if (pr.durationSec > 0) setMediaDurationMs(Math.round(pr.durationSec * 1000));
+        if (pr.durationSec > 0) {
+          setMediaDurationMs(Math.round(pr.durationSec * 1000));
+          const maxSensibleTarget = Math.max(60, Math.round(pr.durationSec * 1.8));
+          setTargetDurationSec((prev) =>
+            prev > maxSensibleTarget ? Math.max(30, Math.round(pr.durationSec)) : prev
+          );
+        }
       } else if (stepNum === 2 && art.data?.asr) {
         const asr = art.data.asr as {
           segments?: Array<{
@@ -4442,6 +4454,21 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                             {it.detail}
                           </div>
                         )}
+                        {it.code === 'SCENE_CONFIDENCE' && it.severity !== 'PASS' && recapSegments.length > 0 && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{ marginTop: 4, fontSize: 10.5, padding: '4px 8px', alignSelf: 'flex-start' }}
+                            onClick={() => {
+                              const cleaned = deduplicateRecapSceneClips(recapSegments, segments, mediaDurationMs);
+                              updateRecapWithUndo(() => cleaned);
+                              appendLog(`Auto-fixed Scene Evidence Matching: deduplicated ${recapSegments.length} -> ${cleaned.length} disjoint beats.`);
+                              flashToast(`Fixed scene clips (${cleaned.length} clean non-overlapping beats)!`);
+                            }}
+                          >
+                            <Sparkles size={11} color="#9AF2C1" /> Auto-Fix Scene Clips
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -5024,6 +5051,21 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     <div style={{ fontSize: 10, color: item.severity === 'FAILED' ? '#FCA5A5' : '#FDE68A', opacity: 0.9 }}>
                       {item.detail}
                     </div>
+                  )}
+                  {item.code === 'SCENE_CONFIDENCE' && item.severity !== 'PASS' && recapSegments.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ marginTop: 3, fontSize: 10.5, padding: '4px 8px', alignSelf: 'flex-start' }}
+                      onClick={() => {
+                        const cleaned = deduplicateRecapSceneClips(recapSegments, segments, mediaDurationMs);
+                        updateRecapWithUndo(() => cleaned);
+                        appendLog(`Auto-fixed Scene Evidence Matching: deduplicated ${recapSegments.length} -> ${cleaned.length} disjoint beats.`);
+                        flashToast(`Fixed scene clips (${cleaned.length} clean non-overlapping beats)!`);
+                      }}
+                    >
+                      <Sparkles size={11} color="#9AF2C1" /> Auto-Fix Scene Clips
+                    </button>
                   )}
                 </div>
               ))}
