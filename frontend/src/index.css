@@ -6477,7 +6477,10 @@ body,
 
 .kd-shell .capcut-browser,
 .kd-shell .video-right-inspector {
-  background: linear-gradient(180deg, rgba(13, 19, 32, 0.98) 0%, rgba(8, 12, 21, 0.99) 100%);
+  background: linear-gradient(180deg, rgba(13, 19, 33, 0.98) 0%, rgba(8, 12, 21, 0.99) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.10) !important;
+  border-radius: 14px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
   height: 100%;
   min-height: 0;
   display: flex;
@@ -6523,6 +6526,9 @@ body,
     radial-gradient(ellipse 46% 42% at 22% 78%, rgba(139, 92, 246, 0.09), transparent 65%),
     radial-gradient(rgba(255, 255, 255, 0.048) 1px, transparent 1px);
   background-size: 100% 100%, 100% 100%, 24px 24px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  overflow: hidden;
 }
 
 .kd-pipeline-card {
@@ -6669,13 +6675,16 @@ body,
 }
 
 .kd-timeline-dock {
-  height: 230px;
-  border-top: 1px solid rgba(255, 255, 255, 0.11);
-  background: linear-gradient(180deg, #0D1321 0%, #070A12 100%);
+  height: 226px;
+  margin: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(13, 19, 33, 0.98) 0%, rgba(8, 12, 21, 0.99) 100%);
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
-  box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.42);
+  overflow: hidden;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
 }
 
 .kd-timeline-scroll {
@@ -7402,15 +7411,17 @@ body,
   flex: 1;
   min-height: 0;
   overflow: hidden;
+  padding: 8px 8px 0 8px;
+  gap: 8px;
 }
 
 .kd-left-dock {
-  width: 320px;
+  width: 320px !important;
   flex-shrink: 0;
 }
 
 .kd-right-dock {
-  width: 320px;
+  width: 320px !important;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -7430,7 +7441,7 @@ body,
 @media (max-width: 1279px) {
   .kd-left-dock,
   .kd-right-dock {
-    width: 268px;
+    width: 272px !important;
   }
   .kd-timeline-responsive {
     height: 204px;
@@ -7452,19 +7463,22 @@ body,
   }
   .kd-workspace-body {
     flex-direction: column;
+    padding: 6px;
+    gap: 6px;
   }
   .kd-left-dock,
   .kd-right-dock {
     width: 100% !important;
     flex: 1;
     min-height: 0;
-    border-left: none !important;
-    border-right: none !important;
+    border-radius: 12px;
   }
   .kd-timeline-responsive {
     flex: 1;
     height: auto !important;
     min-height: 0;
+    margin: 6px;
+    border-radius: 12px;
   }
   .kd-mobile-nav {
     display: grid;
