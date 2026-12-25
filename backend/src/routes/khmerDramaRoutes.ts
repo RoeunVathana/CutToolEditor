@@ -10,10 +10,10 @@ import {
   type PipelineStepRequest,
 } from '../services/khmerDramaPipelineService';
 import {
-  analyzeAudioDialogueSpeakers,
   analyzeVideoScenesWithFfmpeg,
   clearDramaCache,
   detectDramaCapabilities,
+  detectSceneSpeakerGendersMultimodal,
   extractBackingTrackAndWaveform,
   generateStoryRecapPlan,
   getCustomDramaSettings,
@@ -600,10 +600,21 @@ router.post('/auto-voices', async (req: Request, res: Response) => {
     });
   }
   try {
-    let working = rawSegments.map((s) => ({ ...s }));
+    let working = rawSegments.map((s) => ({
+      ...s,
+      gender: ((s.voice || '').toLowerCase().includes('sreymom') ? 'female' : 'male') as 'male' | 'female',
+      confidence: 0.9,
+      suggested: false,
+      evidence: 'Manual voice assignment',
+    }));
     let speakerProvider = 'manual';
+    let maleCount = 0;
+    let femaleCount = 0;
+    let suggestedCount = 0;
+
     if (body.assignSpeakers !== false) {
-      const spRes = await analyzeAudioDialogueSpeakers({
+      const genderRes = await detectSceneSpeakerGendersMultimodal({
+        ...(body.sourceVideoUrl ? { sourceVideoUrl: body.sourceVideoUrl } : {}),
         segments: rawSegments.map((s) => ({
           id: s.id,
           start_ms: s.start_ms,
@@ -613,21 +624,42 @@ router.post('/auto-voices', async (req: Request, res: Response) => {
         })),
         glossary: Array.isArray(body.glossary) ? body.glossary : [],
       });
-      speakerProvider = spRes.provider;
-      const byId = new Map(spRes.segments.map((s) => [s.id, s]));
+      speakerProvider = genderRes.provider;
+      maleCount = genderRes.maleCount;
+      femaleCount = genderRes.femaleCount;
+      suggestedCount = genderRes.suggestedCount;
+      const byId = new Map(genderRes.items.map((it) => [it.id, it]));
       working = working.map((s) => {
         const matched = byId.get(s.id);
-        return {
-          ...s,
-          speaker: matched?.speaker || s.speaker || 'Speaker 1',
-          voice: matched?.voice || s.voice || 'km-KH-PisethNeural',
-        };
+        return matched
+          ? {
+              ...s,
+              speaker: matched.speaker,
+              voice: matched.voice,
+              gender: matched.gender,
+              confidence: matched.confidence,
+              suggested: matched.suggested,
+              evidence: matched.evidence,
+            }
+          : s;
       });
+    } else {
+      maleCount = working.filter((w) => w.gender === 'male').length;
+      femaleCount = working.filter((w) => w.gender === 'female').length;
     }
 
     // Synthesize Edge-TTS MP3 for every translated line with bounded 4x concurrency
-    const results: Array<{ id: number; speaker: string; voice: string; audioUrl?: string; cached?: boolean }> =
-      new Array(working.length);
+    const results: Array<{
+      id: number;
+      speaker: string;
+      voice: string;
+      gender: 'male' | 'female';
+      confidence: number;
+      suggested: boolean;
+      evidence: string;
+      audioUrl?: string;
+      cached?: boolean;
+    }> = new Array(working.length);
     let cursor = 0;
     const workerCount = Math.min(4, working.length);
     await Promise.all(
@@ -638,8 +670,17 @@ router.post('/auto-voices', async (req: Request, res: Response) => {
           const voice = seg.voice || 'km-KH-PisethNeural';
           const speaker = seg.speaker || (voice.includes('Sreymom') ? 'Sreymom' : 'Piseth');
           const text = String(seg.translated_text || '').trim();
+          const baseItem = {
+            id: seg.id,
+            speaker,
+            voice,
+            gender: seg.gender,
+            confidence: seg.confidence,
+            suggested: seg.suggested,
+            evidence: seg.evidence,
+          };
           if (!text) {
-            results[idx] = { id: seg.id, speaker, voice };
+            results[idx] = baseItem;
             continue;
           }
           try {
@@ -648,9 +689,9 @@ router.post('/auto-voices', async (req: Request, res: Response) => {
               voice,
               ...(body.rate ? { rate: body.rate } : {}),
             });
-            results[idx] = { id: seg.id, speaker, voice, audioUrl: tts.audioUrl, cached: tts.cached };
+            results[idx] = { ...baseItem, audioUrl: tts.audioUrl, cached: tts.cached };
           } catch {
-            results[idx] = { id: seg.id, speaker, voice };
+            results[idx] = baseItem;
           }
         }
       })
@@ -661,6 +702,9 @@ router.post('/auto-voices', async (req: Request, res: Response) => {
         provider: speakerProvider,
         synthesizedCount: results.filter((r) => Boolean(r.audioUrl)).length,
         totalCount: results.length,
+        maleCount,
+        femaleCount,
+        suggestedCount,
         items: results,
       },
     });

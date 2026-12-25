@@ -2544,14 +2544,26 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       return;
     }
     setIsSynthesizingVoices(true);
-    setAutoDubStatusText(`Assigning speakers & synthesizing ${targetSegs.length} Khmer Edge-TTS voices…`);
+    setAutoDubStatusText(`Analyzing scenes & audio for Male/Female voices (${targetSegs.length} lines)…`);
     try {
       const res = await apiPost<{
         data: {
           provider: string;
           synthesizedCount: number;
           totalCount: number;
-          items: Array<{ id: number; speaker: string; voice: string; audioUrl?: string }>;
+          maleCount?: number;
+          femaleCount?: number;
+          suggestedCount?: number;
+          items: Array<{
+            id: number;
+            speaker: string;
+            voice: string;
+            gender?: 'male' | 'female';
+            confidence?: number;
+            suggested?: boolean;
+            evidence?: string;
+            audioUrl?: string;
+          }>;
         };
       }>('/api/drama/auto-voices', {
         sourceVideoUrl: videoFileUrl.includes('/uploads/media/') ? videoFileUrl : undefined,
@@ -2573,7 +2585,17 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         setSegments((prev) =>
           prev.map((s) => {
             const m = byId.get(s.id);
-            return m ? { ...s, speaker: m.speaker, voice: m.voice } : s;
+            return m
+              ? {
+                  ...s,
+                  speaker: m.speaker,
+                  voice: m.voice,
+                  gender: m.gender,
+                  voiceConfidence: m.confidence,
+                  voiceSuggested: m.suggested,
+                  speakerEvidence: m.evidence,
+                }
+              : s;
           })
         );
         const nextAudio: Record<number, string> = {};
@@ -2584,9 +2606,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         }
         setSegmentAudioMap((prev) => ({ ...prev, ...nextAudio }));
         appendLog(
-          `Auto voice completed (${res.data.provider}): synthesized ${res.data.synthesizedCount}/${res.data.totalCount} Khmer Edge-TTS voices.`
+          `Scene+Audio Gender Detection (${res.data.provider}): ${res.data.maleCount ?? 0} Male (Piseth), ${res.data.femaleCount ?? 0} Female (Sreymom), ${res.data.suggestedCount ?? 0} suggested · Synthesized ${res.data.synthesizedCount}/${res.data.totalCount} voices.`
         );
-        flashToast(`Synthesized ${res.data.synthesizedCount}/${res.data.totalCount} Khmer voices!`);
+        flashToast(
+          `Detected ${res.data.maleCount ?? 0} Male + ${res.data.femaleCount ?? 0} Female voices (${res.data.synthesizedCount}/${res.data.totalCount} TTS ready)!`
+        );
       }
     } catch (err) {
       flashToast(err instanceof Error ? err.message : 'Auto voice synthesis failed.');
@@ -2852,6 +2876,27 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           onChangeRenderStyle={(st) => setRenderStyle(st)}
           onUpdateSegment={(id, patch) => {
             setSegments((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+            // If user flipped Male <-> Female voice, immediately re-synthesize that line's Edge-TTS MP3 so Preview dub reflects it right away!
+            if (patch.voice) {
+              const target = segments.find((s) => s.id === id);
+              const kmText = (patch.translated_text ?? target?.translated_text ?? '').trim();
+              if (kmText) {
+                void apiPost<{ data: { audioUrl: string } }>('/api/drama/tts', {
+                  text: kmText,
+                  voice: patch.voice,
+                  rate: directorPlan.ratePercent,
+                })
+                  .then((r) => {
+                    if (r.data?.audioUrl) {
+                      setSegmentAudioMap((prev) => ({
+                        ...prev,
+                        [id]: `${API_BASE_URL}${r.data.audioUrl}`,
+                      }));
+                    }
+                  })
+                  .catch(() => {});
+              }
+            }
           }}
           onAddSegment={(atMs) => {
             const nextId = segments.reduce((m, s) => Math.max(m, s.id), 0) + 1;

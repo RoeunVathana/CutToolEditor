@@ -167,7 +167,7 @@ export const AutoDubWorkspace: React.FC<AutoDubWorkspaceProps> = ({
   const [showKhmerSubs, setShowKhmerSubs] = useState(true);
   const [previewDubMode, setPreviewDubMode] = useState(true);
   const [selectedSegId, setSelectedSegId] = useState<number | null>(null);
-  const [lineFilter, setLineFilter] = useState<'all' | 'untranslated' | 'piseth' | 'sreymom'>('all');
+  const [lineFilter, setLineFilter] = useState<'all' | 'suggested' | 'untranslated' | 'piseth' | 'sreymom'>('all');
   const [timelineZoomPct, setTimelineZoomPct] = useState(100);
   const [showToolsBar, setShowToolsBar] = useState(false);
   const [bannerDismissed, setBannerDismissed] = useState(false);
@@ -188,6 +188,11 @@ export const AutoDubWorkspace: React.FC<AutoDubWorkspaceProps> = ({
     [segments, segmentAudioMap]
   );
 
+  const suggestedCount = useMemo(
+    () => segments.filter((s) => Boolean(s.voiceSuggested)).length,
+    [segments]
+  );
+
   const activeSegment = useMemo(() => {
     return (
       segments.find((s) => playheadMs >= s.start_ms && playheadMs <= s.end_ms) ||
@@ -196,6 +201,9 @@ export const AutoDubWorkspace: React.FC<AutoDubWorkspaceProps> = ({
   }, [segments, playheadMs]);
 
   const filteredSegments = useMemo(() => {
+    if (lineFilter === 'suggested') {
+      return segments.filter((s) => Boolean(s.voiceSuggested));
+    }
     if (lineFilter === 'untranslated') {
       return segments.filter((s) => !s.translated_text.trim());
     }
@@ -906,7 +914,11 @@ export const AutoDubWorkspace: React.FC<AutoDubWorkspaceProps> = ({
           >
             <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {segments.length} lines · Translated {translatedCount}/{segments.length} · Voices{' '}
-              {voicedCount}/{segments.length} · Backing:{' '}
+              {voicedCount}/{segments.length}
+              {suggestedCount > 0 && (
+                <span style={{ color: '#FCD34D', fontWeight: 600 }}> · {suggestedCount} suggested</span>
+              )}
+              {' '}· Backing:{' '}
               <span style={{ color: backingAudioUrl ? '#BEF264' : '#9CA3AF' }}>
                 {backingAudioUrl ? 'Vocal Cut SFX' : 'Source Audio'}
               </span>
@@ -941,9 +953,10 @@ export const AutoDubWorkspace: React.FC<AutoDubWorkspaceProps> = ({
                 aria-label="Filter dialogue lines"
               >
                 <option value="all">All lines</option>
+                {suggestedCount > 0 && <option value="suggested">Suggested ({suggestedCount})</option>}
                 <option value="untranslated">Untranslated</option>
-                <option value="piseth">Piseth</option>
-                <option value="sreymom">Sreymom</option>
+                <option value="piseth">Piseth (Male)</option>
+                <option value="sreymom">Sreymom (Female)</option>
               </select>
             </div>
           </div>
@@ -1150,16 +1163,34 @@ export const AutoDubWorkspace: React.FC<AutoDubWorkspaceProps> = ({
                       <span style={{ fontFamily: 'var(--mono)', fontSize: 10, color: '#6B7280' }}>
                         {formatMsPrecise(seg.end_ms)}
                       </span>
-                      <span
-                        style={{
-                          fontSize: 9,
-                          fontWeight: 700,
-                          color: '#6B7280',
-                          letterSpacing: '0.04em',
-                        }}
-                      >
-                        {segmentAudioMap[seg.id] ? 'TTS ✓' : 'ASR'}
-                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                        <span
+                          style={{
+                            fontSize: 9,
+                            fontWeight: 700,
+                            color: '#6B7280',
+                            letterSpacing: '0.04em',
+                          }}
+                        >
+                          {segmentAudioMap[seg.id] ? 'TTS ✓' : 'ASR'}
+                        </span>
+                        {seg.voiceSuggested && (
+                          <span
+                            title={seg.speakerEvidence || 'AI detected voice gender with medium confidence — click voice to confirm'}
+                            style={{
+                              fontSize: 9,
+                              fontWeight: 700,
+                              padding: '1px 5px',
+                              borderRadius: 4,
+                              background: 'rgba(245, 158, 11, 0.16)',
+                              border: '1px solid rgba(245, 158, 11, 0.4)',
+                              color: '#FCD34D',
+                            }}
+                          >
+                            Suggested
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     {/* MANDARIN */}
@@ -1191,16 +1222,31 @@ export const AutoDubWorkspace: React.FC<AutoDubWorkspaceProps> = ({
                       <select
                         className={`sd-voice-select ${isFemale ? 'female' : 'male'}`}
                         value={isFemale ? 'km-KH-SreymomNeural' : 'km-KH-PisethNeural'}
-                        onChange={(e) =>
-                          onUpdateSegment(seg.id, {
-                            voice: e.target.value,
-                            speaker: e.target.value.includes('Sreymom') ? 'Sreymom' : 'Piseth',
-                          })
+                        title={
+                          seg.speakerEvidence
+                            ? `${seg.speakerEvidence}${typeof seg.voiceConfidence === 'number' ? ` (${Math.round(seg.voiceConfidence * 100)}%)` : ''}`
+                            : 'Select Male (Piseth) or Female (Sreymom) voice'
                         }
+                        onChange={(e) => {
+                          const nextVoice = e.target.value;
+                          const nextFemale = nextVoice.includes('Sreymom');
+                          onUpdateSegment(seg.id, {
+                            voice: nextVoice,
+                            gender: nextFemale ? 'female' : 'male',
+                            speaker: nextFemale ? 'Sreymom' : 'Piseth',
+                            voiceSuggested: false,
+                            voiceConfidence: 1,
+                            speakerEvidence: 'Confirmed by user',
+                          });
+                        }}
                         aria-label={`Voice for line ${seg.id}`}
                       >
-                        <option value="km-KH-PisethNeural">Piseth</option>
-                        <option value="km-KH-SreymomNeural">Sreymom</option>
+                        <option value="km-KH-PisethNeural">
+                          {seg.voiceSuggested && !isFemale ? 'Piseth?' : 'Piseth'}
+                        </option>
+                        <option value="km-KH-SreymomNeural">
+                          {seg.voiceSuggested && isFemale ? 'Sreymom?' : 'Sreymom'}
+                        </option>
                       </select>
                       <button
                         type="button"

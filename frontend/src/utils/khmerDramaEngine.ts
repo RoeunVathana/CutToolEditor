@@ -35,6 +35,10 @@ export interface DramaSubtitleSegment {
   status: 'pending' | 'valid' | 'needs_review';
   warnings: string[];
   audioUrl?: string;
+  gender?: 'male' | 'female';
+  voiceConfidence?: number;
+  voiceSuggested?: boolean;
+  speakerEvidence?: string;
 }
 
 export interface DramaGlossaryEntry {

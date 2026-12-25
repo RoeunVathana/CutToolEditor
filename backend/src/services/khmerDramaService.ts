@@ -3579,6 +3579,424 @@ export async function analyzeAudioDialogueSpeakers(params: {
   };
 }
 
+export interface DetectedSpeakerGenderItem {
+  id: number;
+  gender: 'male' | 'female';
+  voice: 'km-KH-PisethNeural' | 'km-KH-SreymomNeural';
+  speaker: string;
+  confidence: number;
+  suggested: boolean;
+  evidence: string;
+}
+
+/**
+ * Estimates fundamental vocal pitch (F0 in Hz) from a 8kHz mono s16le PCM buffer
+ * using normalized autocorrelation in the human vocal range (75 Hz - 340 Hz).
+ */
+function estimateVocalPitchHz(pcmBuf: Buffer, sampleRate = 8000): number | null {
+  const totalSamples = Math.floor(pcmBuf.length / 2);
+  if (totalSamples < 400) return null;
+  const minLag = Math.floor(sampleRate / 340); // ~340 Hz (high female)
+  const maxLag = Math.floor(sampleRate / 75);  // ~75 Hz (deep male)
+  const frameLen = Math.min(2048, totalSamples);
+  const startOffset = Math.max(0, Math.floor((totalSamples - frameLen) / 2));
+  const samples = new Float32Array(frameLen);
+  let energy = 0;
+  for (let i = 0; i < frameLen; i++) {
+    const v = pcmBuf.readInt16LE((startOffset + i) * 2) / 32768;
+    samples[i] = v;
+    energy += v * v;
+  }
+  if (energy / frameLen < 0.0002) return null;
+
+  let bestLag = -1;
+  let bestCorr = 0;
+  for (let lag = minLag; lag <= maxLag; lag++) {
+    let num = 0;
+    let denA = 0;
+    let denB = 0;
+    const limit = frameLen - lag;
+    for (let i = 0; i < limit; i++) {
+      const a = samples[i]!;
+      const b = samples[i + lag]!;
+      num += a * b;
+      denA += a * a;
+      denB += b * b;
+    }
+    const corr = denA > 0 && denB > 0 ? num / Math.sqrt(denA * denB) : 0;
+    if (corr > bestCorr) {
+      bestCorr = corr;
+      bestLag = lag;
+    }
+  }
+  if (bestLag <= 0 || bestCorr < 0.35) return null;
+  return sampleRate / bestLag;
+}
+
+/**
+ * REAL Multimodal Scene + Audio Male/Female Speaker Detection:
+ * Combines (1) actual audio clip listening, (2) exact midpoint video scene keyframes per line,
+ * and (3) Mandarin dialogue context via Gemini Multimodal to identify whether each spoken line
+ * is MALE (Piseth) or FEMALE (Sreymom), with real confidence scores and "Suggested" review flags!
+ */
+export async function detectSceneSpeakerGendersMultimodal(params: {
+  sourceVideoUrl?: string;
+  segments: SubtitleSegmentInput[];
+  glossary?: DramaGlossaryEntry[];
+}): Promise<{
+  provider: 'gemini-multimodal-scene-audio' | 'acoustic-pitch-f0' | 'gemini-speaker-id';
+  items: DetectedSpeakerGenderItem[];
+  maleCount: number;
+  femaleCount: number;
+  suggestedCount: number;
+}> {
+  const segs = Array.isArray(params.segments) ? params.segments : [];
+  if (segs.length === 0) {
+    return {
+      provider: 'gemini-multimodal-scene-audio',
+      items: [],
+      maleCount: 0,
+      femaleCount: 0,
+      suggestedCount: 0,
+    };
+  }
+
+  const ffmpegExe = await resolveFfmpegBinary();
+  const sourceVideoPath = params.sourceVideoUrl
+    ? resolveSafeFileInDir(getMediaUploadDir(), params.sourceVideoUrl)
+    : null;
+  const ai = getAiClient();
+
+  // Path 1: REAL Multimodal (Audio + Midpoint Scene Frames + Dialogue) via Gemini!
+  if (ai && ffmpegExe && sourceVideoPath && fs.existsSync(sourceVideoPath)) {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kd-speaker-gender-'));
+    try {
+      const probe = await probeMediaWithFfmpeg(sourceVideoPath);
+      const safeDurSec = Math.max(2, probe.durationSec || 60);
+      const CHUNK_SIZE = 10;
+      const resultMap = new Map<number, DetectedSpeakerGenderItem>();
+
+      for (let offset = 0; offset < segs.length; offset += CHUNK_SIZE) {
+        const chunk = segs.slice(offset, offset + CHUNK_SIZE);
+        if (chunk.length === 0) continue;
+
+        const chunkStartSec = Math.max(0, Math.min(...chunk.map((s) => s.start_ms)) / 1000 - 0.3);
+        const rawChunkEndSec = Math.max(...chunk.map((s) => s.end_ms)) / 1000 + 0.3;
+        const chunkDurSec = Math.max(1.5, Math.min(85, Math.min(safeDurSec - chunkStartSec, rawChunkEndSec - chunkStartSec)));
+
+        const parts: Array<
+          { text: string } | { inlineData: { mimeType: string; data: string } }
+        > = [];
+
+        // 1. Extract real 16kHz mono WAV audio slice for this batch of dialogue lines
+        const wavPath = path.join(tmpDir, `chunk-${offset}.wav`);
+        if (probe.hasAudio && chunkDurSec >= 0.8) {
+          try {
+            await execFileAsync(
+              ffmpegExe,
+              [
+                '-y',
+                '-hide_banner',
+                '-loglevel',
+                'error',
+                '-ss',
+                chunkStartSec.toFixed(2),
+                '-t',
+                chunkDurSec.toFixed(2),
+                '-i',
+                sourceVideoPath,
+                '-vn',
+                '-ac',
+                '1',
+                '-ar',
+                '16000',
+                '-acodec',
+                'pcm_s16le',
+                wavPath,
+              ],
+              { timeout: 45000 }
+            );
+            if (fs.existsSync(wavPath) && fs.statSync(wavPath).size > 1000) {
+              parts.push({
+                inlineData: {
+                  mimeType: 'audio/wav',
+                  data: fs.readFileSync(wavPath).toString('base64'),
+                },
+              });
+            }
+          } catch {
+            // Continue with scene frames even if audio slice fails
+          }
+        }
+
+        // 2. Extract exact midpoint scene keyframe for EVERY line in this batch (bounded 4x concurrency)
+        const frameEntries: Array<{ id: number; midSec: number; b64: string }> = [];
+        let fCur = 0;
+        await Promise.all(
+          Array.from({ length: Math.min(4, chunk.length) }, async () => {
+            while (fCur < chunk.length) {
+              const s = chunk[fCur++]!;
+              const midSec = Math.max(
+                0.05,
+                Math.min(safeDurSec - 0.1, (s.start_ms + s.end_ms) / 2000)
+              );
+              const jpgPath = path.join(tmpDir, `frame-${s.id}.jpg`);
+              try {
+                await execFileAsync(
+                  ffmpegExe,
+                  [
+                    '-y',
+                    '-hide_banner',
+                    '-loglevel',
+                    'error',
+                    '-ss',
+                    midSec.toFixed(2),
+                    '-i',
+                    sourceVideoPath,
+                    '-frames:v',
+                    '1',
+                    '-vf',
+                    'scale=384:-2',
+                    '-q:v',
+                    '6',
+                    jpgPath,
+                  ],
+                  { timeout: 20000 }
+                );
+                if (fs.existsSync(jpgPath) && fs.statSync(jpgPath).size > 400) {
+                  frameEntries.push({
+                    id: s.id,
+                    midSec,
+                    b64: fs.readFileSync(jpgPath).toString('base64'),
+                  });
+                }
+              } catch {
+                // skip single frame error
+              }
+            }
+          })
+        );
+
+        frameEntries.sort((a, b) => a.midSec - b.midSec);
+        for (const fe of frameEntries) {
+          parts.push({ text: `Scene frame at ${(fe.midSec - chunkStartSec).toFixed(1)}s for Line #${fe.id}:` });
+          parts.push({ inlineData: { mimeType: 'image/jpeg', data: fe.b64 } });
+        }
+
+        const glossaryHint = (params.glossary || [])
+          .filter((g) => g.zh && g.gender && g.gender !== 'neutral')
+          .map((g) => `${g.zh} (${g.km}): ${g.gender}`)
+          .join(', ');
+
+        const lineList = chunk.map((s) => ({
+          id: s.id,
+          rel_start_sec: Number(Math.max(0, s.start_ms / 1000 - chunkStartSec).toFixed(2)),
+          rel_end_sec: Number(Math.max(0.2, s.end_ms / 1000 - chunkStartSec).toFixed(2)),
+          text_zh: s.source_text,
+        }));
+
+        parts.push({
+          text: [
+            'You are a professional Chinese Drama & Donghua Voice Dubbing Casting Director.',
+            'TASK: For EVERY dialogue line below, determine whether the speaker is MALE ("male") or FEMALE ("female").',
+            'HOW TO DECIDE (USE BOTH AUDIO AND SCENE FRAMES!):',
+            '1. LISTEN to the attached audio clip at each line\'s rel_start_sec..rel_end_sec — vocal timbre/pitch is the #1 ground truth (male baritone/tenor vs female higher/feminine voice).',
+            '2. LOOK at the attached video scene frame for that line — verify whether a man or woman is on screen talking.',
+            '3. Use dialogue context & honorifics (e.g., 师妹, 妻子, 导师, 女孩, 哥哥) to confirm.',
+            '4. CONFIDENCE SCORING:',
+            '   - Return 0.85..0.98 when audio voice and visual character clearly confirm male or female.',
+            '   - Return 0.55..0.75 when the voice is off-screen, shouting, overlapping, whispered, or ambiguous (this flags the line as "Suggested" for human review!).',
+            glossaryHint ? `Known character genders: ${glossaryHint}` : '',
+            'Dialogue lines to classify:',
+            JSON.stringify(lineList),
+            'Return JSON array with an entry for EVERY input line id.',
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        });
+
+        try {
+          const resp = await ai.models.generateContent({
+            model: GEMINI_DRAMA_MODEL,
+            contents: [{ role: 'user', parts }],
+            config: {
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    id: { type: Type.INTEGER },
+                    gender: { type: Type.STRING },
+                    speaker_label: { type: Type.STRING },
+                    confidence: { type: Type.NUMBER },
+                    evidence: { type: Type.STRING },
+                  },
+                  required: ['id', 'gender', 'confidence', 'evidence'],
+                },
+              },
+            },
+          });
+
+          const parsed = JSON.parse(resp.text || '[]') as Array<{
+            id: number;
+            gender: string;
+            speaker_label?: string;
+            confidence: number;
+            evidence: string;
+          }>;
+
+          for (const row of parsed) {
+            const g: 'male' | 'female' =
+              String(row.gender || '').toLowerCase().includes('female') ? 'female' : 'male';
+            const conf = Math.max(0.35, Math.min(0.99, Number(row.confidence) || 0.72));
+            resultMap.set(Number(row.id), {
+              id: Number(row.id),
+              gender: g,
+              voice: g === 'female' ? 'km-KH-SreymomNeural' : 'km-KH-PisethNeural',
+              speaker: (row.speaker_label || (g === 'female' ? 'Sreymom' : 'Piseth')).trim(),
+              confidence: Number(conf.toFixed(2)),
+              suggested: conf < 0.78,
+              evidence: String(row.evidence || `${g === 'female' ? 'Female' : 'Male'} speaker detected`).slice(0, 140),
+            });
+          }
+        } catch {
+          // Chunk fallback handled below
+        }
+      }
+
+      if (resultMap.size > 0) {
+        const items: DetectedSpeakerGenderItem[] = segs.map((s) => {
+          const hit = resultMap.get(s.id);
+          if (hit) return hit;
+          const isFem = (s.voice || '').toLowerCase().includes('sreymom');
+          return {
+            id: s.id,
+            gender: isFem ? 'female' : 'male',
+            voice: isFem ? 'km-KH-SreymomNeural' : 'km-KH-PisethNeural',
+            speaker: s.speaker || (isFem ? 'Sreymom' : 'Piseth'),
+            confidence: 0.62,
+            suggested: true,
+            evidence: 'Fallback voice assignment — review recommended',
+          };
+        });
+        return {
+          provider: 'gemini-multimodal-scene-audio',
+          items,
+          maleCount: items.filter((i) => i.gender === 'male').length,
+          femaleCount: items.filter((i) => i.gender === 'female').length,
+          suggestedCount: items.filter((i) => i.suggested).length,
+        };
+      }
+    } finally {
+      try {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      } catch {
+        // ignore cleanup error
+      }
+    }
+  }
+
+  // Path 2: Offline Acoustic Fundamental Pitch (F0) Estimation via FFmpeg PCM!
+  if (ffmpegExe && sourceVideoPath && fs.existsSync(sourceVideoPath)) {
+    const tmpPcm = path.join(os.tmpdir(), `kd-f0-${Date.now()}.raw`);
+    try {
+      await execFileAsync(
+        ffmpegExe,
+        [
+          '-y',
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-i',
+          sourceVideoPath,
+          '-vn',
+          '-ac',
+          '1',
+          '-ar',
+          '8000',
+          '-f',
+          's16le',
+          tmpPcm,
+        ],
+        { timeout: 60000 }
+      );
+      const fullBuf = fs.readFileSync(tmpPcm);
+      const items: DetectedSpeakerGenderItem[] = segs.map((s) => {
+        const startByte = Math.max(0, Math.floor((s.start_ms / 1000) * 8000) * 2);
+        const endByte = Math.min(fullBuf.length, Math.floor((s.end_ms / 1000) * 8000) * 2);
+        const slice = endByte > startByte + 800 ? fullBuf.subarray(startByte, endByte) : Buffer.alloc(0);
+        const f0 = estimateVocalPitchHz(slice, 8000);
+        if (f0 !== null) {
+          const isFem = f0 >= 170;
+          const ambiguous = f0 >= 152 && f0 <= 185;
+          const conf = ambiguous ? 0.66 : 0.84;
+          return {
+            id: s.id,
+            gender: isFem ? 'female' : 'male',
+            voice: isFem ? 'km-KH-SreymomNeural' : 'km-KH-PisethNeural',
+            speaker: isFem ? 'Sreymom' : 'Piseth',
+            confidence: conf,
+            suggested: ambiguous,
+            evidence: `Acoustic vocal pitch F0 ≈ ${Math.round(f0)} Hz (${isFem ? 'female' : 'male'} range)`,
+          };
+        }
+        return {
+          id: s.id,
+          gender: 'male',
+          voice: 'km-KH-PisethNeural',
+          speaker: 'Piseth',
+          confidence: 0.58,
+          suggested: true,
+          evidence: 'Low speech energy — review male/female voice',
+        };
+      });
+      return {
+        provider: 'acoustic-pitch-f0',
+        items,
+        maleCount: items.filter((i) => i.gender === 'male').length,
+        femaleCount: items.filter((i) => i.gender === 'female').length,
+        suggestedCount: items.filter((i) => i.suggested).length,
+      };
+    } catch {
+      // Fall through to text speaker analysis
+    } finally {
+      if (fs.existsSync(tmpPcm)) {
+        try {
+          fs.unlinkSync(tmpPcm);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
+  // Path 3: Text-based speaker diarization fallback
+  const textRes = await analyzeAudioDialogueSpeakers({
+    segments: segs,
+    glossary: params.glossary || [],
+  });
+  const items: DetectedSpeakerGenderItem[] = textRes.segments.map((s) => {
+    const isFem = (s.voice || '').toLowerCase().includes('sreymom');
+    return {
+      id: s.id,
+      gender: isFem ? 'female' : 'male',
+      voice: isFem ? 'km-KH-SreymomNeural' : 'km-KH-PisethNeural',
+      speaker: s.speaker || (isFem ? 'Sreymom' : 'Piseth'),
+      confidence: 0.72,
+      suggested: true,
+      evidence: 'Dialogue text analysis (upload video for audio + scene vision gender detection)',
+    };
+  });
+  return {
+    provider: 'gemini-speaker-id',
+    items,
+    maleCount: items.filter((i) => i.gender === 'male').length,
+    femaleCount: items.filter((i) => i.gender === 'female').length,
+    suggestedCount: items.filter((i) => i.suggested).length,
+  };
+}
+
 /**
  * Extracts a real vocal-removed Backing Track (SFX + BGM with center Chinese dialogue removed)
  * AND computes real decoded PCM waveform amplitude peaks (220 bars) from the source video.
