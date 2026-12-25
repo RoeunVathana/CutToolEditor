@@ -278,8 +278,10 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     initialDraft?.narrationStyle || 'Auto Detect'
   );
   const [selectedVoice, setSelectedVoice] = useState<string>(
-    initialDraft?.selectedVoice || 'km-KH-PisethNeural'
+    initialDraft?.selectedVoice || 'auto-gender'
   );
+  const resolvedDefaultVoice =
+    selectedVoice === 'auto-gender' ? 'km-KH-PisethNeural' : selectedVoice;
   const [targetDurationSec, setTargetDurationSec] = useState<number>(
     initialDraft?.targetDurationSec || 180
   );
@@ -936,7 +938,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         ).ttsPronunciationText;
         void apiPost<{ data: { audioUrl: string } }>('/api/drama/tts', {
           text: spoken,
-          voice: selectedVoice,
+          voice:
+            activeRecapBeat.voice ||
+            (selectedVoice === 'auto-gender' ? 'km-KH-PisethNeural' : selectedVoice),
           rate: directorPlan.ratePercent,
         })
           .then((res) => {
@@ -1083,7 +1087,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           source_text: s.source_text,
           translated_text: '',
           speaker: 'Speaker 1',
-          voice: selectedVoice,
+          voice: resolvedDefaultVoice,
           status: 'pending',
           warnings: [],
         }));
@@ -1189,7 +1193,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
               ...tr,
               start_ms: orig ? orig.start_ms : tr.start_ms,
               end_ms: orig ? orig.end_ms : tr.end_ms,
-              voice: matchedGloss?.voice || orig?.voice || selectedVoice,
+              voice: matchedGloss?.voice || orig?.voice || resolvedDefaultVoice,
             };
           })
         );
@@ -1273,7 +1277,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             ).ttsPronunciationText;
             const tts = await apiPost<{ data: { audioUrl: string } }>('/api/drama/tts', {
               text: spoken,
-              voice: selectedVoice,
+              voice: beat.voice || resolvedDefaultVoice,
               rate: directorPlan.ratePercent,
             });
             return {
@@ -1519,7 +1523,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
               source_text: s.source_text,
               translated_text: s.translated_text || '',
               speaker: s.speaker || 'Speaker 1',
-              voice: selectedVoice,
+              voice: resolvedDefaultVoice,
               status: s.status || (s.translated_text ? 'valid' : 'pending'),
               warnings: Array.isArray(s.warnings) ? s.warnings : [],
             }))
@@ -1616,16 +1620,38 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         }
       } else if (stepNum === 6 && Array.isArray(art.data?.beatAudioUrls)) {
         const audioMap = new Map(
-          (art.data.beatAudioUrls as Array<{ segment_id: string; audioUrl: string; durationSec?: number }>).map((a) => [
+          (
+            art.data.beatAudioUrls as Array<{
+              segment_id: string;
+              audioUrl: string;
+              durationSec?: number;
+              voice?: string;
+              gender?: 'male' | 'female';
+              voiceReason?: string;
+            }>
+          ).map((a) => [
             a.segment_id,
-            { url: `${API_BASE_URL}${a.audioUrl}`, durMs: a.durationSec ? Math.round(a.durationSec * 1000) : undefined },
+            {
+              url: `${API_BASE_URL}${a.audioUrl}`,
+              durMs: a.durationSec ? Math.round(a.durationSec * 1000) : undefined,
+              voice: a.voice,
+              gender: a.gender,
+              voiceReason: a.voiceReason,
+            },
           ])
         );
         setRecapSegments((prev) =>
           prev.map((r) => {
             const hit = audioMap.get(r.segment_id);
             return hit
-              ? { ...r, audioUrl: hit.url, ...(hit.durMs ? { estimated_duration_ms: hit.durMs } : {}) }
+              ? {
+                  ...r,
+                  audioUrl: hit.url,
+                  ...(hit.durMs ? { estimated_duration_ms: hit.durMs } : {}),
+                  ...(hit.voice ? { voice: hit.voice } : {}),
+                  ...(hit.gender ? { gender: hit.gender } : {}),
+                  ...(hit.voiceReason ? { voiceReason: hit.voiceReason } : {}),
+                }
               : r;
           })
         );
@@ -2166,7 +2192,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           ).ttsPronunciationText;
           const tts = await apiPost<{ data: { audioUrl: string } }>('/api/drama/tts', {
             text: spoken,
-            voice: selectedVoice,
+            voice:
+              beat.voice ||
+              (selectedVoice === 'auto-gender' ? 'km-KH-PisethNeural' : selectedVoice),
             rate: directorPlan.ratePercent,
           });
           if (tts.data?.audioUrl) {
@@ -2249,7 +2277,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         start_ms: s.start_ms,
         end_ms: s.end_ms,
         translated_text: s.translated_text.trim(),
-        voice: s.voice || selectedVoice,
+        voice: s.voice || (selectedVoice === 'auto-gender' ? 'km-KH-PisethNeural' : selectedVoice),
       }));
     if (dubSegments.length === 0) {
       flashToast('Translate subtitles to Khmer first (Step 02 or Translate Subs) before AI Dubbing.');
@@ -2726,7 +2754,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       .then((json: { data?: CustomDramaSettingsDto } | null) => {
         if (!active || !json?.data) return;
         const d = json.data;
-        setSelectedVoice(d.defaultVoice);
+        if (d.defaultVoice) {
+          setSelectedVoice((prev) => (prev === 'auto-gender' ? prev : d.defaultVoice));
+        }
         setSourceAudioMode(d.backingMode);
         setBgmDuckPercent(d.backingVolumePct);
         setRenderStyle(d.renderStyle);
@@ -4488,7 +4518,30 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       </select>
                     </div>
                     <div>
-                      <label className="prop-field-label">Khmer Voice</label>
+                      <label className="prop-field-label">
+                        <span>Khmer Recap Voice</span>
+                        <span style={{ fontFamily: 'var(--mono)', fontSize: 10, color: '#9AF2C1' }}>
+                          {selectedVoice === 'auto-gender'
+                            ? 'Auto ♂ / ♀'
+                            : selectedVoice.includes('Sreymom')
+                              ? '♀ Sreymom'
+                              : '♂ Piseth'}
+                        </span>
+                      </label>
+                      <button
+                        type="button"
+                        className={`kd-voice-card${selectedVoice === 'auto-gender' ? ' active' : ''}`}
+                        style={{ width: '100%', marginBottom: 6 }}
+                        onClick={() => setSelectedVoice('auto-gender')}
+                      >
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 700, color: selectedVoice === 'auto-gender' ? '#A7F3D0' : '#F1F5F9' }}>
+                          <Sparkles size={12} color={selectedVoice === 'auto-gender' ? '#9AF2C1' : '#94A3B8'} />
+                          Auto Male / Female per Scene
+                        </span>
+                        <span style={{ fontSize: 10, color: '#94A3B8' }}>
+                          AI detects ♂ Piseth &amp; ♀ Sreymom from video scenes + audio
+                        </span>
+                      </button>
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7 }}>
                         {KHMER_VOICES.map((v) => {
                           const isSelected = selectedVoice === v.id;
@@ -4940,6 +4993,56 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   >
                     <CheckCircle2 size={12} /> Approve Script (approved_script.json)
                   </button>
+                  {/* Per-Beat Male (Piseth) / Female (Sreymom) Voice Switcher */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span style={{ fontSize: 10.5, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>Beat Voice:</span>
+                    <select
+                      className={`sd-voice-select ${(activeRecapBeat.voice || '').includes('Sreymom') ? 'female' : 'male'}`}
+                      value={(activeRecapBeat.voice || '').includes('Sreymom') ? 'km-KH-SreymomNeural' : 'km-KH-PisethNeural'}
+                      title={activeRecapBeat.voiceReason || 'Choose Male (Piseth) or Female (Sreymom) for this recap scene'}
+                      onChange={(e) => {
+                        const nextVoice = e.target.value;
+                        const nextFem = nextVoice.includes('Sreymom');
+                        setRecapSegments((prev) =>
+                          prev.map((r) =>
+                            r.segment_id === activeRecapBeat.segment_id
+                              ? {
+                                  ...r,
+                                  voice: nextVoice,
+                                  gender: nextFem ? 'female' : 'male',
+                                  voiceReason: 'Selected by user',
+                                }
+                              : r
+                          )
+                        );
+                        const spoken = buildTriTextRepresentation(
+                          activeRecapBeat.narration_km,
+                          DEFAULT_PRONUNCIATION_RULES
+                        ).ttsPronunciationText;
+                        void apiPost<{ data: { audioUrl: string } }>('/api/drama/tts', {
+                          text: spoken,
+                          voice: nextVoice,
+                          rate: directorPlan.ratePercent,
+                        })
+                          .then((res) => {
+                            if (res.data?.audioUrl) {
+                              setRecapSegments((prev) =>
+                                prev.map((r) =>
+                                  r.segment_id === activeRecapBeat.segment_id
+                                    ? { ...r, audioUrl: `${API_BASE_URL}${res.data.audioUrl}` }
+                                    : r
+                                )
+                              );
+                              flashToast(`Updated ${activeRecapBeat.segment_id} to ${nextFem ? '♀ Sreymom' : '♂ Piseth'}!`);
+                            }
+                          })
+                          .catch(() => {});
+                      }}
+                    >
+                      <option value="km-KH-PisethNeural">♂ Piseth (Male)</option>
+                      <option value="km-KH-SreymomNeural">♀ Sreymom (Female)</option>
+                    </select>
+                  </div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
                     <button
                       type="button"
@@ -4949,7 +5052,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                         void handleSynthesizePreview(
                           activeRecapBeat.segment_id,
                           buildTriTextRepresentation(activeRecapBeat.narration_km, DEFAULT_PRONUNCIATION_RULES).ttsPronunciationText,
-                          selectedVoice
+                          activeRecapBeat.voice || resolvedDefaultVoice
                         )
                       }
                     >
@@ -4965,7 +5068,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                           segmentId: activeRecapBeat.segment_id,
                           currentNarration: activeRecapBeat.narration_km,
                           style: narrationStyle,
-                          voice: selectedVoice,
+                          voice: activeRecapBeat.voice || resolvedDefaultVoice,
                           rate: directorPlan.ratePercent,
                         })
                           .then((res) => {

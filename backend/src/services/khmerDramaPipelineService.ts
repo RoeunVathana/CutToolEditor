@@ -8,6 +8,7 @@ import {
   analyzeAudioDialogueSpeakers,
   analyzeScenesMultimodalWithGemini,
   buildSourceAudioMixFilter,
+  detectSceneSpeakerGendersMultimodal,
   generateStoryRecapPlan,
   getDramaTtsDir,
   probeMediaWithFfmpeg,
@@ -217,6 +218,9 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       fileName: string;
       provider: string;
       durationSec: number;
+      voice?: string;
+      gender?: 'male' | 'female';
+      voiceReason?: string;
     }> = [];
 
     for (const b of beats) {
@@ -230,7 +234,9 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
         resolved.push(hit);
         continue;
       }
-      const tts = await synthesizeKhmerVoice({ text: b.narration_km, voice });
+      const beatVoice =
+        b.voice || (voice === 'auto-gender' ? 'km-KH-PisethNeural' : voice);
+      const tts = await synthesizeKhmerVoice({ text: b.narration_km, voice: beatVoice });
       const fullPath = path.join(getDramaTtsDir(), tts.fileName);
       let dur = Math.max(2, (b.estimated_duration_ms || 4500) / 1000);
       try {
@@ -245,6 +251,8 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
         fileName: tts.fileName,
         provider: tts.provider,
         durationSec: Number(dur.toFixed(2)),
+        voice: beatVoice,
+        gender: beatVoice.includes('Sreymom') ? 'female' : 'male',
       });
     }
     return resolved;
@@ -597,13 +605,91 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       throw new Error('Step 06 depends on Step 05: approve the Khmer recap script first.');
     }
 
-    const voice = req.selectedVoice || 'km-KH-PisethNeural';
+    const requestedVoice = req.selectedVoice || 'auto-gender';
+    const isAutoGender = requestedVoice === 'auto-gender';
+    const trMap = loadTranscriptMap();
+
+    // When Auto Male/Female is enabled, run REAL Multimodal Audio + Scene Frame gender detection per beat!
+    const beatVoicePlan: Array<{
+      voice: 'km-KH-PisethNeural' | 'km-KH-SreymomNeural';
+      gender: 'male' | 'female';
+      reason: string;
+    }> = beats.map((b) => {
+      if (!isAutoGender) {
+        const v: 'km-KH-PisethNeural' | 'km-KH-SreymomNeural' = requestedVoice.includes('Sreymom')
+          ? 'km-KH-SreymomNeural'
+          : 'km-KH-PisethNeural';
+        return {
+          voice: v,
+          gender: v.includes('Sreymom') ? 'female' : 'male',
+          reason: 'Selected narrator voice',
+        };
+      }
+      if (b.voice) {
+        return {
+          voice: b.voice,
+          gender: b.voice.includes('Sreymom') ? 'female' : 'male',
+          reason: b.voiceReason || 'Beat voice assignment',
+        };
+      }
+      return {
+        voice: 'km-KH-PisethNeural',
+        gender: 'male',
+        reason: 'Default male narrator',
+      };
+    });
+
+    if (isAutoGender) {
+      try {
+        const probeSegs = beats.map((b, idx) => {
+          const st = resolveExactBeatSourceStartMs(b, idx, trMap);
+          const en = Math.max(st + 2000, b.source_end_ms ?? b.source_clips[0]?.end_ms ?? st + 6000);
+          return {
+            id: idx + 1,
+            start_ms: st,
+            end_ms: en,
+            source_text: b.original_dialogue_zh || b.narration_km.slice(0, 140),
+          };
+        });
+        const detected = await detectSceneSpeakerGendersMultimodal({
+          ...(req.sourceVideoUrl ? { sourceVideoUrl: req.sourceVideoUrl } : {}),
+          segments: probeSegs,
+          glossary: Array.isArray(req.glossary) ? req.glossary : [],
+        });
+        const detById = new Map(detected.items.map((it) => [it.id, it]));
+        beats.forEach((b, idx) => {
+          const hit = detById.get(idx + 1);
+          if (hit) {
+            beatVoicePlan[idx] = {
+              voice: hit.voice,
+              gender: hit.gender,
+              reason: hit.evidence,
+            };
+            b.voice = hit.voice;
+            b.gender = hit.gender;
+            b.voiceReason = hit.evidence;
+          }
+        });
+        // Persist auto-assigned Male/Female voices into approved_script.json for Step 09 / 10 & reload
+        writeJsonAtomic(approvedPath, {
+          recapSegments: beats,
+          approvedAt: now,
+          autoGenderDetected: true,
+        });
+      } catch {
+        // Keep defaults if multimodal check fails
+      }
+    }
+
     const beatAudioUrls: Array<{
       segment_id: string;
       audioUrl: string;
       fileName: string;
       provider: string;
       durationSec: number;
+      voice: 'km-KH-PisethNeural' | 'km-KH-SreymomNeural';
+      gender: 'male' | 'female';
+      voiceReason: string;
     }> = new Array(beats.length);
     const beatFilePaths: string[] = new Array(beats.length);
 
@@ -614,9 +700,10 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       await Promise.all(
         batch.map(async (b, bi) => {
           const idx = i + bi;
+          const plan = beatVoicePlan[idx]!;
           const tts = await synthesizeKhmerVoice({
             text: b.narration_km,
-            voice,
+            voice: plan.voice,
           });
           const fullAudioPath = path.join(getDramaTtsDir(), tts.fileName);
           let clipDurSec = Math.max(2, (b.estimated_duration_ms || 4500) / 1000);
@@ -632,11 +719,18 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
             fileName: tts.fileName,
             provider: tts.provider,
             durationSec: Number(clipDurSec.toFixed(2)),
+            voice: plan.voice,
+            gender: plan.gender,
+            voiceReason: plan.reason,
           };
           beatFilePaths[idx] = fullAudioPath;
         })
       );
     }
+
+    const maleBeats = beatAudioUrls.filter((x) => x.gender === 'male').length;
+    const femaleBeats = beatAudioUrls.filter((x) => x.gender === 'female').length;
+    const voice = isAutoGender ? `auto-gender (${maleBeats}♂/${femaleBeats}♀)` : requestedVoice;
 
     const ffmpegExe = await resolveFfmpegBinary();
     if (!ffmpegExe) throw new Error('FFmpeg is required to assemble narration.wav.');
@@ -693,7 +787,9 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       model: voice,
       outputFiles: ['narration.wav'],
       outputUrls: [`${urlBase}/narration.wav`],
-      summary: `Synthesized ${beatAudioUrls.length} Khmer Neural clips → narration.wav (${wavProbe.durationSec}s)`,
+      summary: isAutoGender
+        ? `Auto Male/Female (${maleBeats}♂ Piseth · ${femaleBeats}♀ Sreymom) → narration.wav (${wavProbe.durationSec}s)`
+        : `Synthesized ${beatAudioUrls.length} Khmer Neural clips → narration.wav (${wavProbe.durationSec}s)`,
       durationMs: elapsedMs(),
       updatedAt: now,
       data: { beatAudioUrls, narrationDurationSec: wavProbe.durationSec },

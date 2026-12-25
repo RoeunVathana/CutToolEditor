@@ -84,6 +84,9 @@ export interface RecapSegmentPlan {
   translated_dialogue_km?: string;
   character_ids?: string[];
   validation_status?: 'valid' | 'needs_review';
+  voice?: 'km-KH-PisethNeural' | 'km-KH-SreymomNeural';
+  gender?: 'male' | 'female';
+  voiceReason?: string;
 }
 
 export interface DramaCapabilities {

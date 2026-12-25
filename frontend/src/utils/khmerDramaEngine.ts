@@ -61,6 +61,9 @@ export interface DramaRecapSegment {
   evidence_ids: number[];
   audioUrl?: string;
   lockedScene?: boolean;
+  voice?: string;
+  gender?: 'male' | 'female';
+  voiceReason?: string;
 }
 
 export interface DramaBatchJob {
