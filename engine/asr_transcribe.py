@@ -15,6 +15,15 @@ import wave
 
 
 CJK_RE = re.compile(r"[\u4E00-\u9FFF]")
+KNOWN_HALLUCINATIONS = (
+    "请不吝点赞",
+    "订阅 转发",
+    "打赏",
+    "明镜与点点",
+    "字幕由",
+    "Thank you for watching",
+    "Subscribe",
+)
 
 
 def load_pcm16_wav_as_float32(wav_path: str):
@@ -36,7 +45,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Transcribe audio using faster-whisper.")
     parser.add_argument("--audio", required=True, help="Path to 16 kHz mono WAV audio file")
     parser.add_argument("--language", default="zh", help="Language code (default: zh)")
-    parser.add_argument("--model", default="small", help="Whisper model size (tiny, base, small)")
+    parser.add_argument("--model", default="base", help="Whisper model size (tiny, base, small)")
     args = parser.parse_args()
 
     if not os.path.exists(args.audio):
@@ -69,7 +78,7 @@ def main() -> int:
         initial_prompt=initial_prompt,
         vad_filter=True,
         vad_parameters={"min_silence_duration_ms": 500, "speech_pad_ms": 250},
-        beam_size=3,
+        beam_size=2,
         condition_on_previous_text=False,
         no_speech_threshold=0.6,
         compression_ratio_threshold=2.2,
@@ -83,6 +92,10 @@ def main() -> int:
     for seg in segments_iter:
         text = (seg.text or "").strip()
         if not text:
+            continue
+        # Reject known Whisper silence/music hallucinations (e.g., "请不吝点赞 订阅 转发 打赏")
+        if any(phrase in text for phrase in KNOWN_HALLUCINATIONS):
+            filtered_hallucinations += 1
             continue
         # Reject non-Chinese gibberish hallucinations (e.g. "BWelliPulite", "NipSand") when transcribing Chinese
         if lang == "zh" and not CJK_RE.search(text):

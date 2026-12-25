@@ -921,7 +921,7 @@ export async function generateStoryRecapPlan(params: {
   const targetSegmentCount = Math.max(4, Math.min(10, Math.round(targetDurationSec / 20)));
   const ai = getAiClient();
 
-  if (ai && segments.length > 0) {
+  if (ai && (segments.length > 0 || analyzedScenes.length > 0)) {
     try {
       const MAX_SAMPLE = 90;
       const sampledSegments =
@@ -1740,7 +1740,7 @@ export async function transcribeMediaChineseAsr(params: {
       '--language',
       params.language || 'zh',
       '--model',
-      params.model || 'small',
+      params.model || 'base',
     ],
     { timeout: 900000, maxBuffer: 32 * 1024 * 1024 }
   );
