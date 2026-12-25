@@ -38,6 +38,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { API_BASE_URL, apiPost, persistMediaFile } from '../../services/apiClient';
+import { AutoDubWorkspace } from './AutoDubWorkspace';
 import type { VideoClip } from '../../types/studio';
 import {
   computeAudioDurationFit,
@@ -249,7 +250,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   onSendToVideoEditor,
 }) => {
   const [initialDraft] = useState<SavedDramaDraft | null>(loadSavedDramaDraft);
-  const [workMode, setWorkMode] = useState<StudioWorkMode>('recap');
+  const [workMode, setWorkMode] = useState<StudioWorkMode>('dubbing');
   const [leftTab, setLeftTab] = useState<LeftDockTab>('media');
   const [rightTab, setRightTab] = useState<RightInspectorTab>('settings');
   const [bigPreview, setBigPreview] = useState(false);
@@ -284,8 +285,16 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const [aspectRatio, setAspectRatio] = useState<DramaAspectRatio>(
     initialDraft?.aspectRatio || '16:9'
   );
-  const [bgmDuckPercent, setBgmDuckPercent] = useState<number>(30);
+  const [bgmDuckPercent, setBgmDuckPercent] = useState<number>(35);
   const [sourceAudioMode, setSourceAudioMode] = useState<'sfx_vocal_cut' | 'soft_bgm' | 'muted'>('sfx_vocal_cut');
+  const [backingAudioUrl, setBackingAudioUrl] = useState<string | null>(null);
+  const [dubWaveformPeaks, setDubWaveformPeaks] = useState<number[]>([]);
+  const [segmentAudioMap, setSegmentAudioMap] = useState<Record<number, string>>({});
+  const [isAutoDubRunning, setIsAutoDubRunning] = useState<boolean>(false);
+  const [autoDubStatusText, setAutoDubStatusText] = useState<string>('');
+  const [isExtractingBacking, setIsExtractingBacking] = useState<boolean>(false);
+  const [isSynthesizingVoices, setIsSynthesizingVoices] = useState<boolean>(false);
+  const srtInputRef = useRef<HTMLInputElement | null>(null);
   const [asrMode, setAsrMode] = useState<'local-first' | 'cloud-groq' | 'local-only'>('local-first');
   const [cloudConsent, setCloudConsent] = useState<boolean>(false);
   const [encoderChoice, setEncoderChoice] = useState<'h264_nvenc' | 'h264_qsv' | 'h264_amf' | 'libx264'>('libx264');
@@ -1028,6 +1037,8 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             } catch {
               appendLog(`Uploaded "${file.name}" (FFmpeg probe unavailable).`);
             }
+            // Automatically extract real PCM waveform peaks + vocal-cut SFX/BGM backing track
+            void handleExtractBackingTrack(persisted.playbackUrl, true);
             flashToast(`Imported "${file.name}" (FFmpeg MP4 export ready)`);
           } else {
             appendLog(`Loaded "${file.name}" in browser memory (backend upload unavailable).`);
@@ -2477,6 +2488,240 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     onSendToVideoEditor({ title: projectTitle, clips: builtClips, aspectRatio });
   };
 
+  const handleExtractBackingTrack = async (overrideUrl?: string, silent = false) => {
+    const srcUrl = overrideUrl || videoFileUrl;
+    if (!srcUrl || !srcUrl.includes('/uploads/media/')) {
+      if (!silent) flashToast('Open a video first to extract the SFX & BGM backing track.');
+      return null;
+    }
+    setIsExtractingBacking(true);
+    try {
+      const res = await apiPost<{
+        data: {
+          backingAudioUrl: string | null;
+          waveformPeaks: number[];
+          durationSec: number;
+          hasAudio: boolean;
+          cached: boolean;
+        };
+      }>('/api/drama/extract-backing', {
+        sourceVideoUrl: srcUrl,
+        mode: sourceAudioMode === 'soft_bgm' ? 'soft_bgm' : 'sfx_vocal_cut',
+        peakBars: 220,
+      });
+      if (res.data) {
+        if (Array.isArray(res.data.waveformPeaks) && res.data.waveformPeaks.length > 0) {
+          setDubWaveformPeaks(res.data.waveformPeaks);
+        }
+        if (res.data.backingAudioUrl) {
+          const full = `${API_BASE_URL}${res.data.backingAudioUrl}`;
+          setBackingAudioUrl(full);
+          if (!silent) {
+            flashToast(
+              `Backing track ready (${res.data.cached ? 'cached' : 'Vocal Cut SFX + BGM'})!`
+            );
+          }
+          return full;
+        }
+      }
+      return null;
+    } catch (err) {
+      if (!silent) {
+        flashToast(err instanceof Error ? err.message : 'Backing extraction failed.');
+      }
+      return null;
+    } finally {
+      setIsExtractingBacking(false);
+    }
+  };
+
+  const handleRunAutoVoice = async (overrideSegments?: DramaSubtitleSegment[]) => {
+    const targetSegs = overrideSegments || segments;
+    if (targetSegs.length === 0) {
+      flashToast('Transcribe & translate dialogue lines first.');
+      return;
+    }
+    setIsSynthesizingVoices(true);
+    setAutoDubStatusText(`Assigning speakers & synthesizing ${targetSegs.length} Khmer Edge-TTS voices…`);
+    try {
+      const res = await apiPost<{
+        data: {
+          provider: string;
+          synthesizedCount: number;
+          totalCount: number;
+          items: Array<{ id: number; speaker: string; voice: string; audioUrl?: string }>;
+        };
+      }>('/api/drama/auto-voices', {
+        sourceVideoUrl: videoFileUrl.includes('/uploads/media/') ? videoFileUrl : undefined,
+        segments: targetSegs.map((s) => ({
+          id: s.id,
+          start_ms: s.start_ms,
+          end_ms: s.end_ms,
+          source_text: s.source_text,
+          translated_text: s.translated_text,
+          speaker: s.speaker,
+          voice: s.voice,
+        })),
+        glossary,
+        rate: directorPlan.ratePercent,
+        assignSpeakers: true,
+      });
+      if (res.data?.items) {
+        const byId = new Map(res.data.items.map((it) => [it.id, it]));
+        setSegments((prev) =>
+          prev.map((s) => {
+            const m = byId.get(s.id);
+            return m ? { ...s, speaker: m.speaker, voice: m.voice } : s;
+          })
+        );
+        const nextAudio: Record<number, string> = {};
+        for (const it of res.data.items) {
+          if (it.audioUrl) {
+            nextAudio[it.id] = `${API_BASE_URL}${it.audioUrl}`;
+          }
+        }
+        setSegmentAudioMap((prev) => ({ ...prev, ...nextAudio }));
+        appendLog(
+          `Auto voice completed (${res.data.provider}): synthesized ${res.data.synthesizedCount}/${res.data.totalCount} Khmer Edge-TTS voices.`
+        );
+        flashToast(`Synthesized ${res.data.synthesizedCount}/${res.data.totalCount} Khmer voices!`);
+      }
+    } catch (err) {
+      flashToast(err instanceof Error ? err.message : 'Auto voice synthesis failed.');
+    } finally {
+      setIsSynthesizingVoices(false);
+    }
+  };
+
+  const handleRunOneClickAutoDub = async () => {
+    if (!videoFileUrl || !videoFileUrl.includes('/uploads/media/')) {
+      flashToast('Open a local Chinese drama video first, then click Auto Dub.');
+      fileInputRef.current?.click();
+      return;
+    }
+    setIsAutoDubRunning(true);
+    try {
+      // 1. Extract vocal-cut SFX/BGM backing track + real decoded PCM waveform
+      setAutoDubStatusText('1/4 Extracting vocal-cut SFX & BGM backing track + PCM waveform…');
+      await handleExtractBackingTrack(videoFileUrl, true);
+
+      // 2. Transcribe Chinese speech with Gemini Multimodal Audio / Whisper ASR
+      setAutoDubStatusText('2/4 Transcribing Mandarin dialogue with AI Speech Recognition…');
+      const step2Res = await apiPost<{
+        data: {
+          artifact: {
+            data?: {
+              asr?: {
+                segments?: Array<{
+                  id: number;
+                  start_ms: number;
+                  end_ms: number;
+                  source_text: string;
+                  speaker?: string;
+                }>;
+              };
+            };
+          };
+        };
+      }>('/api/drama/pipeline/step', {
+        projectId: pipelineProjectId,
+        step: 2,
+        title: projectTitle,
+        sourceVideoUrl: videoFileUrl,
+        glossary,
+      });
+
+      const asrSegs = step2Res.data?.artifact?.data?.asr?.segments || [];
+      let workingSegs: DramaSubtitleSegment[] =
+        asrSegs.length > 0
+          ? asrSegs.map((s) => ({
+              id: s.id,
+              start_ms: s.start_ms,
+              end_ms: s.end_ms,
+              source_text: s.source_text,
+              translated_text: '',
+              speaker: s.speaker || 'Speaker 1',
+              voice: 'km-KH-PisethNeural',
+              status: 'pending' as const,
+              warnings: [],
+            }))
+          : segments;
+
+      if (workingSegs.length === 0) {
+        throw new Error('No spoken dialogue detected in this video.');
+      }
+      setSegments(workingSegs);
+
+      // 3. Translate every Chinese line into natural conversational Khmer (Zero-Drift timestamps)
+      setAutoDubStatusText(`3/4 Translating ${workingSegs.length} Chinese lines into natural Khmer…`);
+      const trRes = await apiPost<{
+        data: {
+          translations: Array<{ id: number; translated_text: string }>;
+          provider: string;
+        };
+      }>('/api/drama/translate', {
+        segments: workingSegs.map((s) => ({
+          id: s.id,
+          start_ms: s.start_ms,
+          end_ms: s.end_ms,
+          source_text: s.source_text,
+          speaker: s.speaker,
+        })),
+        glossary,
+      });
+
+      if (Array.isArray(trRes.data?.translations)) {
+        const trMap = new Map(trRes.data.translations.map((t) => [t.id, t.translated_text]));
+        workingSegs = workingSegs.map((s) => ({
+          ...s,
+          translated_text: trMap.get(s.id) || s.translated_text,
+        }));
+        setSegments(workingSegs);
+      }
+
+      // 4. Auto-assign male/female speakers (Piseth/Sreymom) & synthesize all Edge-TTS voices
+      setAutoDubStatusText(`4/4 Generating Khmer character voices (${workingSegs.length} lines)…`);
+      await handleRunAutoVoice(workingSegs);
+
+      appendLog(`Auto Dub finished: ${workingSegs.length} Khmer dubbed lines + SFX backing track ready.`);
+      flashToast(`Auto Dub complete (${workingSegs.length} lines) — Khmer preview ready!`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Auto Dub failed.';
+      appendLog(`Auto Dub error: ${msg}`);
+      flashToast(msg);
+    } finally {
+      setIsAutoDubRunning(false);
+      setAutoDubStatusText('');
+    }
+  };
+
+  // Auto-load real PCM waveform & backing track when an existing uploaded video is restored
+  useEffect(() => {
+    if (!videoFileUrl || !videoFileUrl.includes('/uploads/media/')) return;
+    if (dubWaveformPeaks.length > 0 && backingAudioUrl) return;
+    let active = true;
+    void apiPost<{
+      data: { backingAudioUrl: string | null; waveformPeaks: number[] };
+    }>('/api/drama/extract-backing', {
+      sourceVideoUrl: videoFileUrl,
+      mode: 'sfx_vocal_cut',
+      peakBars: 220,
+    })
+      .then((res) => {
+        if (!active || !res.data) return;
+        if (Array.isArray(res.data.waveformPeaks) && res.data.waveformPeaks.length > 0) {
+          setDubWaveformPeaks(res.data.waveformPeaks);
+        }
+        if (res.data.backingAudioUrl) {
+          setBackingAudioUrl(`${API_BASE_URL}${res.data.backingAudioUrl}`);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [videoFileUrl, dubWaveformPeaks.length, backingAudioUrl]);
+
   const stageAspectDims: Record<DramaAspectRatio, { w: number; h: number }> = {
     '16:9': { w: 720, h: 405 },
     '9:16': { w: 232, h: 412 },
@@ -2489,9 +2734,150 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     setMutedTracks((prev) => ({ ...prev, [trackKey]: !prev[trackKey] }));
 
   return (
-    <div className="kd-shell">
+    <div className={workMode === 'dubbing' ? 'sd-shell' : 'kd-shell'}>
       <audio ref={audioRef} hidden />
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        accept=".mp4,.mkv,.mov,.avi,.webm,.wav,.mp3,.aac,.srt,.vtt,.ass"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          void handleImportMediaFiles(e.target.files);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={srtInputRef}
+        type="file"
+        accept=".srt,.vtt,.ass"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          void handleImportMediaFiles(e.target.files);
+          e.target.value = '';
+        }}
+      />
 
+      {workMode === 'dubbing' ? (
+        <AutoDubWorkspace
+          projectTitle={projectTitle}
+          sourceFileName={videoFileName}
+          videoFileUrl={videoFileUrl || null}
+          mediaDurationMs={mediaDurationMs}
+          segments={segments}
+          segmentAudioMap={segmentAudioMap}
+          backingAudioUrl={backingAudioUrl}
+          waveformPeaks={dubWaveformPeaks}
+          backingTrackPct={bgmDuckPercent}
+          sourceAudioMode={sourceAudioMode}
+          chineseRemoveMode={chineseRemoveMode}
+          chineseRemoveBottomPct={chineseRemoveBottomPct}
+          chineseRemoveTopPct={chineseRemoveTopPct}
+          renderStyle={renderStyle}
+          isAutoDubRunning={isAutoDubRunning}
+          autoDubStatusText={autoDubStatusText}
+          isExtractingBacking={isExtractingBacking}
+          isTranscribing={isRunningPipeline}
+          isTranslating={isRunningPipeline}
+          isSynthesizingVoices={isSynthesizingVoices}
+          ttsLoadingId={ttsLoadingId}
+          geminiLiveConfigured={Boolean(capabilities?.geminiConfigured)}
+          onBackHome={onBack}
+          onSwitchToRecap={() => setWorkMode('recap')}
+          onOpenVideoEditor={onSendToVideoEditor ? handlePushToVideoEditor : undefined}
+          onImportVideoClick={() => fileInputRef.current?.click()}
+          onImportSrtClick={() => srtInputRef.current?.click()}
+          onSaveProject={() => flashToast(`Saved "${projectTitle}" automatically.`)}
+          onOpenAiSettings={() => {
+            setWorkMode('recap');
+            setLeftTab('setup');
+          }}
+          onOpenExportModal={() => setShowExportModal(true)}
+          onOpenSpeakersModal={() => {
+            setWorkMode('recap');
+            setLeftTab('chars');
+          }}
+          onOpenBatchModal={() => {
+            setWorkMode('recap');
+            setLeftTab('batch');
+          }}
+          onRunAutoDub={() => void handleRunOneClickAutoDub()}
+          onRunTranscribe={() => void handleTranscribeVideoChinese()}
+          onRunTranslate={() => void handleTranslateAllSubtitles(false)}
+          onRunAutoVoice={() => void handleRunAutoVoice()}
+          onExtractBacking={() => void handleExtractBackingTrack()}
+          onRemoveBacking={() => {
+            setBackingAudioUrl(null);
+            setSourceAudioMode('muted');
+            setBgmDuckPercent(0);
+            flashToast('Removed backing track (0%).');
+          }}
+          onChangeBackingTrackPct={(pct) => {
+            setBgmDuckPercent(pct);
+            if (pct === 0) setSourceAudioMode('muted');
+            else if (sourceAudioMode === 'muted') setSourceAudioMode('sfx_vocal_cut');
+          }}
+          onChangeChineseRemoveMode={(m) => setChineseRemoveMode(m)}
+          onChangeRenderStyle={(st) => setRenderStyle(st)}
+          onUpdateSegment={(id, patch) => {
+            setSegments((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+          }}
+          onAddSegment={(atMs) => {
+            const nextId = segments.reduce((m, s) => Math.max(m, s.id), 0) + 1;
+            const start = Math.max(0, Math.round(atMs));
+            const end = Math.min(Math.max(mediaDurationMs, start + 3000), start + 2500);
+            setSegments((prev) =>
+              [
+                ...prev,
+                {
+                  id: nextId,
+                  start_ms: start,
+                  end_ms: end,
+                  source_text: '',
+                  translated_text: '',
+                  speaker: 'Piseth',
+                  voice: 'km-KH-PisethNeural',
+                  status: 'pending' as const,
+                  warnings: [],
+                },
+              ].sort((a, b) => a.start_ms - b.start_ms)
+            );
+            flashToast(`Added dialogue line #${nextId}`);
+          }}
+          onDeleteSegment={(id) => {
+            setSegments((prev) => prev.filter((s) => s.id !== id));
+            flashToast(`Deleted dialogue line #${id}`);
+          }}
+          onPlaySegmentVoice={(seg) => {
+            void handleSynthesizePreview(
+              `seg-${seg.id}`,
+              seg.translated_text || seg.source_text,
+              seg.voice || selectedVoice
+            );
+          }}
+          onUndo={() => {
+            const prevSnap = scriptHistoryPast[scriptHistoryPast.length - 1];
+            if (prevSnap) {
+              setScriptHistoryPast((h) => h.slice(0, -1));
+              setScriptHistoryFuture((f) => [recapSegments, ...f.slice(0, 19)]);
+              setRecapSegments(prevSnap);
+              flashToast('Undo');
+            }
+          }}
+          onRedo={() => {
+            const nextSnap = scriptHistoryFuture[0];
+            if (nextSnap) {
+              setScriptHistoryFuture((f) => f.slice(1));
+              setScriptHistoryPast((h) => [...h.slice(-19), recapSegments]);
+              setRecapSegments(nextSnap);
+              flashToast('Redo');
+            }
+          }}
+          canUndo={scriptHistoryPast.length > 0}
+          canRedo={scriptHistoryFuture.length > 0}
+        />
+      ) : (
+      <>
       {/* 1. Clean Top Studio Header (Matches CutTool Video Editor 1:1) */}
       <header className="editor-topbar editor-topbar-aurora" style={{ height: 54, padding: '0 14px', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)', alignItems: 'center', gap: 10, flexShrink: 0 }}>
         <div className="editor-topbar-left" style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, justifySelf: 'start' }}>
@@ -2511,17 +2897,17 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           <div className="pill-tabs">
             <button
               type="button"
-              className={`pill-tab${workMode === 'recap' ? ' active' : ''}`}
+              className="pill-tab active"
               onClick={() => setWorkMode('recap')}
             >
               <Sparkles size={13} /> AI Story Recap
             </button>
             <button
               type="button"
-              className={`pill-tab${workMode === 'dubbing' ? ' active' : ''}`}
+              className="pill-tab"
               onClick={() => setWorkMode('dubbing')}
             >
-              <Mic size={13} /> AI Dubbing
+              <Mic size={13} /> Auto Dub
             </button>
           </div>
         </div>
@@ -2571,7 +2957,6 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     }}
                   >
                     <input
-                      ref={fileInputRef}
                       type="file"
                       multiple
                       hidden
@@ -5075,6 +5460,8 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
           </div>
         </div>
       </div>
+      </>
+      )}
 
       {/* Export Modal with Automated Pre-Export QA Gate */}
       {showExportModal && (

@@ -3305,3 +3305,174 @@ export async function analyzeAudioDialogueSpeakers(params: {
     segments: enriched,
   };
 }
+
+/**
+ * Extracts a real vocal-removed Backing Track (SFX + BGM with center Chinese dialogue removed)
+ * AND computes real decoded PCM waveform amplitude peaks (220 bars) from the source video.
+ */
+export async function extractBackingTrackAndWaveform(params: {
+  sourceVideoUrl: string;
+  mode?: SourceAudioMixMode;
+  peakBars?: number;
+}): Promise<{
+  backingAudioUrl: string | null;
+  waveformPeaks: number[];
+  durationSec: number;
+  hasAudio: boolean;
+  mode: SourceAudioMixMode;
+  cached: boolean;
+}> {
+  const ffmpegExe = await resolveFfmpegBinary();
+  if (!ffmpegExe) {
+    throw new Error('FFmpeg is not available on this server.');
+  }
+  const sourceVideoPath = resolveSafeFileInDir(getMediaUploadDir(), params.sourceVideoUrl);
+  if (!sourceVideoPath) {
+    throw new Error('Uploaded source video not found on server.');
+  }
+  const mode: SourceAudioMixMode = params.mode || 'sfx_vocal_cut';
+  const barCount = Math.max(40, Math.min(360, Math.round(params.peakBars || 220)));
+  const probe = await probeMediaWithFfmpeg(sourceVideoPath);
+
+  if (!probe.hasAudio) {
+    return {
+      backingAudioUrl: null,
+      waveformPeaks: Array.from({ length: barCount }, () => 0.08),
+      durationSec: probe.durationSec,
+      hasAudio: false,
+      mode,
+      cached: false,
+    };
+  }
+
+  const stat = fs.statSync(sourceVideoPath);
+  const hash = crypto
+    .createHash('sha256')
+    .update(`${path.basename(sourceVideoPath)}|${stat.size}|${mode}|v1`)
+    .digest('hex')
+    .slice(0, 16);
+
+  const exportsDir = getDramaExportsDir();
+  const backingFile = `backing-${hash}.mp3`;
+  const backingFullPath = path.join(exportsDir, backingFile);
+  const peaksCachePath = path.join(exportsDir, `peaks-${hash}-${barCount}.json`);
+
+  let cached = false;
+  if (fs.existsSync(backingFullPath) && fs.statSync(backingFullPath).size > 1000) {
+    cached = true;
+  } else {
+    const partPath = `${backingFullPath}.part.mp3`;
+    const filterExpr = `[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[src_a];${buildSourceAudioMixFilter('[src_a]', '[bgm]', 1.0, mode)}`;
+    await execFileAsync(
+      ffmpegExe,
+      [
+        '-y',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-i',
+        sourceVideoPath,
+        '-filter_complex',
+        filterExpr,
+        '-map',
+        '[bgm]',
+        '-c:a',
+        'libmp3lame',
+        '-b:a',
+        '192k',
+        '-ar',
+        '48000',
+        partPath,
+      ],
+      { timeout: 180000 }
+    );
+    if (fs.existsSync(partPath)) {
+      fs.renameSync(partPath, backingFullPath);
+    }
+  }
+
+  // Compute or load real PCM waveform peaks from decoded 8kHz mono audio
+  let waveformPeaks: number[] = [];
+  if (fs.existsSync(peaksCachePath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(peaksCachePath, 'utf8')) as number[];
+      if (Array.isArray(parsed) && parsed.length === barCount) {
+        waveformPeaks = parsed;
+      }
+    } catch {
+      waveformPeaks = [];
+    }
+  }
+
+  if (waveformPeaks.length !== barCount) {
+    const tmpPcm = path.join(exportsDir, `pcm-${hash}-${Date.now()}.raw`);
+    try {
+      await execFileAsync(
+        ffmpegExe,
+        [
+          '-y',
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-i',
+          sourceVideoPath,
+          '-vn',
+          '-ac',
+          '1',
+          '-ar',
+          '4000',
+          '-f',
+          's16le',
+          tmpPcm,
+        ],
+        { timeout: 90000 }
+      );
+      const buf = fs.readFileSync(tmpPcm);
+      const sampleCount = Math.floor(buf.length / 2);
+      const samplesPerBar = Math.max(1, Math.floor(sampleCount / barCount));
+      const rawPeaks: number[] = [];
+      let globalMax = 0.001;
+      for (let b = 0; b < barCount; b++) {
+        const start = b * samplesPerBar;
+        const end = Math.min(sampleCount, start + samplesPerBar);
+        let sumSq = 0;
+        let peak = 0;
+        const stride = Math.max(1, Math.floor((end - start) / 64));
+        let count = 0;
+        for (let i = start; i < end; i += stride) {
+          const val = Math.abs(buf.readInt16LE(i * 2)) / 32768;
+          if (val > peak) peak = val;
+          sumSq += val * val;
+          count++;
+        }
+        const rms = count > 0 ? Math.sqrt(sumSq / count) : 0;
+        const amp = rms * 0.55 + peak * 0.45;
+        rawPeaks.push(amp);
+        if (amp > globalMax) globalMax = amp;
+      }
+      waveformPeaks = rawPeaks.map((p) =>
+        Number(Math.max(0.06, Math.min(1, p / globalMax)).toFixed(3))
+      );
+      fs.writeFileSync(peaksCachePath, JSON.stringify(waveformPeaks), 'utf8');
+    } catch {
+      waveformPeaks = Array.from({ length: barCount }, () => 0.25);
+    } finally {
+      if (fs.existsSync(tmpPcm)) {
+        try {
+          fs.unlinkSync(tmpPcm);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
+  return {
+    backingAudioUrl: fs.existsSync(backingFullPath) ? `/uploads/drama-exports/${backingFile}` : null,
+    waveformPeaks,
+    durationSec: probe.durationSec,
+    hasAudio: true,
+    mode,
+    cached,
+  };
+}

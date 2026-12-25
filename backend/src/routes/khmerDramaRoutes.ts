@@ -10,9 +10,11 @@ import {
   type PipelineStepRequest,
 } from '../services/khmerDramaPipelineService';
 import {
+  analyzeAudioDialogueSpeakers,
   analyzeVideoScenesWithFfmpeg,
   clearDramaCache,
   detectDramaCapabilities,
+  extractBackingTrackAndWaveform,
   generateStoryRecapPlan,
   getDramaCacheStats,
   getDramaExportsDir,
@@ -494,6 +496,132 @@ router.post('/remove-chinese-text', async (req: Request, res: Response) => {
       error: {
         code: 'REMOVE_TEXT_ERROR',
         message: err instanceof Error ? err.message : 'Failed to remove Chinese text from video.',
+      },
+    });
+  }
+});
+
+router.post('/extract-backing', async (req: Request, res: Response) => {
+  const body = req.body as {
+    sourceVideoUrl?: string;
+    mode?: SourceAudioMixMode;
+    peakBars?: number;
+  };
+  const sourceVideoUrl = String(body.sourceVideoUrl || '').trim();
+  if (!sourceVideoUrl) {
+    return res.status(400).json({
+      error: { code: 'VALIDATION_ERROR', message: 'sourceVideoUrl is required.' },
+    });
+  }
+  try {
+    const result = await extractBackingTrackAndWaveform({
+      sourceVideoUrl,
+      ...(body.mode ? { mode: body.mode } : {}),
+      ...(typeof body.peakBars === 'number' ? { peakBars: body.peakBars } : {}),
+    });
+    return res.json({ data: result });
+  } catch (err) {
+    return res.status(500).json({
+      error: {
+        code: 'EXTRACT_BACKING_ERROR',
+        message: err instanceof Error ? err.message : 'Backing track extraction failed.',
+      },
+    });
+  }
+});
+
+router.post('/auto-voices', async (req: Request, res: Response) => {
+  const body = req.body as {
+    sourceVideoUrl?: string;
+    segments?: Array<{
+      id: number;
+      start_ms: number;
+      end_ms: number;
+      source_text: string;
+      translated_text?: string;
+      speaker?: string;
+      voice?: string;
+    }>;
+    glossary?: DramaGlossaryEntry[];
+    rate?: string;
+    assignSpeakers?: boolean;
+  };
+  const rawSegments = Array.isArray(body.segments) ? body.segments : [];
+  if (rawSegments.length === 0) {
+    return res.status(400).json({
+      error: { code: 'VALIDATION_ERROR', message: 'segments array is required.' },
+    });
+  }
+  try {
+    let working = rawSegments.map((s) => ({ ...s }));
+    let speakerProvider = 'manual';
+    if (body.assignSpeakers !== false) {
+      const spRes = await analyzeAudioDialogueSpeakers({
+        segments: rawSegments.map((s) => ({
+          id: s.id,
+          start_ms: s.start_ms,
+          end_ms: s.end_ms,
+          source_text: s.source_text,
+          ...(s.speaker ? { speaker: s.speaker } : {}),
+        })),
+        glossary: Array.isArray(body.glossary) ? body.glossary : [],
+      });
+      speakerProvider = spRes.provider;
+      const byId = new Map(spRes.segments.map((s) => [s.id, s]));
+      working = working.map((s) => {
+        const matched = byId.get(s.id);
+        return {
+          ...s,
+          speaker: matched?.speaker || s.speaker || 'Speaker 1',
+          voice: matched?.voice || s.voice || 'km-KH-PisethNeural',
+        };
+      });
+    }
+
+    // Synthesize Edge-TTS MP3 for every translated line with bounded 4x concurrency
+    const results: Array<{ id: number; speaker: string; voice: string; audioUrl?: string; cached?: boolean }> =
+      new Array(working.length);
+    let cursor = 0;
+    const workerCount = Math.min(4, working.length);
+    await Promise.all(
+      Array.from({ length: workerCount }, async () => {
+        while (cursor < working.length) {
+          const idx = cursor++;
+          const seg = working[idx]!;
+          const voice = seg.voice || 'km-KH-PisethNeural';
+          const speaker = seg.speaker || (voice.includes('Sreymom') ? 'Sreymom' : 'Piseth');
+          const text = String(seg.translated_text || '').trim();
+          if (!text) {
+            results[idx] = { id: seg.id, speaker, voice };
+            continue;
+          }
+          try {
+            const tts = await synthesizeKhmerVoice({
+              text,
+              voice,
+              ...(body.rate ? { rate: body.rate } : {}),
+            });
+            results[idx] = { id: seg.id, speaker, voice, audioUrl: tts.audioUrl, cached: tts.cached };
+          } catch {
+            results[idx] = { id: seg.id, speaker, voice };
+          }
+        }
+      })
+    );
+
+    return res.json({
+      data: {
+        provider: speakerProvider,
+        synthesizedCount: results.filter((r) => Boolean(r.audioUrl)).length,
+        totalCount: results.length,
+        items: results,
+      },
+    });
+  } catch (err) {
+    return res.status(500).json({
+      error: {
+        code: 'AUTO_VOICES_ERROR',
+        message: err instanceof Error ? err.message : 'Auto voice generation failed.',
       },
     });
   }
