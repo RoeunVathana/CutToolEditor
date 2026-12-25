@@ -126,7 +126,7 @@ export const DubTimelineCanvas: React.FC<DubTimelineCanvasProps> = ({
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <span style={{ fontSize: 12, fontWeight: 700, color: '#E5E7EB' }}>Timeline</span>
-          <span style={{ fontFamily: 'var(--mono)', fontSize: 11.5, fontWeight: 700, color: '#A3E635' }}>
+          <span style={{ fontFamily: 'var(--mono)', fontSize: 11.5, fontWeight: 700, color: '#9AF2C1' }}>
             {formatTimecodeMs(playheadMs)}
           </span>
         </div>
@@ -187,7 +187,7 @@ export const DubTimelineCanvas: React.FC<DubTimelineCanvasProps> = ({
             <AudioLines size={12} color="#60A5FA" /> Source
           </div>
           <div className="sd-tl-track-label" style={{ height: 34, borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
-            <Captions size={12} color="#A3E635" /> Khmer
+            <Captions size={12} color="#9AF2C1" /> Khmer
           </div>
           <div className="sd-tl-track-label" style={{ height: 32 }}>
             <Mic size={12} color="#93C5FD" /> Voices
@@ -344,10 +344,10 @@ export const DubTimelineCanvas: React.FC<DubTimelineCanvasProps> = ({
                 bottom: 0,
                 left: playheadPx,
                 width: 1.5,
-                background: '#A3E635',
+                background: '#9AF2C1',
                 pointerEvents: 'none',
                 zIndex: 12,
-                boxShadow: '0 0 8px rgba(163, 230, 53, 0.55)',
+                boxShadow: '0 0 8px rgba(154, 242, 193, 0.55)',
               }}
             >
               <div
@@ -358,7 +358,7 @@ export const DubTimelineCanvas: React.FC<DubTimelineCanvasProps> = ({
                   width: 11,
                   height: 10,
                   borderRadius: '2px 2px 4px 4px',
-                  background: '#A3E635',
+                  background: '#9AF2C1',
                 }}
               />
             </div>

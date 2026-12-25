@@ -260,7 +260,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
   const fieldBoxStyle: React.CSSProperties = {
     padding: 12,
     borderRadius: 10,
-    background: '#11141A',
+    background: '#0B101C',
     border: '1px solid rgba(255,255,255,0.08)',
     display: 'flex',
     flexDirection: 'column',
@@ -294,7 +294,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
           maxHeight: '88vh',
           padding: 0,
           gap: 0,
-          background: '#14171D',
+          background: '#0D1320',
           border: '1px solid rgba(255,255,255,0.1)',
           borderRadius: 14,
           overflow: 'hidden',
@@ -311,7 +311,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            background: '#111318',
+            background: '#090E19',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
@@ -339,7 +339,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
             alignItems: 'center',
             gap: 4,
             padding: '0 14px',
-            background: '#111318',
+            background: '#090E19',
             borderBottom: '1px solid rgba(255,255,255,0.07)',
           }}
         >
@@ -364,7 +364,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
         <div style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
           {loading ? (
             <div style={{ padding: 36, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, color: '#9CA3AF' }}>
-              <Loader2 size={16} className="spin" color="#A3E635" /> Loading settings…
+              <Loader2 size={16} className="spin" color="#9AF2C1" /> Loading settings…
             </div>
           ) : (
             <>
@@ -385,9 +385,9 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                           padding: '2px 7px',
                           borderRadius: 5,
                           background: serverState?.geminiConfigured
-                            ? 'rgba(163,230,53,0.14)'
+                            ? 'rgba(154,242,193,0.14)'
                             : 'rgba(245,158,11,0.14)',
-                          color: serverState?.geminiConfigured ? '#BEF264' : '#FCD34D',
+                          color: serverState?.geminiConfigured ? '#8DE9B8' : '#FCD34D',
                         }}
                       >
                         {serverState?.geminiConfigured
@@ -434,7 +434,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                         disabled={testingProvider === 'gemini'}
                         onClick={() => void handleTestProvider('gemini')}
                       >
-                        {testingProvider === 'gemini' ? <Loader2 size={12} className="spin" /> : <CheckCircle2 size={12} color="#A3E635" />}
+                        {testingProvider === 'gemini' ? <Loader2 size={12} className="spin" /> : <CheckCircle2 size={12} color="#9AF2C1" />}
                         Test
                       </button>
                       {serverState?.geminiConfigured && (
@@ -455,7 +455,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                       <div
                         style={{
                           fontSize: 11,
-                          color: testResults.gemini.ok ? '#BEF264' : '#FCA5A5',
+                          color: testResults.gemini.ok ? '#8DE9B8' : '#FCA5A5',
                           fontFamily: 'var(--mono)',
                         }}
                       >
@@ -503,9 +503,9 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                           padding: '2px 7px',
                           borderRadius: 5,
                           background: serverState?.groqConfigured
-                            ? 'rgba(163,230,53,0.14)'
+                            ? 'rgba(154,242,193,0.14)'
                             : 'rgba(255,255,255,0.06)',
-                          color: serverState?.groqConfigured ? '#BEF264' : '#9CA3AF',
+                          color: serverState?.groqConfigured ? '#8DE9B8' : '#9CA3AF',
                         }}
                       >
                         {serverState?.groqConfigured
@@ -547,7 +547,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                         disabled={testingProvider === 'groq'}
                         onClick={() => void handleTestProvider('groq')}
                       >
-                        {testingProvider === 'groq' ? <Loader2 size={12} className="spin" /> : <CheckCircle2 size={12} color="#A3E635" />}
+                        {testingProvider === 'groq' ? <Loader2 size={12} className="spin" /> : <CheckCircle2 size={12} color="#9AF2C1" />}
                         Test
                       </button>
                       {serverState?.groqConfigured && (
@@ -567,7 +567,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                       <div
                         style={{
                           fontSize: 11,
-                          color: testResults.groq.ok ? '#BEF264' : '#FCA5A5',
+                          color: testResults.groq.ok ? '#8DE9B8' : '#FCA5A5',
                           fontFamily: 'var(--mono)',
                         }}
                       >
@@ -596,7 +596,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                       <div style={{ fontWeight: 700, fontSize: 12.5, color: '#F3F4F6' }}>
                         Azure Speech Key (Optional Official Khmer Neural TTS)
                       </div>
-                      <span style={{ fontSize: 10.5, fontFamily: 'var(--mono)', color: serverState?.azureSpeechConfigured ? '#BEF264' : '#9CA3AF' }}>
+                      <span style={{ fontSize: 10.5, fontFamily: 'var(--mono)', color: serverState?.azureSpeechConfigured ? '#8DE9B8' : '#9CA3AF' }}>
                         {serverState?.azureSpeechConfigured ? `Saved (${serverState.azureSpeechKeyMasked})` : 'Optional (Edge-TTS active)'}
                       </span>
                     </div>
@@ -648,7 +648,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 11, color: '#9CA3AF' }}>
-                    <ShieldCheck size={14} color="#A3E635" />
+                    <ShieldCheck size={14} color="#9AF2C1" />
                     API keys are stored securely in local gitignored <code style={{ color: '#D1D5DB' }}>backend/.env</code> — never bundled in frontend code or logged.
                   </div>
                 </>
@@ -687,14 +687,14 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                             textAlign: 'left',
                             padding: '10px 12px',
                             borderRadius: 8,
-                            background: asrMode === opt.id ? 'rgba(163,230,53,0.12)' : '#0C0E12',
+                            background: asrMode === opt.id ? 'rgba(154,242,193,0.12)' : '#0C0E12',
                             border: asrMode === opt.id
-                              ? '1px solid rgba(163,230,53,0.5)'
+                              ? '1px solid rgba(154,242,193,0.5)'
                               : '1px solid rgba(255,255,255,0.08)',
                             cursor: 'pointer',
                           }}
                         >
-                          <div style={{ fontSize: 12, fontWeight: 700, color: asrMode === opt.id ? '#BEF264' : '#E5E7EB' }}>
+                          <div style={{ fontSize: 12, fontWeight: 700, color: asrMode === opt.id ? '#8DE9B8' : '#E5E7EB' }}>
                             {opt.title}
                           </div>
                           <div style={{ fontSize: 11, color: '#9CA3AF', marginTop: 2 }}>{opt.desc}</div>
@@ -720,12 +720,12 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                         disabled={testingProvider === 'edge-tts'}
                         onClick={() => void handleTestProvider('edge-tts')}
                       >
-                        {testingProvider === 'edge-tts' ? <Loader2 size={12} className="spin" /> : <Mic size={12} color="#A3E635" />}
+                        {testingProvider === 'edge-tts' ? <Loader2 size={12} className="spin" /> : <Mic size={12} color="#9AF2C1" />}
                         Test Edge-TTS
                       </button>
                     </div>
                     {testResults['edge-tts'] && (
-                      <div style={{ fontSize: 11, fontFamily: 'var(--mono)', color: testResults['edge-tts'].ok ? '#BEF264' : '#FCA5A5' }}>
+                      <div style={{ fontSize: 11, fontFamily: 'var(--mono)', color: testResults['edge-tts'].ok ? '#8DE9B8' : '#FCA5A5' }}>
                         {testResults['edge-tts'].ok ? '✓ ' : '✗ '}
                         {testResults['edge-tts'].text}
                       </div>
@@ -752,14 +752,14 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                             textAlign: 'left',
                             padding: '10px 12px',
                             borderRadius: 8,
-                            background: defaultVoice === v.id ? 'rgba(163,230,53,0.12)' : '#0C0E12',
+                            background: defaultVoice === v.id ? 'rgba(154,242,193,0.12)' : '#0C0E12',
                             border: defaultVoice === v.id
-                              ? '1px solid rgba(163,230,53,0.5)'
+                              ? '1px solid rgba(154,242,193,0.5)'
                               : '1px solid rgba(255,255,255,0.08)',
                             cursor: 'pointer',
                           }}
                         >
-                          <div style={{ fontSize: 12.5, fontWeight: 700, color: defaultVoice === v.id ? '#BEF264' : '#F3F4F6' }}>
+                          <div style={{ fontSize: 12.5, fontWeight: 700, color: defaultVoice === v.id ? '#8DE9B8' : '#F3F4F6' }}>
                             {v.name}
                           </div>
                           <div style={{ fontSize: 10.5, color: '#9CA3AF', marginTop: 2 }}>{v.desc}</div>
@@ -771,7 +771,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                       <div>
                         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#9CA3AF', marginBottom: 4 }}>
                           <span>Voice Speed</span>
-                          <span style={{ fontFamily: 'var(--mono)', color: '#BEF264' }}>
+                          <span style={{ fontFamily: 'var(--mono)', color: '#8DE9B8' }}>
                             {ttsRatePercent >= 0 ? `+${ttsRatePercent}%` : `${ttsRatePercent}%`}
                           </span>
                         </div>
@@ -787,7 +787,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                       <div>
                         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#9CA3AF', marginBottom: 4 }}>
                           <span>Voice Pitch</span>
-                          <span style={{ fontFamily: 'var(--mono)', color: '#BEF264' }}>
+                          <span style={{ fontFamily: 'var(--mono)', color: '#8DE9B8' }}>
                             {ttsPitchHz >= 0 ? `+${ttsPitchHz}Hz` : `${ttsPitchHz}Hz`}
                           </span>
                         </div>
@@ -839,7 +839,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                         onChange={(e) => setBackingVolumePct(Number(e.target.value))}
                         style={{ flex: 1 }}
                       />
-                      <span style={{ fontFamily: 'var(--mono)', fontSize: 11.5, color: '#BEF264', width: 34, textAlign: 'right' }}>
+                      <span style={{ fontFamily: 'var(--mono)', fontSize: 11.5, color: '#8DE9B8', width: 34, textAlign: 'right' }}>
                         {backingMode === 'muted' ? 0 : backingVolumePct}%
                       </span>
                     </div>
@@ -897,7 +897,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                         <div>
                           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#9CA3AF', marginBottom: 4 }}>
                             <span>Bottom Area</span>
-                            <span style={{ fontFamily: 'var(--mono)', color: '#BEF264' }}>{chineseRemoveBottomPct}%</span>
+                            <span style={{ fontFamily: 'var(--mono)', color: '#8DE9B8' }}>{chineseRemoveBottomPct}%</span>
                           </div>
                           <input
                             type="range"
@@ -911,7 +911,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                         <div>
                           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#9CA3AF', marginBottom: 4 }}>
                             <span>Top Title Area</span>
-                            <span style={{ fontFamily: 'var(--mono)', color: '#BEF264' }}>{chineseRemoveTopPct}%</span>
+                            <span style={{ fontFamily: 'var(--mono)', color: '#8DE9B8' }}>{chineseRemoveTopPct}%</span>
                           </div>
                           <input
                             type="range"
@@ -972,7 +972,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                 </div>
               )}
               {statusMsg && (
-                <div style={{ padding: '8px 10px', borderRadius: 8, background: 'rgba(163,230,53,0.12)', border: '1px solid rgba(163,230,53,0.35)', color: '#BEF264', fontSize: 11.5 }}>
+                <div style={{ padding: '8px 10px', borderRadius: 8, background: 'rgba(154,242,193,0.12)', border: '1px solid rgba(154,242,193,0.35)', color: '#8DE9B8', fontSize: 11.5 }}>
                   ✓ {statusMsg}
                 </div>
               )}
@@ -985,7 +985,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
           style={{
             padding: '12px 16px',
             borderTop: '1px solid rgba(255,255,255,0.07)',
-            background: '#111318',
+            background: '#090E19',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',

@@ -416,7 +416,7 @@ export const AutoDubWorkspace: React.FC<AutoDubWorkspaceProps> = ({
                 width: 6,
                 height: 6,
                 borderRadius: 99,
-                background: videoFileUrl ? '#A3E635' : '#6B7280',
+                background: videoFileUrl ? '#9AF2C1' : '#6B7280',
                 flexShrink: 0,
               }}
             />
@@ -434,7 +434,7 @@ export const AutoDubWorkspace: React.FC<AutoDubWorkspaceProps> = ({
             <Save size={13} /> Save
           </button>
           <button type="button" className="sd-top-btn" onClick={onOpenAiSettings}>
-            <Settings size={13} color={geminiLiveConfigured ? '#A3E635' : '#9CA3AF'} /> AI settings
+            <Settings size={13} color={geminiLiveConfigured ? '#9AF2C1' : '#9CA3AF'} /> AI settings
           </button>
           <button type="button" className="sd-lime-btn" onClick={onOpenExportModal}>
             <Download size={13} /> Export
@@ -608,13 +608,13 @@ export const AutoDubWorkspace: React.FC<AutoDubWorkspaceProps> = ({
                     gap: 10,
                     padding: '28px 34px',
                     borderRadius: 12,
-                    border: '1px dashed rgba(163, 230, 53, 0.35)',
-                    background: 'rgba(163, 230, 53, 0.05)',
+                    border: '1px dashed rgba(154, 242, 193, 0.35)',
+                    background: 'rgba(154, 242, 193, 0.05)',
                     color: '#D1D5DB',
                     cursor: 'pointer',
                   }}
                 >
-                  <Upload size={26} color="#A3E635" />
+                  <Upload size={26} color="#9AF2C1" />
                   <div style={{ fontWeight: 700, fontSize: 13.5, color: '#F3F4F6' }}>
                     Open Chinese Drama / Video
                   </div>
@@ -635,7 +635,7 @@ export const AutoDubWorkspace: React.FC<AutoDubWorkspaceProps> = ({
                 value={Math.min(effectiveDurationMs, playheadMs)}
                 onChange={(e) => seekToMs(Number(e.target.value))}
                 style={{
-                  background: `linear-gradient(90deg, #A3E635 ${(playheadMs / Math.max(1, effectiveDurationMs)) * 100}%, rgba(255,255,255,0.14) ${(playheadMs / Math.max(1, effectiveDurationMs)) * 100}%)`,
+                  background: `linear-gradient(90deg, #9AF2C1 ${(playheadMs / Math.max(1, effectiveDurationMs)) * 100}%, rgba(255,255,255,0.14) ${(playheadMs / Math.max(1, effectiveDurationMs)) * 100}%)`,
                 }}
                 aria-label="Video playback scrubber"
               />
@@ -720,7 +720,7 @@ export const AutoDubWorkspace: React.FC<AutoDubWorkspaceProps> = ({
                     style={{ height: 24, fontSize: 10.5 }}
                     onClick={onRemoveBacking}
                   >
-                    <Music2 size={11} color="#A3E635" /> Remove Backing
+                    <Music2 size={11} color="#9AF2C1" /> Remove Backing
                   </button>
                 ) : (
                   <button
@@ -733,7 +733,7 @@ export const AutoDubWorkspace: React.FC<AutoDubWorkspaceProps> = ({
                     {isExtractingBacking ? (
                       <Loader2 size={11} className="spin" />
                     ) : (
-                      <Music2 size={11} color="#A3E635" />
+                      <Music2 size={11} color="#9AF2C1" />
                     )}
                     Extract Backing (SFX)
                   </button>
@@ -751,7 +751,7 @@ export const AutoDubWorkspace: React.FC<AutoDubWorkspaceProps> = ({
                 onChange={(e) => onChangeBackingTrackPct(Number(e.target.value))}
                 style={{
                   flex: 1,
-                  background: `linear-gradient(90deg, #A3E635 ${backingTrackPct}%, rgba(255,255,255,0.14) ${backingTrackPct}%)`,
+                  background: `linear-gradient(90deg, #9AF2C1 ${backingTrackPct}%, rgba(255,255,255,0.14) ${backingTrackPct}%)`,
                 }}
                 aria-label="Backing track SFX and BGM volume"
               />
@@ -760,7 +760,7 @@ export const AutoDubWorkspace: React.FC<AutoDubWorkspaceProps> = ({
                   fontFamily: 'var(--mono)',
                   fontSize: 11.5,
                   fontWeight: 700,
-                  color: '#A3E635',
+                  color: '#9AF2C1',
                   width: 34,
                   textAlign: 'right',
                 }}
@@ -777,7 +777,7 @@ export const AutoDubWorkspace: React.FC<AutoDubWorkspaceProps> = ({
           <div className="sd-card-header" style={{ paddingRight: 10 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <button type="button" className="sd-tab-btn active">
-                <Captions size={13} color="#A3E635" />
+                <Captions size={13} color="#9AF2C1" />
                 Dialogue
                 <span className="sd-count-pill">{segments.length}</span>
               </button>
@@ -919,7 +919,7 @@ export const AutoDubWorkspace: React.FC<AutoDubWorkspaceProps> = ({
                 <span style={{ color: '#FCD34D', fontWeight: 600 }}> · {suggestedCount} suggested</span>
               )}
               {' '}· Backing:{' '}
-              <span style={{ color: backingAudioUrl ? '#BEF264' : '#9CA3AF' }}>
+              <span style={{ color: backingAudioUrl ? '#8DE9B8' : '#9CA3AF' }}>
                 {backingAudioUrl ? 'Vocal Cut SFX' : 'Source Audio'}
               </span>
             </div>
@@ -928,9 +928,9 @@ export const AutoDubWorkspace: React.FC<AutoDubWorkspaceProps> = ({
                 style={{
                   padding: '2px 7px',
                   borderRadius: 5,
-                  background: 'rgba(163, 230, 53, 0.14)',
-                  border: '1px solid rgba(163, 230, 53, 0.3)',
-                  color: '#BEF264',
+                  background: 'rgba(154, 242, 193, 0.14)',
+                  border: '1px solid rgba(154, 242, 193, 0.3)',
+                  color: '#8DE9B8',
                   fontSize: 10.5,
                   fontWeight: 700,
                 }}
@@ -965,15 +965,15 @@ export const AutoDubWorkspace: React.FC<AutoDubWorkspaceProps> = ({
           {anyBusy ? (
             <div className="sd-status-banner" style={{ marginBottom: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Loader2 size={13} className="spin" color="#A3E635" />
+                <Loader2 size={13} className="spin" color="#9AF2C1" />
                 <span>{autoDubStatusText || 'Running real AI Dubbing pipeline…'}</span>
               </div>
-              <span style={{ fontFamily: 'var(--mono)', fontSize: 10.5, color: '#BEF264' }}>LIVE</span>
+              <span style={{ fontFamily: 'var(--mono)', fontSize: 10.5, color: '#8DE9B8' }}>LIVE</span>
             </div>
           ) : readyForPreview && !bannerDismissed ? (
             <div className="sd-status-banner" style={{ marginBottom: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                <CheckCircle2 size={13} color="#A3E635" />
+                <CheckCircle2 size={13} color="#9AF2C1" />
                 <span>Khmer preview ready</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -1155,7 +1155,7 @@ export const AutoDubWorkspace: React.FC<AutoDubWorkspaceProps> = ({
                           fontFamily: 'var(--mono)',
                           fontSize: 10.5,
                           fontWeight: 700,
-                          color: isActive ? '#BEF264' : '#9CA3AF',
+                          color: isActive ? '#8DE9B8' : '#9CA3AF',
                         }}
                       >
                         {formatMsPrecise(seg.start_ms)}
@@ -1292,7 +1292,7 @@ export const AutoDubWorkspace: React.FC<AutoDubWorkspaceProps> = ({
                   width: 6,
                   height: 6,
                   borderRadius: 99,
-                  background: translatedCount === segments.length && segments.length > 0 ? '#A3E635' : '#F59E0B',
+                  background: translatedCount === segments.length && segments.length > 0 ? '#9AF2C1' : '#F59E0B',
                 }}
               />
               <span>

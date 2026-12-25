@@ -251,7 +251,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   onSendToVideoEditor,
 }) => {
   const [initialDraft] = useState<SavedDramaDraft | null>(loadSavedDramaDraft);
-  const [workMode, setWorkMode] = useState<StudioWorkMode>('dubbing');
+  const [workMode, setWorkMode] = useState<StudioWorkMode>('recap');
   const [leftTab, setLeftTab] = useState<LeftDockTab>('media');
   const [rightTab, setRightTab] = useState<RightInspectorTab>('settings');
   const [bigPreview, setBigPreview] = useState(false);
@@ -3553,6 +3553,31 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       title="Batch Translate Chinese -> Khmer"
                     >
                       <Languages size={13} />
+                    </button>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 5 }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      style={{ flex: 1, fontSize: 10.5 }}
+                      disabled={!videoFileUrl || isAutoDubRunning || isRunningPipeline}
+                      onClick={() => void handleRunOneClickAutoDub()}
+                      title="1-Click Auto Dub: Backing Vocal Cut + ASR + Translate + Male/Female Voices"
+                    >
+                      {isAutoDubRunning ? <Loader2 size={11} className="spin" /> : <Sparkles size={11} />}
+                      Auto Dub
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ flex: 1, fontSize: 10.5 }}
+                      disabled={segments.length === 0 || isSynthesizingVoices}
+                      onClick={() => void handleRunAutoVoice()}
+                      title="Analyze video scenes & audio to detect Male (Piseth) vs Female (Sreymom) speakers"
+                    >
+                      {isSynthesizingVoices ? <Loader2 size={11} className="spin" /> : <Mic size={11} />}
+                      Male / Female
                     </button>
                   </div>
 
