@@ -1005,17 +1005,44 @@ export async function generateStoryRecapPlan(params: {
           (s) => s.end_ms >= chapterStartMs && s.start_ms <= chapterEndMs
         );
         const segPool = chapterSegsRaw.length > 0 ? chapterSegsRaw : segments;
-        const MAX_SAMPLE = 75;
-        const sampledSegments =
-          segPool.length <= MAX_SAMPLE
-            ? segPool
-            : Array.from({ length: MAX_SAMPLE }, (_, i) => {
-                const idx = Math.min(
-                  segPool.length - 1,
-                  Math.floor((i * (segPool.length - 1)) / (MAX_SAMPLE - 1))
-                );
-                return segPool[idx]!;
-              });
+
+        // Pre-partition this chapter into EXACT contiguous dialogue windows so every single recap beat
+        // narrates the EXACT spoken lines happening on screen in that exact clip (zero mismatched scenes!).
+        const beatWindows: Array<{
+          beat_index: number;
+          start_ms: number;
+          end_ms: number;
+          evidence_ids: number[];
+          dialogue: Array<{ id: number; speaker: string; zh: string; km: string }>;
+        }> = [];
+
+        if (segPool.length > 0) {
+          const sliceSize = Math.max(1, segPool.length / beatsThisChapter);
+          for (let bIdx = 0; bIdx < beatsThisChapter; bIdx++) {
+            const rawStartIdx = Math.min(segPool.length - 1, Math.floor(bIdx * sliceSize));
+            const rawEndIdx = Math.min(
+              segPool.length,
+              Math.max(rawStartIdx + 1, Math.floor((bIdx + 1) * sliceSize))
+            );
+            // Keep up to 7 contiguous spoken lines so the clip stays tightly locked (~8–25s) to the exact conversation!
+            const contiguousSlice = segPool.slice(rawStartIdx, Math.min(rawEndIdx, rawStartIdx + 7));
+            if (contiguousSlice.length === 0) continue;
+            const wStart = contiguousSlice[0]!.start_ms;
+            const wEnd = Math.max(wStart + 2000, contiguousSlice[contiguousSlice.length - 1]!.end_ms);
+            beatWindows.push({
+              beat_index: bIdx + 1,
+              start_ms: wStart,
+              end_ms: wEnd,
+              evidence_ids: contiguousSlice.map((s) => s.id),
+              dialogue: contiguousSlice.map((s) => ({
+                id: s.id,
+                speaker: s.speaker || 'Speaker',
+                zh: s.source_text.slice(0, 120),
+                km: (s.translated_text || '').slice(0, 140),
+              })),
+            });
+          }
+        }
 
         const chapterScenes = analyzedScenes
           .filter((sc) => sc.end_ms >= chapterStartMs && sc.start_ms <= chapterEndMs)
@@ -1041,35 +1068,37 @@ export async function generateStoryRecapPlan(params: {
 
         const chapterRole =
           chapterCount === 1
-            ? 'Full video recap (Hook -> Key Events -> Climax -> Ending).'
+            ? 'Full video recap (Hook -> Scene-by-Scene Spoken Moments -> Ending).'
             : ch === 0
-              ? `Chapter 1 of ${chapterCount} (Opening Hook & Early Events: ${Math.round(chapterStartMs / 1000)}s–${Math.round(chapterEndMs / 1000)}s). Do NOT end the whole story yet.`
+              ? `Chapter 1 of ${chapterCount} (Opening Hook & Early Spoken Moments: ${Math.round(chapterStartMs / 1000)}s–${Math.round(chapterEndMs / 1000)}s). Do NOT end the whole story yet.`
               : ch === chapterCount - 1
                 ? `Final Chapter ${chapterCount} of ${chapterCount} (Climax & Conclusion: ${Math.round(chapterStartMs / 1000)}s–${Math.round(chapterEndMs / 1000)}s). Continue seamlessly from previous narration.`
                 : `Chapter ${ch + 1} of ${chapterCount} (Middle Story Progression: ${Math.round(chapterStartMs / 1000)}s–${Math.round(chapterEndMs / 1000)}s). Continue seamlessly without restarting an intro or ending the story.`;
 
         const prompt = [
-          `You are a TOP Cambodian YouTube & TikTok Long-Form Video Recap Narrator (អ្នកសម្រាយរឿងដ៏ល្បី និងទាក់ទាញ).`,
+          `You are a TOP Cambodian YouTube & TikTok Video Recap Narrator (អ្នកសម្រាយរឿងដ៏ល្បី) known for narrating EXACTLY what characters say and do on screen moment-by-moment!`,
           `DETECTED CONTENT TYPE: "${contentType}". Requested Style: "${style}".`,
           `CHAPTER SCOPE: ${chapterRole}`,
           prevClosingLine ? `PREVIOUS CHAPTER ENDED WITH: "${prevClosingLine}" — continue smoothly from here!` : '',
-          `CRITICAL ACCURACY & VIRAL KHMER STORYTELLING RULES:`,
+          `CRITICAL DIALOGUE-LOCKED ACCURACY RULES:`,
           `1. NEVER mention or copy the source filename ("${title}") in the narration.`,
-          `2. NEVER invent character names that are not in the transcript/scenes. NEVER use unrelated names.`,
+          `2. NEVER invent character names, dialogue, or plot events not present in the dialogue window or visual scene.`,
           `3. NEVER leave ANY Chinese, Thai, Indic, or stray English characters inside Khmer narration. Write 100% pure, natural spoken Cambodian Khmer.`,
+          `4. DIALOGUE-MATCHED STORYTELLING (MOST IMPORTANT!): Below are ${beatWindows.length || beatsThisChapter} exact chronological Beat Windows. For EVERY Beat Window #N, narrate SPECIFICALLY what the characters JUST SAID in that exact window's dialogue! Directly quote or weave their real spoken words into natural Cambodian storytelling — e.g., "គាត់បានសួរអ្នកលក់ថា «នំប៉ាវមួយថ្លៃប៉ុន្មាន?» ហើយអ្នកលក់ក៏ឆ្លើយប្រាប់ថា «ពីរយ័ន» ព្រមទាំងសួរគាត់ថាចង់ផឹកអ្វីទៀត..." — DO NOT write vague generic summaries!`,
           isNonDrama
-            ? `4. This is an "${contentType}" video — narrate with warm, lively, easy-to-follow Cambodian Khmer storytelling (like a friendly Khmer YouTuber walking viewers through each real moment). Use neutral/informative emotion labels ("hook", "lesson", "example", "highlight", "summary"). NEVER invent fake romance/violence/drama.`
-            : `4. Narrate like a viral Cambodian movie recap channel with natural Cambodian transitions ("បន្ទាប់មក...", "មិនទាន់អស់ទេ...", "ពេលនោះដែរ...", "ចុងក្រោយ...") grounded strictly in the real dialogue and visuals.`,
-          `5. DURATION BUDGET (CRITICAL): This chapter targets ~${chapterTargetSec} seconds. Generate EXACTLY ${beatsThisChapter} beats, writing 3 to 4 rich, natural spoken Cambodian sentences (~${charsPerBeat} Khmer characters) in EVERY SINGLE BEAT so the narrator tells the story thoroughly — do NOT write short 1-sentence summaries! Avoid stiff robotic words like "អន្តរកម្ម", "ដំណើរការប្រព្រឹត្តទៅ", or "សកម្មភាពប្រចាំថ្ងៃបញ្ចប់ទៅដោយ".`,
-          `6. Every narration beat MUST cite exact start_ms/end_ms within [${chapterStartMs}, ${chapterEndMs}] (clamped to [0, ${safeMediaMs}]) matching the visual scene and evidence_ids from the transcript.`,
-          `7. Report what characters actually say or do directly. Only describe emotions when explicitly supported by visual or audio evidence — NEVER invent off-screen plot events.`,
+            ? `5. Keep the tone lively, clear, and faithful to the real conversation (labels: "hook", "dialogue", "scene", "highlight", "summary"). NEVER invent fake drama or romance.`
+            : `5. Keep the tone engaging like a real Cambodian movie narrator with smooth transitions ("បន្ទាប់មក...", "ភ្លាមនោះ...", "ពេលនោះដែរ...", "ចុងក្រោយ...") while staying 100% faithful to what each speaker actually says in that clip.`,
+          `6. DURATION BUDGET: Target ~${chapterTargetSec} seconds across ${beatWindows.length || beatsThisChapter} beats (~${charsPerBeat} Khmer characters / 2–4 vivid sentences per beat). Avoid stiff textbook words like "អន្តរកម្ម", "ដំណើរការប្រព្រឹត្តទៅ".`,
+          `7. Return EXACTLY ${beatWindows.length || beatsThisChapter} items matching each beat_index in order, copying that window's exact start_ms, end_ms, and evidence_ids.`,
           'Verified Character Glossary (only characters present in this video):',
           relevantGlossary.map((g) => `${g.zh} -> ${g.km}`).join(', ') ||
             'None — refer to speakers naturally (e.g., បុរសវ័យក្មេង, នារីម្នាក់, អ្នកលក់, តួប្រុស, តួស្រី)',
-          'Visual Scene Evidence:',
+          'Visual Scene Context:',
           JSON.stringify(sceneEvidence),
-          'Chronological Dialogue For This Chapter (timestamps in ms):',
-          JSON.stringify(sampledSegments),
+          beatWindows.length > 0
+            ? 'EXACT DIALOGUE BEAT WINDOWS (Narrate each window 1-to-1 with what characters actually say!):'
+            : 'No spoken dialogue — narrate the visual scenes accurately:',
+          beatWindows.length > 0 ? JSON.stringify(beatWindows) : '[]',
         ]
           .filter(Boolean)
           .join('\n');
@@ -1132,43 +1161,37 @@ export async function generateStoryRecapPlan(params: {
           }
         }
 
-        // If a single chapter still failed after 3 retries, translate that chapter's dialogue cleanly instead of aborting the whole recap
-        if (raw.length === 0 && sampledSegments.length > 0) {
-          const perSub = Math.max(1, Math.ceil(sampledSegments.length / beatsThisChapter));
-          const fallbackZhChunks: string[] = [];
-          const fallbackSlices: SubtitleSegmentInput[][] = [];
-          for (let bIdx = 0; bIdx < beatsThisChapter; bIdx++) {
-            const subSlice = sampledSegments.slice(bIdx * perSub, (bIdx + 1) * perSub);
-            if (subSlice.length === 0) break;
-            fallbackSlices.push(subSlice);
-            fallbackZhChunks.push(subSlice.map((s) => s.source_text).join(' '));
-          }
+        // If a single chapter still failed after 3 retries, translate each exact beat window cleanly
+        if (raw.length === 0 && beatWindows.length > 0) {
+          const fallbackZhChunks = beatWindows.map((w) => w.dialogue.map((d) => d.zh).join(' '));
           const neuralRes = await translateLinesNeuralFree(fallbackZhChunks, relevantGlossary);
-          fallbackSlices.forEach((subSlice, bIdx) => {
-            const existingKm = subSlice
-              .map((s) => s.translated_text || '')
-              .filter(Boolean)
-              .join(' ')
-              .trim();
+          beatWindows.forEach((w, bIdx) => {
+            const existingKm = w.dialogue.map((d) => d.km).filter(Boolean).join(' ').trim();
             const kmChunk = existingKm || neuralRes.translated[bIdx] || fallbackZhChunks[bIdx] || '';
             raw.push({
               segment_id: `ch${ch + 1}_${bIdx + 1}`,
               narration_km: kmChunk,
-              start_ms: subSlice[0]!.start_ms,
-              end_ms: subSlice[subSlice.length - 1]!.end_ms,
-              emotion: isNonDrama ? 'informative' : style,
+              start_ms: w.start_ms,
+              end_ms: w.end_ms,
+              emotion: isNonDrama ? 'dialogue' : style,
               estimated_duration_ms: Math.max(4000, Math.round((kmChunk.length / 13.5) * 1000)),
-              evidence_ids: subSlice.map((s) => s.id),
+              evidence_ids: w.evidence_ids,
             });
           });
         }
 
         if (Array.isArray(raw) && raw.length > 0) {
-          for (const item of raw) {
+          raw.forEach((item, localIdx) => {
             const globalIdx = allClamped.length;
-            const evIds = Array.isArray(item.evidence_ids)
+            const matchedWin = beatWindows[localIdx];
+            const llmEvIds = Array.isArray(item.evidence_ids)
               ? item.evidence_ids.filter((id) => segById.has(id))
               : [];
+            // Anchor strictly to the exact contiguous dialogue window so video footage ALWAYS matches what the narrator says!
+            const evIds =
+              matchedWin && matchedWin.evidence_ids.length > 0
+                ? matchedWin.evidence_ids
+                : llmEvIds;
             const evSegs = evIds
               .map((id) => segById.get(id))
               .filter((x): x is SubtitleSegmentInput => Boolean(x));
@@ -1183,10 +1206,7 @@ export async function generateStoryRecapPlan(params: {
               evSegs.length > 0
                 ? Math.max(
                     authStart + 1500,
-                    Math.min(
-                      safeMediaMs,
-                      Math.max(evSegs[evSegs.length - 1]!.end_ms, item.end_ms || authStart + 5000)
-                    )
+                    Math.min(safeMediaMs, evSegs[evSegs.length - 1]!.end_ms)
                   )
                 : Math.max(
                     authStart + 1500,
@@ -1236,7 +1256,7 @@ export async function generateStoryRecapPlan(params: {
                   : 'needs_review',
             });
             prevClosingLine = finalText.slice(-120);
-          }
+          });
         }
       }
 
