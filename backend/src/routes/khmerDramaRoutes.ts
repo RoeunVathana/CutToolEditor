@@ -30,6 +30,7 @@ import {
   type ChineseTextRemovalConfig,
   type DramaGlossaryEntry,
   type RenderVisualStyle,
+  type SourceAudioMixMode,
   type SubtitleSegmentInput,
 } from '../services/khmerDramaService';
 
@@ -514,6 +515,7 @@ router.post('/render-dubbing-mp4', async (req: Request, res: Response) => {
     aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
     resolution?: '720p' | '1080p' | '4k';
     bgmDuckPercent?: number;
+    sourceAudioMode?: SourceAudioMixMode;
   };
   if (!body.sourceVideoUrl) {
     return res.status(400).json({
@@ -529,7 +531,8 @@ router.post('/render-dubbing-mp4', async (req: Request, res: Response) => {
       ...(body.renderStyle ? { renderStyle: body.renderStyle } : {}),
       aspectRatio: body.aspectRatio || '16:9',
       resolution: body.resolution || '720p',
-      bgmDuckPercent: typeof body.bgmDuckPercent === 'number' ? body.bgmDuckPercent : 0,
+      bgmDuckPercent: typeof body.bgmDuckPercent === 'number' ? body.bgmDuckPercent : 30,
+      ...(body.sourceAudioMode ? { sourceAudioMode: body.sourceAudioMode } : {}),
     });
     return res.json({ data: result });
   } catch (err) {
@@ -603,6 +606,7 @@ router.post('/render-mp4', async (req: Request, res: Response) => {
     aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
     resolution?: '720p' | '1080p' | '4k';
     bgmDuckPercent?: number;
+    sourceAudioMode?: SourceAudioMixMode;
     fallbackDurationSec?: number;
   };
   try {
@@ -616,7 +620,8 @@ router.post('/render-mp4', async (req: Request, res: Response) => {
       ...(body.renderStyle ? { renderStyle: body.renderStyle } : {}),
       aspectRatio: body.aspectRatio || '9:16',
       resolution: body.resolution || '720p',
-      bgmDuckPercent: typeof body.bgmDuckPercent === 'number' ? body.bgmDuckPercent : 18,
+      bgmDuckPercent: typeof body.bgmDuckPercent === 'number' ? body.bgmDuckPercent : 30,
+      ...(body.sourceAudioMode ? { sourceAudioMode: body.sourceAudioMode } : {}),
       ...(typeof body.fallbackDurationSec === 'number'
         ? { fallbackDurationSec: body.fallbackDurationSec }
         : {}),

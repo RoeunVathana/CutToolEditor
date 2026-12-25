@@ -1840,6 +1840,31 @@ export function getRenderStyleFfmpegFilter(style?: RenderVisualStyle): string | 
   }
 }
 
+export type SourceAudioMixMode = 'sfx_vocal_cut' | 'soft_bgm' | 'muted';
+
+/**
+ * Builds an FFmpeg audio filter that preserves movie Sound Effects (punches, explosions,
+ * sword clashes, ambient stereo) and Background Music (BGM) while removing center-panned
+ * original Chinese dialogue via stereo mid-reduction + bass-SFX branch + vocal formant notch.
+ */
+export function buildSourceAudioMixFilter(
+  inputLabel: string,
+  outputLabel: string,
+  bgmGain: number,
+  mode: SourceAudioMixMode = 'sfx_vocal_cut'
+): string {
+  const safeGain = Math.max(0.01, Math.min(1.5, bgmGain));
+  if (mode === 'sfx_vocal_cut') {
+    return (
+      `${inputLabel}asplit=2[sfx_low][sfx_wide];` +
+      `[sfx_low]lowpass=f=180,volume=1.25[sfx_bass];` +
+      `[sfx_wide]highpass=f=180,stereotools=mlev=0.06:slev=1.45,equalizer=f=1100:t=q:w=1.1:g=-12,equalizer=f=2400:t=q:w=1.2:g=-10[sfx_stereo];` +
+      `[sfx_bass][sfx_stereo]amix=inputs=2:duration=longest:normalize=0,volume=${safeGain.toFixed(2)}${outputLabel}`
+    );
+  }
+  return `${inputLabel}volume=${safeGain.toFixed(2)}${outputLabel}`;
+}
+
 export async function renderKhmerDramaMp4(params: {
   title: string;
   sourceVideoUrl?: string;
@@ -1851,6 +1876,7 @@ export async function renderKhmerDramaMp4(params: {
   aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
   resolution?: '720p' | '1080p' | '4k';
   bgmDuckPercent?: number;
+  sourceAudioMode?: SourceAudioMixMode;
   fallbackDurationSec?: number;
 }): Promise<RenderedMp4Result> {
   const ffmpegExe = await resolveFfmpegBinary();
@@ -1861,7 +1887,11 @@ export async function renderKhmerDramaMp4(params: {
   const aspect = params.aspectRatio || '9:16';
   const resPreset = params.resolution || '720p';
   const { width, height } = getTargetDimensions(aspect, resPreset);
-  const bgmGain = Math.max(0, Math.min(1, (params.bgmDuckPercent ?? 0) / 100));
+  const sourceAudioMode: SourceAudioMixMode = params.sourceAudioMode || 'sfx_vocal_cut';
+  const bgmGain =
+    sourceAudioMode === 'muted'
+      ? 0
+      : Math.max(0, Math.min(1, (params.bgmDuckPercent ?? 30) / 100));
 
   const mediaDir = getMediaUploadDir();
   const ttsDir = getDramaTtsDir();
@@ -2176,7 +2206,8 @@ export async function renderKhmerDramaMp4(params: {
 
     if (includeSourceAudio) {
       filterParts.push(
-        `[src_a]volume=${bgmGain.toFixed(2)}[bgm];[nar]asplit=2[nar_sc][nar_mix];[bgm][nar_sc]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=250[bgm_ducked];[bgm_ducked][nar_mix]amix=inputs=2:duration=shortest:dropout_transition=2,alimiter=limit=0.95[aout]`
+        buildSourceAudioMixFilter('[src_a]', '[bgm]', bgmGain, sourceAudioMode),
+        `[nar]asplit=2[nar_sc][nar_mix];[bgm][nar_sc]sidechaincompress=threshold=0.05:ratio=2.8:attack=25:release=220[bgm_ducked];[bgm_ducked][nar_mix]amix=inputs=2:duration=shortest:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]`
       );
       audioMapLabel = '[aout]';
     } else {
@@ -2280,6 +2311,7 @@ export async function renderKhmerDubbingMp4(params: {
   aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
   resolution?: '720p' | '1080p' | '4k';
   bgmDuckPercent?: number;
+  sourceAudioMode?: SourceAudioMixMode;
 }): Promise<RenderedMp4Result> {
   const ffmpegExe = await resolveFfmpegBinary();
   if (!ffmpegExe) {
@@ -2299,7 +2331,11 @@ export async function renderKhmerDubbingMp4(params: {
   const aspect = params.aspectRatio || '16:9';
   const resPreset = params.resolution || '720p';
   const { width, height } = getTargetDimensions(aspect, resPreset);
-  const bgmGain = Math.max(0, Math.min(1, (params.bgmDuckPercent ?? 0) / 100));
+  const sourceAudioMode: SourceAudioMixMode = params.sourceAudioMode || 'sfx_vocal_cut';
+  const bgmGain =
+    sourceAudioMode === 'muted'
+      ? 0
+      : Math.max(0, Math.min(1, (params.bgmDuckPercent ?? 30) / 100));
   const sourceProbe = await probeMediaWithFfmpeg(sourceVideoPath);
   const includeSourceAudio = Boolean(sourceProbe.hasAudio && bgmGain > 0.005);
 
@@ -2367,7 +2403,8 @@ export async function renderKhmerDubbingMp4(params: {
   const mixInputs: string[] = [];
   if (includeSourceAudio) {
     filterParts.push(
-      `[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${bgmGain.toFixed(2)}[bgm]`
+      `[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[dub_src_a]`,
+      buildSourceAudioMixFilter('[dub_src_a]', '[bgm]', bgmGain, sourceAudioMode)
     );
     mixInputs.push('[bgm]');
   }

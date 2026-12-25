@@ -7,6 +7,7 @@ import { getMediaUploadDir } from '../routes/mediaRoutes';
 import {
   analyzeAudioDialogueSpeakers,
   analyzeScenesMultimodalWithGemini,
+  buildSourceAudioMixFilter,
   generateStoryRecapPlan,
   getDramaTtsDir,
   probeMediaWithFfmpeg,
@@ -20,6 +21,7 @@ import {
   type DetectedVideoScene,
   type DramaGlossaryEntry,
   type RecapSegmentPlan,
+  type SourceAudioMixMode,
   type SubtitleSegmentInput,
   type VideoContentType,
 } from './khmerDramaService';
@@ -78,6 +80,7 @@ export interface PipelineStepRequest {
   aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
   resolution?: '720p' | '1080p' | '4k';
   bgmDuckPercent?: number;
+  sourceAudioMode?: SourceAudioMixMode;
   chineseTextRemoval?: ChineseTextRemovalConfig;
   segments?: SubtitleSegmentInput[];
   recapSegments?: RecapSegmentPlan[];
@@ -813,10 +816,15 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     const srcVideoPath = resolveSourceVideo();
     const srcProbe = srcVideoPath ? await probeMediaWithFfmpeg(srcVideoPath) : null;
     const mixedWavPath = path.join(dir, 'mixed_audio.wav');
-    const bgmGain = Math.max(0, Math.min(1, (req.bgmDuckPercent ?? 0) / 100));
+    const sourceAudioMode: SourceAudioMixMode = req.sourceAudioMode || 'sfx_vocal_cut';
+    const bgmGain =
+      sourceAudioMode === 'muted'
+        ? 0
+        : Math.max(0, Math.min(1, (req.bgmDuckPercent ?? 30) / 100));
 
     if (srcVideoPath && srcProbe?.hasAudio && bgmGain > 0.005) {
-      // Real FFmpeg sidechain compression ducking + limiter
+      // Real FFmpeg SFX/BGM vocal-cut + gentle cinema sidechain ducking + limiter
+      const sfxFilter = buildSourceAudioMixFilter('[src_a]', '[bgm]', bgmGain, sourceAudioMode);
       await execFileAsync(
         ffmpegExe,
         [
@@ -829,7 +837,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
           '-i',
           narrationWavPath,
           '-filter_complex',
-          `[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${bgmGain.toFixed(2)}[bgm];[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asplit=2[nar_sc][nar_mix];[bgm][nar_sc]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=250[bgm_ducked];[bgm_ducked][nar_mix]amix=inputs=2:duration=longest:dropout_transition=2,alimiter=limit=0.95[mix]`,
+          `[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[src_a];${sfxFilter};[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asplit=2[nar_sc][nar_mix];[bgm][nar_sc]sidechaincompress=threshold=0.05:ratio=2.8:attack=25:release=220[bgm_ducked];[bgm_ducked][nar_mix]amix=inputs=2:duration=longest:dropout_transition=2:normalize=0,alimiter=limit=0.95[mix]`,
           '-map',
           '[mix]',
           '-acodec',
@@ -850,15 +858,17 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     const art: PipelineStepArtifact = {
       step: 8,
       status: 'completed',
-      artifactVersionId: makeVersionId(8, `${mixProbe.durationSec}|${req.bgmDuckPercent ?? 18}`),
+      artifactVersionId: makeVersionId(8, `${mixProbe.durationSec}|${req.bgmDuckPercent ?? 30}|${sourceAudioMode}`),
       provider: 'ffmpeg-sidechain',
-      model: 'sidechaincompress+alimiter',
+      model: sourceAudioMode === 'sfx_vocal_cut' ? 'vocal-cut-sfx+sidechain' : 'sidechaincompress+alimiter',
       outputFiles: ['mixed_audio.wav'],
       outputUrls: [`${urlBase}/mixed_audio.wav`],
       summary:
         bgmGain <= 0.005
           ? `Original video voice muted (0%) → pure Khmer narration mixed_audio.wav (${mixProbe.durationSec}s)`
-          : `Sidechain-ducked (${req.bgmDuckPercent ?? 0}%) + limiter → mixed_audio.wav (${mixProbe.durationSec}s)`,
+          : sourceAudioMode === 'sfx_vocal_cut'
+            ? `SFX + BGM preserved (${Math.round(bgmGain * 100)}%, Chinese voice cut) + Khmer narration (${mixProbe.durationSec}s)`
+            : `Sidechain-ducked (${Math.round(bgmGain * 100)}%) + limiter → mixed_audio.wav (${mixProbe.durationSec}s)`,
       durationMs: elapsedMs(),
       updatedAt: now,
       data: { durationSec: mixProbe.durationSec, sidechainCompress: Boolean(srcVideoPath && srcProbe?.hasAudio) },
@@ -904,7 +914,8 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     });
 
     const renderAspect = req.aspectRatio || '16:9';
-    const renderBgm = req.bgmDuckPercent ?? 0;
+    const renderBgm = req.bgmDuckPercent ?? 30;
+    const renderAudioMode: SourceAudioMixMode = req.sourceAudioMode || 'sfx_vocal_cut';
     const renderSignature = crypto
       .createHash('sha1')
       .update(
@@ -912,6 +923,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
           aspectRatio: renderAspect,
           resolution: '720p',
           bgmDuckPercent: renderBgm,
+          sourceAudioMode: renderAudioMode,
           chineseTextRemoval: req.chineseTextRemoval || { mode: 'off' },
           beats: beats.map((b) => [b.segment_id, b.narration_km, b.source_start_ms]),
           audios: narrationAudioUrls,
@@ -930,6 +942,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       aspectRatio: renderAspect,
       resolution: '720p',
       bgmDuckPercent: renderBgm,
+      sourceAudioMode: renderAudioMode,
     });
     const previewPath = path.join(dir, 'preview.mp4');
     fs.copyFileSync(rendered.outputPath, previewPath);
@@ -972,7 +985,8 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
 
     const exportAspect = req.aspectRatio || '16:9';
     const exportRes = req.resolution || '720p';
-    const exportBgm = req.bgmDuckPercent ?? 0;
+    const exportBgm = req.bgmDuckPercent ?? 30;
+    const exportAudioMode: SourceAudioMixMode = req.sourceAudioMode || 'sfx_vocal_cut';
     const exportSignature = crypto
       .createHash('sha1')
       .update(
@@ -980,6 +994,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
           aspectRatio: exportAspect,
           resolution: exportRes,
           bgmDuckPercent: exportBgm,
+          sourceAudioMode: exportAudioMode,
           chineseTextRemoval: req.chineseTextRemoval || { mode: 'off' },
           beats: beats.map((b) => [b.segment_id, b.narration_km, b.source_start_ms]),
           audios: narrationAudioUrls,
@@ -1030,6 +1045,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
         aspectRatio: exportAspect,
         resolution: exportRes,
         bgmDuckPercent: exportBgm,
+        sourceAudioMode: exportAudioMode,
       });
       videoCodecUsed = rendered.videoCodecUsed;
       fs.copyFileSync(rendered.outputPath, finalMp4Path);

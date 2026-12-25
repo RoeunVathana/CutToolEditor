@@ -284,7 +284,8 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const [aspectRatio, setAspectRatio] = useState<DramaAspectRatio>(
     initialDraft?.aspectRatio || '16:9'
   );
-  const [bgmDuckPercent, setBgmDuckPercent] = useState<number>(0);
+  const [bgmDuckPercent, setBgmDuckPercent] = useState<number>(30);
+  const [sourceAudioMode, setSourceAudioMode] = useState<'sfx_vocal_cut' | 'soft_bgm' | 'muted'>('sfx_vocal_cut');
   const [asrMode, setAsrMode] = useState<'local-first' | 'cloud-groq' | 'local-only'>('local-first');
   const [cloudConsent, setCloudConsent] = useState<boolean>(false);
   const [encoderChoice, setEncoderChoice] = useState<'h264_nvenc' | 'h264_qsv' | 'h264_amf' | 'libx264'>('libx264');
@@ -894,7 +895,10 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       return;
     }
     if (videoRef.current) {
-      videoRef.current.volume = mutedTracks.bgm ? 0 : Math.max(0, Math.min(1, bgmDuckPercent / 100));
+      videoRef.current.volume =
+        mutedTracks.bgm || sourceAudioMode === 'muted'
+          ? 0
+          : Math.max(0, Math.min(1, bgmDuckPercent / 100));
     }
     if (workMode === 'recap' && activeRecapBeat && lastPlayedBeatRef.current !== activeRecapBeat.segment_id) {
       lastPlayedBeatRef.current = activeRecapBeat.segment_id;
@@ -944,6 +948,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     workMode,
     activeRecapBeat,
     bgmDuckPercent,
+    sourceAudioMode,
     mutedTracks,
     selectedVoice,
     directorPlan.ratePercent,
@@ -1330,6 +1335,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       if (selectedTimelineItem.kind === 'bgm') {
         setBgmTrackRemoved(true);
         setBgmDuckPercent(0);
+        setSourceAudioMode('muted');
         setSelectedTimelineItem(null);
         flashToast('Deleted BG Audio / Source Audio container.');
         return;
@@ -1443,6 +1449,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         aspectRatio,
         resolution: exportResolution,
         bgmDuckPercent,
+        sourceAudioMode,
         chineseTextRemoval: {
           mode: chineseRemoveMode,
           bottomPct: chineseRemoveBottomPct,
@@ -2194,6 +2201,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         aspectRatio,
         resolution: exportResolution,
         bgmDuckPercent,
+        sourceAudioMode,
         fallbackDurationSec: Math.max(4, Math.round(mediaDurationMs / 1000) || 8),
       });
 
@@ -2255,6 +2263,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         aspectRatio,
         resolution: exportResolution,
         bgmDuckPercent,
+        sourceAudioMode,
       });
       if (res.data?.downloadUrl) {
         setLastRenderedMp4(res.data);
@@ -4042,28 +4051,63 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     </div>
                     <div>
                       <label className="prop-field-label">
-                        <span>Original Video Sound</span>
-                        <span style={{ fontFamily: 'var(--mono)', color: bgmDuckPercent === 0 ? '#8DE9B8' : '#9AF2C1' }}>
-                          {bgmDuckPercent === 0 ? 'Muted (0%)' : `${bgmDuckPercent}%`}
+                        <span>Sound Effects &amp; BGM</span>
+                        <span style={{ fontFamily: 'var(--mono)', color: sourceAudioMode === 'muted' || bgmDuckPercent === 0 ? '#94A3B8' : '#9AF2C1' }}>
+                          {sourceAudioMode === 'muted' || bgmDuckPercent === 0
+                            ? 'Muted (0%)'
+                            : sourceAudioMode === 'sfx_vocal_cut'
+                              ? `SFX Only · ${bgmDuckPercent}%`
+                              : `Original · ${bgmDuckPercent}%`}
                         </span>
                       </label>
-                      <input type="range" min={0} max={60} value={bgmDuckPercent} onChange={(e) => setBgmDuckPercent(Number(e.target.value))} />
-                      <div style={{ display: 'flex', gap: 5, marginTop: 4 }}>
+                      <input
+                        type="range"
+                        min={0}
+                        max={80}
+                        value={sourceAudioMode === 'muted' ? 0 : bgmDuckPercent}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          setBgmDuckPercent(v);
+                          if (v === 0) setSourceAudioMode('muted');
+                          else if (sourceAudioMode === 'muted') setSourceAudioMode('sfx_vocal_cut');
+                        }}
+                      />
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 4, marginTop: 4 }}>
                         <button
                           type="button"
-                          className={bgmDuckPercent === 0 ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
-                          style={{ flex: 1, fontSize: 10, padding: '3px 6px' }}
-                          onClick={() => setBgmDuckPercent(0)}
+                          className={sourceAudioMode === 'sfx_vocal_cut' && bgmDuckPercent > 0 ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                          style={{ fontSize: 9.5, padding: '4px 5px' }}
+                          title="Keeps punches, explosions, sword SFX & BGM while cutting center Chinese voices"
+                          onClick={() => {
+                            setSourceAudioMode('sfx_vocal_cut');
+                            setBgmDuckPercent((prev) => (prev < 15 ? 30 : prev));
+                          }}
                         >
-                          Mute Original (0%)
+                          SFX + BGM
                         </button>
                         <button
                           type="button"
-                          className={bgmDuckPercent > 0 ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
-                          style={{ flex: 1, fontSize: 10, padding: '3px 6px' }}
-                          onClick={() => setBgmDuckPercent(12)}
+                          className={sourceAudioMode === 'soft_bgm' && bgmDuckPercent > 0 ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                          style={{ fontSize: 9.5, padding: '4px 5px' }}
+                          title="Keeps soft original video audio ducked under Khmer narrator"
+                          onClick={() => {
+                            setSourceAudioMode('soft_bgm');
+                            setBgmDuckPercent(18);
+                          }}
                         >
-                          Soft BGM (12%)
+                          Soft Orig
+                        </button>
+                        <button
+                          type="button"
+                          className={sourceAudioMode === 'muted' || bgmDuckPercent === 0 ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                          style={{ fontSize: 9.5, padding: '4px 5px' }}
+                          title="Mute original sound completely (Khmer narrator only)"
+                          onClick={() => {
+                            setSourceAudioMode('muted');
+                            setBgmDuckPercent(0);
+                          }}
+                        >
+                          Mute (0%)
                         </button>
                       </div>
                     </div>
@@ -4843,7 +4887,13 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   >
                     <span style={{ position: 'relative', zIndex: 1 }}>
                       {videoFileUrl
-                        ? `Source Video Audio · ${bgmDuckPercent === 0 ? 'Muted (0%)' : `Ducked (${bgmDuckPercent}%)`}`
+                        ? `Source Audio / SFX · ${
+                            sourceAudioMode === 'muted' || bgmDuckPercent === 0
+                              ? 'Muted (0%)'
+                              : sourceAudioMode === 'sfx_vocal_cut'
+                                ? `SFX + BGM (${bgmDuckPercent}% · Vocal Cut)`
+                                : `Soft Original (${bgmDuckPercent}%)`
+                          }`
                         : 'Import a video to load source audio track'}
                     </span>
                     {videoFileUrl && (
