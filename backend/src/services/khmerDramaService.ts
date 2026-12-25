@@ -1336,7 +1336,7 @@ export async function renderKhmerDramaMp4(params: {
   const aspect = params.aspectRatio || '9:16';
   const resPreset = params.resolution || '720p';
   const { width, height } = getTargetDimensions(aspect, resPreset);
-  const bgmGain = Math.max(0.05, Math.min(1, (params.bgmDuckPercent ?? 18) / 100));
+  const bgmGain = Math.max(0, Math.min(1, (params.bgmDuckPercent ?? 0) / 100));
 
   const mediaDir = getMediaUploadDir();
   const ttsDir = getDramaTtsDir();
@@ -1468,7 +1468,7 @@ export async function renderKhmerDramaMp4(params: {
       filterParts.push(`${normLabels.join('')}concat=n=${normLabels.length}:v=0:a=1[nar]`);
     }
 
-    if (sourceVideoPath && sourceHasAudio) {
+    if (sourceVideoPath && sourceHasAudio && bgmGain > 0.005) {
       filterParts.push(
         `[src_a]volume=${bgmGain.toFixed(2)}[bgm];[nar]asplit=2[nar_sc][nar_mix];[bgm][nar_sc]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=250[bgm_ducked];[bgm_ducked][nar_mix]amix=inputs=2:duration=shortest:dropout_transition=2,alimiter=limit=0.95[aout]`
       );

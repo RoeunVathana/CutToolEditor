@@ -282,7 +282,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const [aspectRatio, setAspectRatio] = useState<DramaAspectRatio>(
     initialDraft?.aspectRatio || '16:9'
   );
-  const [bgmDuckPercent, setBgmDuckPercent] = useState<number>(18);
+  const [bgmDuckPercent, setBgmDuckPercent] = useState<number>(0);
   const [asrMode, setAsrMode] = useState<'local-first' | 'cloud-groq' | 'local-only'>('local-first');
   const [cloudConsent, setCloudConsent] = useState<boolean>(false);
   const [encoderChoice, setEncoderChoice] = useState<'h264_nvenc' | 'h264_qsv' | 'h264_amf' | 'libx264'>('libx264');
@@ -3276,10 +3276,30 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     </div>
                     <div>
                       <label className="prop-field-label">
-                        <span>BG Audio Ducking</span>
-                        <span style={{ fontFamily: 'var(--mono)', color: '#9AF2C1' }}>{bgmDuckPercent}%</span>
+                        <span>Original Video Sound</span>
+                        <span style={{ fontFamily: 'var(--mono)', color: bgmDuckPercent === 0 ? '#8DE9B8' : '#9AF2C1' }}>
+                          {bgmDuckPercent === 0 ? 'Muted (0%)' : `${bgmDuckPercent}%`}
+                        </span>
                       </label>
                       <input type="range" min={0} max={60} value={bgmDuckPercent} onChange={(e) => setBgmDuckPercent(Number(e.target.value))} />
+                      <div style={{ display: 'flex', gap: 5, marginTop: 4 }}>
+                        <button
+                          type="button"
+                          className={bgmDuckPercent === 0 ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                          style={{ flex: 1, fontSize: 10, padding: '3px 6px' }}
+                          onClick={() => setBgmDuckPercent(0)}
+                        >
+                          Mute Original (0%)
+                        </button>
+                        <button
+                          type="button"
+                          className={bgmDuckPercent > 0 ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                          style={{ flex: 1, fontSize: 10, padding: '3px 6px' }}
+                          onClick={() => setBgmDuckPercent(12)}
+                        >
+                          Soft BGM (12%)
+                        </button>
+                      </div>
                     </div>
                   </div>
 

@@ -694,9 +694,9 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     const srcVideoPath = resolveSourceVideo();
     const srcProbe = srcVideoPath ? await probeMediaWithFfmpeg(srcVideoPath) : null;
     const mixedWavPath = path.join(dir, 'mixed_audio.wav');
-    const bgmGain = Math.max(0.05, Math.min(1, (req.bgmDuckPercent ?? 18) / 100));
+    const bgmGain = Math.max(0, Math.min(1, (req.bgmDuckPercent ?? 0) / 100));
 
-    if (srcVideoPath && srcProbe?.hasAudio) {
+    if (srcVideoPath && srcProbe?.hasAudio && bgmGain > 0.005) {
       // Real FFmpeg sidechain compression ducking + limiter
       await execFileAsync(
         ffmpegExe,
@@ -733,7 +733,10 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       model: 'sidechaincompress+alimiter',
       outputFiles: ['mixed_audio.wav'],
       outputUrls: [`${urlBase}/mixed_audio.wav`],
-      summary: `Sidechain-ducked (${req.bgmDuckPercent ?? 18}%) + limiter → mixed_audio.wav (${mixProbe.durationSec}s)`,
+      summary:
+        bgmGain <= 0.005
+          ? `Original video voice muted (0%) → pure Khmer narration mixed_audio.wav (${mixProbe.durationSec}s)`
+          : `Sidechain-ducked (${req.bgmDuckPercent ?? 0}%) + limiter → mixed_audio.wav (${mixProbe.durationSec}s)`,
       durationMs: elapsedMs(),
       updatedAt: now,
       data: { durationSec: mixProbe.durationSec, sidechainCompress: Boolean(srcVideoPath && srcProbe?.hasAudio) },
@@ -773,7 +776,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       ...(recapCutClips.length > 0 ? { recapCutClips } : {}),
       aspectRatio: req.aspectRatio || '16:9',
       resolution: '720p',
-      bgmDuckPercent: req.bgmDuckPercent ?? 18,
+      bgmDuckPercent: req.bgmDuckPercent ?? 0,
     });
     const previewPath = path.join(dir, 'preview.mp4');
     fs.copyFileSync(rendered.outputPath, previewPath);
@@ -829,7 +832,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       ...(recapCutClips.length > 0 ? { recapCutClips } : {}),
       aspectRatio: req.aspectRatio || '9:16',
       resolution: req.resolution || '720p',
-      bgmDuckPercent: req.bgmDuckPercent ?? 18,
+      bgmDuckPercent: req.bgmDuckPercent ?? 0,
     });
 
     const finalMp4Path = path.join(dir, 'final.mp4');
@@ -854,7 +857,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       title: req.title || safeId,
       aspectRatio: req.aspectRatio || '9:16',
       resolution: req.resolution || '720p',
-      bgmDuckPercent: req.bgmDuckPercent ?? 18,
+      bgmDuckPercent: req.bgmDuckPercent ?? 0,
       exportedAt: now,
       probe: rendered.probe,
       recapSegments: beats,
