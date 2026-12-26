@@ -427,6 +427,10 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   ]);
   const [showExportModal, setShowExportModal] = useState<boolean>(false);
   const [showAiSettingsModal, setShowAiSettingsModal] = useState<boolean>(false);
+  const [showCommandPalette, setShowCommandPalette] = useState<boolean>(false);
+  const [commandQuery, setCommandQuery] = useState<string>('');
+  const [isFixingAllBeats, setIsFixingAllBeats] = useState<boolean>(false);
+  const [processingElapsedSec, setProcessingElapsedSec] = useState<number>(0);
   const [customPronunciationRules, setCustomPronunciationRules] = useState<
     Array<{ pattern: string; spoken: string }>
   >(() => {
@@ -1136,24 +1140,36 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
               });
               if (probeRes.data) {
                 setMediaProbe(probeRes.data);
+                // Smart Auto-Setup: automatically match aspect ratio & optimal recap length to imported video
+                let smartAspect: DramaAspectRatio = aspectRatio;
+                if (probeRes.data.width > 0 && probeRes.data.height > 0) {
+                  if (probeRes.data.height > probeRes.data.width * 1.15) {
+                    smartAspect = '9:16';
+                  } else if (Math.abs(probeRes.data.width - probeRes.data.height) < 80) {
+                    smartAspect = '1:1';
+                  } else {
+                    smartAspect = '16:9';
+                  }
+                  setAspectRatio(smartAspect);
+                }
+                let smartTargetMin = Math.max(1, Math.round(targetDurationSec / 60));
                 if (probeRes.data.durationSec > 0) {
                   const probedMs = Math.round(probeRes.data.durationSec * 1000);
                   setMediaDurationMs(probedMs);
-                  const maxSensibleTarget = Math.max(60, Math.round(probeRes.data.durationSec * 1.8));
-                  setTargetDurationSec((prev) =>
-                    prev > maxSensibleTarget ? Math.max(30, Math.round(probeRes.data.durationSec)) : prev
-                  );
+                  const durMin = probeRes.data.durationSec / 60;
+                  smartTargetMin = durMin <= 3 ? 1 : durMin <= 12 ? 3 : durMin <= 30 ? 5 : 10;
+                  setTargetDurationSec(smartTargetMin * 60);
                 }
                 appendLog(
-                  `FFmpeg probed "${file.name}": ${probeRes.data.width}x${probeRes.data.height} · ${probeRes.data.fps}fps · ${probeRes.data.durationSec}s · ${probeRes.data.videoCodec || 'video'}/${probeRes.data.audioCodec || 'no-audio'}.`
+                  `Smart Setup (${file.name}): ${probeRes.data.width}x${probeRes.data.height} (${smartAspect}) · ${probeRes.data.fps}fps · ${probeRes.data.durationSec}s → recommended ${smartTargetMin}m recap + AI SFX Only.`
                 );
               }
             } catch {
               appendLog(`Uploaded "${file.name}" (FFmpeg probe unavailable).`);
             }
-            // Automatically extract real PCM waveform peaks + vocal-cut SFX/BGM backing track
+            // Automatically extract real PCM waveform peaks + AI UVR vocal-cut SFX/BGM backing track
             void handleExtractBackingTrack(persisted.playbackUrl, true);
-            flashToast(`Imported "${file.name}" (FFmpeg MP4 export ready)`);
+            flashToast(`Smart Import ready: "${file.name}" · AI SFX extracting in background`);
           } else {
             appendLog(`Loaded "${file.name}" in browser memory (backend upload unavailable).`);
             flashToast(`Loaded "${file.name}" locally`);
@@ -2113,6 +2129,10 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       } else if (!mod && key === 'f') {
         e.preventDefault();
         setBigPreview((v) => !v);
+      } else if (mod && key === 'k') {
+        e.preventDefault();
+        setShowCommandPalette((v) => !v);
+        setCommandQuery('');
       } else if (mod && key === 'e') {
         e.preventDefault();
         setShowExportModal(true);
@@ -2122,6 +2142,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       } else if (e.key === 'Escape') {
         setShowShortcutsModal(false);
         setShowExportModal(false);
+        setShowCommandPalette(false);
         setTimelineTool('select');
       }
     };
@@ -3013,6 +3034,77 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     }
   }, [customPronunciationRules]);
 
+  const isAnyAiJobActive =
+    isRunningPipeline || isAutoDubRunning || isSynthesizingVoices || isExtractingBacking || isRemovingChineseText || isFixingAllBeats;
+
+  useEffect(() => {
+    if (!isAnyAiJobActive) return;
+    const startedAt = Date.now();
+    const id = window.setInterval(() => {
+      setProcessingElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [isAnyAiJobActive]);
+  const displayedElapsedSec = isAnyAiJobActive ? processingElapsedSec : 0;
+
+  const beatsWithWordIssues = useMemo(
+    () =>
+      recapSegments.filter((b) =>
+        /[\u4E00-\u9FFF\u0E00-\u0E7F]|[A-Za-z]{2,}|\d/.test(b.narration_km || '')
+      ),
+    [recapSegments]
+  );
+
+  const handleFixAllKhmerBeats = async () => {
+    const targets = beatsWithWordIssues.length > 0 ? beatsWithWordIssues : recapSegments;
+    if (targets.length === 0) {
+      flashToast('No recap beats to check.');
+      return;
+    }
+    setIsFixingAllBeats(true);
+    let fixedCount = 0;
+    try {
+      const updatedMap = new Map<string, string>();
+      const BATCH = 3;
+      for (let i = 0; i < targets.length; i += BATCH) {
+        const chunk = targets.slice(i, i + BATCH);
+        await Promise.all(
+          chunk.map(async (beat) => {
+            try {
+              const res = await apiPost<{
+                data: { correctedText: string; spokenText: string };
+              }>('/api/drama/check-khmer-words', {
+                text: beat.narration_km,
+                customRules: customPronunciationRules,
+              });
+              const nextText = (res.data?.correctedText || '').trim();
+              if (nextText && nextText !== beat.narration_km.trim()) {
+                updatedMap.set(beat.segment_id, nextText);
+                fixedCount++;
+              }
+            } catch {
+              // continue other beats
+            }
+          })
+        );
+      }
+      if (updatedMap.size > 0) {
+        updateRecapWithUndo((prev) =>
+          prev.map((r) => {
+            const fixed = updatedMap.get(r.segment_id);
+            return fixed ? { ...r, narration_km: fixed, audioUrl: undefined } : r;
+          })
+        );
+        appendLog(`Smart Khmer Proofreader fixed ${fixedCount}/${targets.length} beat(s) cleanly.`);
+        flashToast(`✨ Auto-fixed Khmer words in ${fixedCount} beat(s)!`);
+      } else {
+        flashToast('✓ All Khmer beats are already clean!');
+      }
+    } finally {
+      setIsFixingAllBeats(false);
+    }
+  };
+
   const handleCheckKhmerWords = async (text: string) => {
     const clean = text.trim();
     if (!clean) {
@@ -3246,6 +3338,19 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
         </div>
 
         <div className="editor-topbar-right" style={{ display: 'flex', alignItems: 'center', gap: 6, justifySelf: 'end' }}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm kd-hide-mobile"
+            style={{ padding: '4px 8px', fontSize: 10.5, fontFamily: 'var(--mono)', gap: 5 }}
+            onClick={() => {
+              setCommandQuery('');
+              setShowCommandPalette(true);
+            }}
+            title="Smart Command Palette (Ctrl+K)"
+          >
+            <Search size={12} color="#9AF2C1" />
+            <span>⌘K</span>
+          </button>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowAiSettingsModal(true)} title="AI Settings">
             <Settings size={13} color={capabilities?.geminiConfigured ? '#9AF2C1' : '#94A3B8'} /> <span className="editor-btn-label">AI Settings</span>
           </button>
@@ -4359,14 +4464,14 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             </div>
           </div>
 
-          {/* Sleek Live Processing HUD Banner (visible from ANY tab while Recap / Auto Dub / Voice / Backing runs) */}
-          {(isRunningPipeline || isAutoDubRunning || isSynthesizingVoices || isExtractingBacking || isRemovingChineseText) && (
+          {/* Sleek Live Processing HUD Banner OR Context-Aware Smart AI Coach Strip */}
+          {isAnyAiJobActive ? (
             <div
               style={{
                 width: '100%',
                 padding: '7px 14px',
-                background: 'linear-gradient(90deg, rgba(16, 185, 129, 0.14), rgba(11, 17, 30, 0.96))',
-                borderBottom: '1px solid rgba(154, 242, 193, 0.32)',
+                background: 'linear-gradient(90deg, rgba(16, 185, 129, 0.15), rgba(11, 17, 30, 0.96))',
+                borderBottom: '1px solid rgba(154, 242, 193, 0.34)',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 5,
@@ -4379,14 +4484,20 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 }}>
                     {autoDubStatusText ||
                       pipelineMessage ||
-                      (isExtractingBacking
-                        ? 'Extracting vocal-cut SFX & BGM backing track…'
-                        : isRemovingChineseText
-                          ? 'Cleaning hardcoded Chinese text/title with FFmpeg…'
-                          : 'Processing AI Drama Studio pipeline…')}
+                      (isFixingAllBeats
+                        ? 'Smart AI fixing Khmer words & pronunciation across beats…'
+                        : isExtractingBacking
+                          ? 'AI UVR-MDX-Net separating pure SFX & BGM (0% speech)…'
+                          : isRemovingChineseText
+                            ? 'Cleaning hardcoded Chinese text/title with FFmpeg…'
+                            : 'Processing AI Drama Studio pipeline…')}
                   </span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexShrink: 0 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontFamily: 'var(--mono)', fontSize: 10, color: '#94A3B8' }}>
+                    <Clock size={11} color="#9AF2C1" />
+                    {String(Math.floor(displayedElapsedSec / 60)).padStart(2, '0')}:{String(displayedElapsedSec % 60).padStart(2, '0')}
+                  </span>
                   {isRunningPipeline && (
                     <>
                       <span style={{ fontFamily: 'var(--mono)', fontSize: 10.5, fontWeight: 700, color: '#9AF2C1' }}>
@@ -4425,7 +4536,92 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 />
               </div>
             </div>
-          )}
+          ) : videoFileUrl ? (
+            <div className="kd-smart-coach-bar">
+              {beatsWithWordIssues.length > 0 ? (
+                <>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#FDE68A', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <AlertTriangle size={12} color="#FBBF24" />
+                    <span>
+                      <strong>{beatsWithWordIssues.length}</strong> beat(s) have foreign/number leaks — fix for crystal-clear Khmer TTS
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    style={{ padding: '3px 9px', fontSize: 10.5, flexShrink: 0 }}
+                    onClick={() => void handleFixAllKhmerBeats()}
+                  >
+                    <Sparkles size={11} /> Auto-Fix All Beats
+                  </button>
+                </>
+              ) : normalizeLegacyStatus(pipelineSteps[5]?.status) === 'REVIEW_REQUIRED' ? (
+                <>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#A7F3D0', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <CheckCircle2 size={12} color="#34D399" />
+                    <span>
+                      <strong>Step 05 Review:</strong> {recapSegments.length} clean Khmer beats ready — approve to generate Voice + AI SFX Preview
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    style={{ padding: '3px 9px', fontSize: 10.5, flexShrink: 0 }}
+                    onClick={() => void handleRunFullRecapPipeline()}
+                  >
+                    <Sparkles size={11} /> Approve &amp; Continue
+                  </button>
+                </>
+              ) : previewVideoUrl ? (
+                <>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#A7F3D0', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <CheckCircle2 size={12} color="#34D399" />
+                    <span>
+                      <strong>Smart Ready:</strong> {recapSegments.length > 0 ? `${recapSegments.length} beats · ` : ''}AI SFX (0% Speech) · Warm Export Cache Active
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    style={{ padding: '3px 9px', fontSize: 10.5, flexShrink: 0 }}
+                    onClick={() => setShowExportModal(true)}
+                  >
+                    <Download size={11} /> Export Final MP4
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#CBD5E1', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <Sparkles size={12} color="#9AF2C1" />
+                    <span>
+                      <strong>Smart Setup:</strong> {aspectRatio} · {Math.max(1, Math.round(targetDurationSec / 60))}m target · {backingAudioUrl ? 'AI SFX Ready' : 'AI SFX Active'}
+                    </span>
+                  </span>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ padding: '3px 8px', fontSize: 10.5 }}
+                      onClick={() => {
+                        setLeftTab('subtitles');
+                        void handleRunOneClickAutoDub();
+                      }}
+                    >
+                      <Mic size={11} color="#9AF2C1" /> Auto Dub
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      style={{ padding: '3px 9px', fontSize: 10.5 }}
+                      onClick={() => void handleRunFullRecapPipeline()}
+                    >
+                      <Sparkles size={11} /> Smart Recap
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          ) : null}
 
           {/* Centered Preview Frame (Non-passive Ctrl+Wheel zooms ONLY video inside frame) */}
           <div
@@ -5599,20 +5795,35 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       gap: 7,
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
                       <span style={{ fontSize: 10.5, fontWeight: 700, color: '#9AF2C1', letterSpacing: '0.04em' }}>
                         CHECK WORDS &amp; SAY
                       </span>
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        style={{ padding: '3px 8px', fontSize: 10 }}
-                        disabled={isCheckingWords}
-                        onClick={() => void handleCheckKhmerWords(activeRecapBeat.narration_km)}
-                      >
-                        {isCheckingWords ? <Loader2 size={11} className="spin" /> : <Sparkles size={11} />}
-                        Check &amp; Fix Words
-                      </button>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        {recapSegments.length > 1 && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{ padding: '3px 7px', fontSize: 10 }}
+                            disabled={isFixingAllBeats || isCheckingWords}
+                            onClick={() => void handleFixAllKhmerBeats()}
+                            title="AI check & fix all recap beats at once"
+                          >
+                            {isFixingAllBeats ? <Loader2 size={10} className="spin" /> : <CheckCircle2 size={10} color="#9AF2C1" />}
+                            Fix All{beatsWithWordIssues.length > 0 ? ` (${beatsWithWordIssues.length})` : ''}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          style={{ padding: '3px 8px', fontSize: 10 }}
+                          disabled={isCheckingWords || isFixingAllBeats}
+                          onClick={() => void handleCheckKhmerWords(activeRecapBeat.narration_km)}
+                        >
+                          {isCheckingWords ? <Loader2 size={11} className="spin" /> : <Sparkles size={11} />}
+                          Check Beat
+                        </button>
+                      </div>
                     </div>
 
                     {/* Clickable Word Chips — click ANY word to hear Edge-TTS say it aloud! */}
@@ -6778,6 +6989,122 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 <Film size={15} /> Assemble &amp; Render MP4 in Video Editor
               </button>
             )}
+          </div>
+        </div>
+      )}
+
+      {showCommandPalette && (
+        <div className="modal-backdrop" onClick={() => setShowCommandPalette(false)}>
+          <div
+            className="modal-card kd-command-palette"
+            style={{ width: 480, maxWidth: '94vw', padding: 14, gap: 10 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', borderRadius: 10, background: 'rgba(8, 12, 22, 0.9)', border: '1px solid rgba(154, 242, 193, 0.35)' }}>
+              <Search size={15} color="#9AF2C1" />
+              <input
+                type="text"
+                autoFocus
+                value={commandQuery}
+                onChange={(e) => setCommandQuery(e.target.value)}
+                placeholder="Type a smart action (Recap, Auto Dub, Fix Words, 9:16, Export…)"
+                style={{ flex: 1, background: 'transparent', border: 'none', color: '#F8FAFC', fontSize: 12.5, outline: 'none' }}
+              />
+              <kbd style={{ fontFamily: 'var(--mono)', fontSize: 10, color: '#94A3B8', padding: '1px 5px', borderRadius: 4, border: '1px solid rgba(255,255,255,0.12)' }}>
+                ESC
+              </kbd>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 320, overflowY: 'auto' }}>
+              {[
+                {
+                  id: 'import',
+                  label: 'Import Chinese Drama Video or SRT',
+                  hint: 'Upload',
+                  icon: <Upload size={13} color="#9AF2C1" />,
+                },
+                {
+                  id: 'recap',
+                  label: 'Run Smart AI Story Recap Pipeline (10 Steps)',
+                  hint: 'AI Recap',
+                  icon: <Sparkles size={13} color="#9AF2C1" />,
+                },
+                {
+                  id: 'autodub',
+                  label: 'Run 1-Click Auto Dub (AI SFX + Male/Female Khmer)',
+                  hint: 'Auto Dub',
+                  icon: <Mic size={13} color="#9AF2C1" />,
+                },
+                {
+                  id: 'fixwords',
+                  label: `Smart AI Fix All Khmer Words (${beatsWithWordIssues.length} flagged)`,
+                  hint: 'Script',
+                  icon: <CheckCircle2 size={13} color="#34D399" />,
+                },
+                {
+                  id: 'subs',
+                  label: mutedTracks.subtitles ? 'Show Subtitles & Title on Video' : 'Hide Subtitles & Title on Video',
+                  hint: 'C',
+                  icon: <Subtitles size={13} color="#FBBF24" />,
+                },
+                {
+                  id: 'tiktok',
+                  label: 'Switch Aspect Ratio to 9:16 (TikTok / Reels)',
+                  hint: '9:16',
+                  icon: <Film size={13} color="#BCA6FF" />,
+                },
+                {
+                  id: 'youtube',
+                  label: 'Switch Aspect Ratio to 16:9 (YouTube / Facebook)',
+                  hint: '16:9',
+                  icon: <Film size={13} color="#BCA6FF" />,
+                },
+                {
+                  id: 'settings',
+                  label: 'Open AI Settings (API Keys, Models, Voices, GPU)',
+                  hint: 'Config',
+                  icon: <Settings size={13} color="#9AF2C1" />,
+                },
+                {
+                  id: 'export',
+                  label: 'Export Final MP4 / SRT / ASS / JSON',
+                  hint: 'Ctrl+E',
+                  icon: <Download size={13} color="#9AF2C1" />,
+                },
+              ]
+                .filter(
+                  (cmd) =>
+                    !commandQuery.trim() ||
+                    cmd.label.toLowerCase().includes(commandQuery.trim().toLowerCase()) ||
+                    cmd.hint.toLowerCase().includes(commandQuery.trim().toLowerCase())
+                )
+                .map((cmd) => (
+                  <button
+                    key={cmd.id}
+                    type="button"
+                    className="kd-cmd-item"
+                    onClick={() => {
+                      setShowCommandPalette(false);
+                      if (cmd.id === 'import') fileInputRef.current?.click();
+                      else if (cmd.id === 'recap') void handleRunFullRecapPipeline();
+                      else if (cmd.id === 'autodub') {
+                        setLeftTab('subtitles');
+                        void handleRunOneClickAutoDub();
+                      } else if (cmd.id === 'fixwords') void handleFixAllKhmerBeats();
+                      else if (cmd.id === 'subs') toggleTrackMute('subtitles');
+                      else if (cmd.id === 'tiktok') setAspectRatio('9:16');
+                      else if (cmd.id === 'youtube') setAspectRatio('16:9');
+                      else if (cmd.id === 'settings') setShowAiSettingsModal(true);
+                      else if (cmd.id === 'export') setShowExportModal(true);
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                      {cmd.icon}
+                      <span>{cmd.label}</span>
+                    </span>
+                    <span style={{ fontFamily: 'var(--mono)', fontSize: 10, color: '#64748B' }}>{cmd.hint}</span>
+                  </button>
+                ))}
+            </div>
           </div>
         </div>
       )}

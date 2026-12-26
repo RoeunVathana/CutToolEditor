@@ -7175,6 +7175,44 @@ body,
   will-change: scroll-position;
 }
 
+/* Smart AI Coach Strip & Ctrl+K Command Palette */
+.kd-smart-coach-bar {
+  width: 100%;
+  padding: 6px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  background: linear-gradient(90deg, rgba(154, 242, 193, 0.075) 0%, rgba(11, 16, 29, 0.92) 55%, rgba(188, 166, 255, 0.075) 100%);
+  border-bottom: 1px solid rgba(154, 242, 193, 0.16);
+  flex-shrink: 0;
+}
+
+.kd-cmd-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.025);
+  color: #E2E8F0;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.kd-cmd-item:hover {
+  background: rgba(154, 242, 193, 0.12);
+  border-color: rgba(154, 242, 193, 0.35);
+  color: #FFFFFF;
+}
+
 .kd-toast-pill {
   animation: kdSpringIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
