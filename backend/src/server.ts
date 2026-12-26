@@ -10,7 +10,7 @@ import templateRoutes from './routes/templateRoutes';
 import mcpRoutes from './routes/mcpRoutes';
 import khmerDramaRoutes from './routes/khmerDramaRoutes';
 import mediaRoutes, { getMediaUploadDir } from './routes/mediaRoutes';
-import { getDramaExportsDir, getDramaScenesDir, getDramaTtsDir } from './services/khmerDramaService';
+import { getDramaExportsDir, getDramaScenesDir, getDramaTtsDir, pruneStaleDramaArtifacts } from './services/khmerDramaService';
 import { getDramaProjectsDir } from './services/khmerDramaPipelineService';
 import { getAudioUploadDir } from './data/starterSongs';
 import { isGeminiConfigured } from './services/geminiService';
@@ -94,6 +94,14 @@ app.use('/api/media', mediaRoutes);
 app.use(errorHandler);
 
 void initDatabase().finally(() => {
+  const pruned = pruneStaleDramaArtifacts();
+  if (pruned.removedCount > 0) {
+    console.log(`[Studio Janitor] Cleaned ${pruned.removedCount} stale artifact(s) (${pruned.freedMb} MB freed)`);
+  }
+  const janitorTimer = setInterval(() => {
+    pruneStaleDramaArtifacts();
+  }, 30 * 60 * 1000);
+  janitorTimer.unref();
   const server = app.listen(PORT, () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });

@@ -255,10 +255,17 @@ export function resolveSafeFileInDir(baseDir: string, urlOrFileName: string): st
   return fullPath;
 }
 
+const probeMediaCache = new Map<string, MediaProbeResult>();
+
 export async function probeMediaWithFfmpeg(filePath: string): Promise<MediaProbeResult> {
   if (!fs.existsSync(filePath)) {
     throw new Error(`Media file not found: ${path.basename(filePath)}`);
   }
+  const stat = fs.statSync(filePath);
+  const cacheKey = `${path.resolve(filePath)}|${stat.size}|${Math.floor(stat.mtimeMs)}`;
+  const cachedProbe = probeMediaCache.get(cacheKey);
+  if (cachedProbe) return cachedProbe;
+
   const ffmpegExe = await resolveFfmpegBinary();
   if (!ffmpegExe) {
     throw new Error('FFmpeg binary is not installed on this machine.');
@@ -275,7 +282,7 @@ export async function probeMediaWithFfmpeg(filePath: string): Promise<MediaProbe
     stderrText = `${e.stdout || ''}\n${e.stderr || ''}`;
   }
 
-  const sizeBytes = fs.statSync(filePath).size;
+  const sizeBytes = stat.size;
 
   let durationSec = 0;
   const durMatch = stderrText.match(/Duration:\s*(\d{2}):(\d{2}):(\d{2}(?:\.\d+)?)/);
@@ -314,7 +321,7 @@ export async function probeMediaWithFfmpeg(filePath: string): Promise<MediaProbe
     }
   }
 
-  return {
+  const result: MediaProbeResult = {
     fileName: path.basename(filePath),
     sizeBytes,
     durationSec: Number(durationSec.toFixed(2)),
@@ -326,6 +333,12 @@ export async function probeMediaWithFfmpeg(filePath: string): Promise<MediaProbe
     audioSampleRate,
     hasAudio: Boolean(audioCodec),
   };
+  if (probeMediaCache.size >= 256) {
+    const firstKey = probeMediaCache.keys().next().value;
+    if (firstKey) probeMediaCache.delete(firstKey);
+  }
+  probeMediaCache.set(cacheKey, result);
+  return result;
 }
 
 async function probeBinary(cmd: string, args: string[]): Promise<string | null> {
@@ -721,6 +734,104 @@ function getAiClient(): GoogleGenAI | null {
   return new GoogleGenAI({ apiKey: key });
 }
 
+/**
+ * Industrial-strength Gemini caller with exponential backoff + jitter on 429/500/503/network
+ * and automatic model cascade ([GEMINI_DRAMA_MODEL -> gemini-2.5-flash -> gemini-2.0-flash]).
+ */
+async function generateGeminiContentResilient(
+  ai: GoogleGenAI,
+  params: {
+    contents: Parameters<GoogleGenAI['models']['generateContent']>[0]['contents'];
+    config?: Parameters<GoogleGenAI['models']['generateContent']>[0]['config'];
+  }
+) {
+  const models = Array.from(
+    new Set([GEMINI_DRAMA_MODEL, 'gemini-2.5-flash', 'gemini-2.0-flash'].filter(Boolean))
+  );
+  let lastErr: unknown = null;
+  for (const model of models) {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        return await ai.models.generateContent({
+          model,
+          contents: params.contents,
+          ...(params.config ? { config: params.config } : {}),
+        });
+      } catch (err) {
+        lastErr = err;
+        const msg = err instanceof Error ? err.message : String(err);
+        const isTransient = /429|503|500|rate|quota|overloaded|timeout|ECONNRESET|ETIMEDOUT|fetch failed/i.test(msg);
+        const isModelNotFound = /404|not found|not supported/i.test(msg);
+        if (isModelNotFound) break; // cascade immediately to next model
+        if (isTransient && attempt < 2) {
+          const waitMs = 650 * attempt + Math.floor(Math.random() * 350);
+          await new Promise((r) => setTimeout(r, waitMs));
+          continue;
+        }
+        break; // cascade to next model on persistent error
+      }
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Gemini API request failed after retries.');
+}
+
+/**
+ * Automatic disk hygiene janitor: removes stale temp artifacts (.part, rawcuts, batch .m2ts)
+ * older than 20 min and bounds cached exports/AI SFX files so SSD space stays lean.
+ */
+export function pruneStaleDramaArtifacts(): { removedCount: number; freedMb: number } {
+  let removedCount = 0;
+  let freedBytes = 0;
+  try {
+    const exportsDir = getDramaExportsDir();
+    if (!fs.existsSync(exportsDir)) return { removedCount: 0, freedMb: 0 };
+    const now = Date.now();
+    const entries = fs.readdirSync(exportsDir).map((name) => {
+      const fullPath = path.join(exportsDir, name);
+      try {
+        const st = fs.statSync(fullPath);
+        return { name, fullPath, size: st.size, mtimeMs: st.mtimeMs, isFile: st.isFile() };
+      } catch {
+        return null;
+      }
+    }).filter((x): x is { name: string; fullPath: string; size: number; mtimeMs: number; isFile: boolean } => Boolean(x && x.isFile));
+
+    const tryDelete = (item: { fullPath: string; size: number }) => {
+      try {
+        fs.unlinkSync(item.fullPath);
+        removedCount++;
+        freedBytes += item.size;
+      } catch {
+        // ignore locked files
+      }
+    };
+
+    // 1. Remove orphaned temp files older than 20 minutes
+    for (const e of entries) {
+      if (
+        now - e.mtimeMs > 20 * 60 * 1000 &&
+        (/\.part\./i.test(e.name) || /-rawcuts-|-batch-|-stitched-|-nar-|-vidlist-|-dubmaster-|-dub-b\d+/i.test(e.name))
+      ) {
+        tryDelete(e);
+      }
+    }
+
+    // 2. Keep newest 30 MP4 exports and newest 25 AI SFX cache files
+    const mp4s = entries
+      .filter((e) => e.name.endsWith('.mp4') && !e.name.includes('.part.') && fs.existsSync(e.fullPath))
+      .sort((a, b) => b.mtimeMs - a.mtimeMs);
+    for (const old of mp4s.slice(30)) tryDelete(old);
+
+    const sfxCaches = entries
+      .filter((e) => e.name.startsWith('aisfx-cache-') && fs.existsSync(e.fullPath))
+      .sort((a, b) => b.mtimeMs - a.mtimeMs);
+    for (const old of sfxCaches.slice(25)) tryDelete(old);
+  } catch {
+    // ignore cleanup failures
+  }
+  return { removedCount, freedMb: Number((freedBytes / (1024 * 1024)).toFixed(2)) };
+}
+
 export function isLiveGeminiKeyConfigured(): boolean {
   const key = process.env.GEMINI_API_KEY?.trim() || '';
   return Boolean(key && key !== 'your_gemini_api_key_here' && key.length > 15);
@@ -936,8 +1047,7 @@ export async function translateSubtitlesZeroDrift(params: {
           JSON.stringify(chunk.map((s) => ({ id: s.id, text: s.source_text, speaker: s.speaker || '' }))),
         ].join('\n');
 
-        const response = await ai.models.generateContent({
-          model: GEMINI_DRAMA_MODEL,
+        const response = await generateGeminiContentResilient(ai, {
           contents: prompt,
           config: {
             responseMimeType: 'application/json',
@@ -1114,8 +1224,7 @@ export async function analyzeScenesMultimodalWithGemini(params: {
       }
     }
 
-    const response = await ai.models.generateContent({
-      model: GEMINI_DRAMA_MODEL,
+    const response = await generateGeminiContentResilient(ai, {
       contents: [{ role: 'user', parts }],
       config: {
         responseMimeType: 'application/json',
@@ -1454,8 +1563,7 @@ export async function generateStoryRecapPlan(params: {
             if (ch > 0 && attempt === 1) {
               await new Promise((r) => setTimeout(r, 350));
             }
-            const response = await ai.models.generateContent({
-              model: GEMINI_DRAMA_MODEL,
+            const response = await generateGeminiContentResilient(ai, {
               contents: prompt,
               config: {
                 responseMimeType: 'application/json',
@@ -2622,56 +2730,67 @@ export async function renderKhmerDramaMp4(params: {
     });
   }
 
-  // For long recaps (> 16 cuts), render video cuts in clean batches of 12 to MPEG-TS and concat demux them!
+  // For long recaps (> 16 cuts), render video cut batches (2x parallel bounded workers) to MPEG-TS and concat demux!
   let preStitchedVideoPath: string | null = null;
   if (sourceVideoPath && validCuts.length > 16) {
-    const batchTsPaths: string[] = [];
     const batchSize = 12;
+    const batchDefs: Array<{ bStart: number; batch: typeof validCuts; batchTs: string }> = [];
+    const stamp = Date.now();
     for (let bStart = 0; bStart < validCuts.length; bStart += batchSize) {
       const batch = validCuts.slice(bStart, bStart + batchSize);
-      const batchTs = path.join(exportsDir, `${safeSlug}-batch-${bStart}-${Date.now()}.m2ts`);
+      const batchTs = path.join(exportsDir, `${safeSlug}-batch-${bStart}-${stamp}.m2ts`);
       tempCleanupFiles.push(batchTs);
-      const bArgs: string[] = ['-y', '-hide_banner', '-loglevel', 'error'];
-      const bFilters: string[] = [];
-      batch.forEach((cut, idx) => {
-        bArgs.push('-ss', String(cut.startSec), '-t', String(cut.durationSec), '-i', sourceVideoPath);
-        const fadeOutSt = Math.max(0.2, Number((cut.durationSec - 0.18).toFixed(2)));
-        bFilters.push(
-          `[${idx}:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#070B14,setsar=1,fps=30,fade=t=in:st=0:d=0.18,fade=t=out:st=${fadeOutSt}:d=0.18,format=yuv420p[vc${idx}]`
-        );
-        if (includeSourceAudio) {
-          bFilters.push(
-            `[${idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[ac${idx}]`
-          );
-        }
-      });
-      const vLbls = batch.map((_, i) => `[vc${i}]`).join('');
-      bFilters.push(batch.length === 1 ? `[vc0]null[vb]` : `${vLbls}concat=n=${batch.length}:v=1:a=0[vb]`);
-      if (includeSourceAudio) {
-        const aLbls = batch.map((_, i) => `[ac${i}]`).join('');
-        bFilters.push(batch.length === 1 ? `[ac0]anull[ab]` : `${aLbls}concat=n=${batch.length}:v=0:a=1[ab]`);
-      }
-      bArgs.push(
-        '-filter_complex',
-        bFilters.join(';'),
-        '-map',
-        '[vb]',
-        ...(includeSourceAudio ? ['-map', '[ab]', '-c:a', 'aac', '-b:a', '128k'] : ['-an']),
-        '-c:v',
-        'libx264',
-        '-preset',
-        'ultrafast',
-        '-crf',
-        '21',
-        '-pix_fmt',
-        'yuv420p',
-        '-f',
-        'mpegts',
-        batchTs
-      );
-      await execFileAsync(ffmpegExe, bArgs, { timeout: 240000 });
-      batchTsPaths.push(batchTs);
+      batchDefs.push({ bStart, batch, batchTs });
     }
+
+    const BATCH_CONCURRENCY = 2;
+    for (let i = 0; i < batchDefs.length; i += BATCH_CONCURRENCY) {
+      const group = batchDefs.slice(i, i + BATCH_CONCURRENCY);
+      await Promise.all(
+        group.map(async ({ batch, batchTs }) => {
+          const bArgs: string[] = ['-y', '-hide_banner', '-loglevel', 'error'];
+          const bFilters: string[] = [];
+          batch.forEach((cut, idx) => {
+            bArgs.push('-ss', String(cut.startSec), '-t', String(cut.durationSec), '-i', sourceVideoPath);
+            const fadeOutSt = Math.max(0.2, Number((cut.durationSec - 0.18).toFixed(2)));
+            bFilters.push(
+              `[${idx}:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#070B14,setsar=1,fps=30,fade=t=in:st=0:d=0.18,fade=t=out:st=${fadeOutSt}:d=0.18,format=yuv420p[vc${idx}]`
+            );
+            if (includeSourceAudio) {
+              bFilters.push(
+                `[${idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[ac${idx}]`
+              );
+            }
+          });
+          const vLbls = batch.map((_, idx) => `[vc${idx}]`).join('');
+          bFilters.push(batch.length === 1 ? `[vc0]null[vb]` : `${vLbls}concat=n=${batch.length}:v=1:a=0[vb]`);
+          if (includeSourceAudio) {
+            const aLbls = batch.map((_, idx) => `[ac${idx}]`).join('');
+            bFilters.push(batch.length === 1 ? `[ac0]anull[ab]` : `${aLbls}concat=n=${batch.length}:v=0:a=1[ab]`);
+          }
+          bArgs.push(
+            '-filter_complex',
+            bFilters.join(';'),
+            '-map',
+            '[vb]',
+            ...(includeSourceAudio ? ['-map', '[ab]', '-c:a', 'aac', '-b:a', '128k'] : ['-an']),
+            '-c:v',
+            'libx264',
+            '-preset',
+            'ultrafast',
+            '-crf',
+            '21',
+            '-pix_fmt',
+            'yuv420p',
+            '-f',
+            'mpegts',
+            batchTs
+          );
+          await execFileAsync(ffmpegExe, bArgs, { timeout: 240000 });
+        })
+      );
+    }
+    const batchTsPaths = batchDefs.map((b) => b.batchTs);
 
     const vidListPath = path.join(exportsDir, `${safeSlug}-vidlist-${Date.now()}.txt`);
     const stitchedMp4 = path.join(exportsDir, `${safeSlug}-stitched-${Date.now()}.mp4`);

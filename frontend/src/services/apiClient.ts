@@ -4,20 +4,41 @@ export const API_BASE_URL =
   import.meta.env.VITE_API_URL?.replace(/\/$/, '') || 'http://localhost:5000';
 
 export async function apiPost<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const msg =
-      (data && typeof data === 'object' && 'error' in data && typeof data.error === 'string'
-        ? data.error
-        : data?.error?.message) || `Request failed (${res.status})`;
-    throw new Error(msg);
+  const isLongRender = /\/(render-mp4|render-dubbing-mp4|remove-chinese-text)$/i.test(path);
+  const maxAttempts = isLongRender ? 1 : 3;
+  let lastError: Error | null = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const res = await fetch(`${API_BASE_URL}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg =
+          (data && typeof data === 'object' && 'error' in data && typeof data.error === 'string'
+            ? data.error
+            : data?.error?.message) || `Request failed (${res.status})`;
+        if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 600 * attempt + Math.floor(Math.random() * 250)));
+          continue;
+        }
+        throw new Error(msg);
+      }
+      return data as T;
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error('Network error');
+      const isNetworkBlip = /failed to fetch|networkerror|load failed|ecconnrefused/i.test(lastError.message);
+      if (isNetworkBlip && attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 650 * attempt + Math.floor(Math.random() * 250)));
+        continue;
+      }
+      throw lastError;
+    }
   }
-  return data as T;
+  throw lastError || new Error('Request failed.');
 }
 
 export async function fetchProjectsFromDb(): Promise<StudioProject[] | null> {
