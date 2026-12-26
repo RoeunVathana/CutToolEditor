@@ -2374,7 +2374,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       });
 
       setRenderStageText(
-        `Encoding ${exportResolution.toUpperCase()} H.264 MP4 (${renderStyle} grade + Noto Sans Khmer captions)…`
+        `Encoding ${exportResolution.toUpperCase()} H.264 MP4 (${renderStyle} grade · ${
+          mutedTracks.subtitles ? 'clean video' : 'Noto Sans Khmer captions'
+        } · ${sourceAudioMode === 'muted' || bgmDuckPercent === 0 ? 'SFX muted' : `AI SFX ${bgmDuckPercent}%`})…`
       );
 
       const res = await apiPost<{ data: RenderedMp4Info }>('/api/drama/render-mp4', {
@@ -3118,6 +3120,80 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       }
     } finally {
       setIsFixingAllBeats(false);
+    }
+  };
+
+  const handleAutoFixQaSubtitles = async () => {
+    const flagged = segments.filter(
+      (s) => s.status !== 'valid' || /[\u4E00-\u9FFF\u0E00-\u0E7F]|[A-Za-z]{2,}|\d/.test(s.translated_text || '')
+    );
+    if (flagged.length === 0) {
+      flashToast('✓ All subtitles already pass Strict Khmer Language Gate!');
+      return;
+    }
+    setIsFixingAllBeats(true);
+    let fixedCount = 0;
+    try {
+      const updates = new Map<number, string>();
+      const BATCH = 3;
+      for (let i = 0; i < flagged.length; i += BATCH) {
+        const chunk = flagged.slice(i, i + BATCH);
+        await Promise.all(
+          chunk.map(async (seg) => {
+            try {
+              const res = await apiPost<{ data: { correctedText: string } }>('/api/drama/check-khmer-words', {
+                text: seg.translated_text || seg.source_text,
+                customRules: customPronunciationRules,
+              });
+              const clean = (res.data?.correctedText || '').trim();
+              if (clean) {
+                updates.set(seg.id, clean);
+                fixedCount++;
+              }
+            } catch {
+              // skip failed line
+            }
+          })
+        );
+      }
+      if (updates.size > 0) {
+        setSegments((prev) =>
+          prev.map((s) => {
+            const fixed = updates.get(s.id);
+            return fixed ? { ...s, translated_text: fixed, status: 'valid', warnings: [] } : s;
+          })
+        );
+        appendLog(`Auto-fixed ${fixedCount} flagged Khmer subtitle(s) for Pre-Export QA.`);
+        flashToast(`✨ Auto-fixed ${fixedCount} Khmer subtitle(s)!`);
+      }
+    } finally {
+      setIsFixingAllBeats(false);
+    }
+  };
+
+  const handleAutoShortenLongLines = () => {
+    let shortenedCount = 0;
+    setSegments((prev) =>
+      prev.map((s) => {
+        const slotMs = Math.max(800, s.end_ms - s.start_ms);
+        const estMs = Math.max(800, (s.translated_text || '').length * 65);
+        const fit = computeAudioDurationFit(slotMs, estMs);
+        if (fit.atempo > 1.55 && s.translated_text.trim().length > 18) {
+          const maxChars = Math.max(14, Math.floor((slotMs * 1.48) / 65));
+          const shorter = sliceKhmerSafe(s.translated_text, maxChars);
+          if (shorter && shorter.length < s.translated_text.length) {
+            shortenedCount++;
+            return { ...s, translated_text: shorter };
+          }
+        }
+        return s;
+      })
+    );
+    if (shortenedCount > 0) {
+      appendLog(`Auto-shortened ${shortenedCount} fast subtitle line(s) to fit under 1.5x natural speech speed.`);
+      flashToast(`✂ Shortened ${shortenedCount} long line(s) to fit natural speed!`);
+    } else {
+      flashToast('✓ All lines already fit natural speech speed!');
     }
   };
 
@@ -7286,17 +7362,48 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       {/* Export Modal with Automated Pre-Export QA Gate */}
       {showExportModal && (
         <div className="modal-backdrop" onClick={() => setShowExportModal(false)}>
-          <div className="modal-card kd-export-modal" style={{ width: 500, maxWidth: '94vw', padding: 20, gap: 14, maxHeight: '90dvh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal-card kd-export-modal" style={{ width: 520, maxWidth: '94vw', padding: '16px 18px', gap: 11, maxHeight: '92dvh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div style={{ fontWeight: 800, fontSize: 16 }}>Export KhmerDrama Deliverables</div>
+              <div style={{ fontWeight: 800, fontSize: 15.5, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <Sparkles size={15} color="#9AF2C1" />
+                <span>Export KhmerDrama Deliverables</span>
+              </div>
               <button type="button" className="icon-btn" onClick={() => setShowExportModal(false)}>
-                <X size={16} />
+                <X size={15} />
               </button>
             </div>
-            <div style={{ padding: 11, borderRadius: 10, background: 'rgba(9,13,22,0.85)', border: '1px solid rgba(154,242,193,0.28)', display: 'flex', flexDirection: 'column', gap: 5 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700 }}>
+            <div style={{ padding: '10px 11px', borderRadius: 11, background: 'rgba(9,13,22,0.88)', border: `1px solid ${qaReport.overall === 'PASS' ? 'rgba(52,211,153,0.34)' : qaReport.overall === 'WARNING' ? 'rgba(245,158,11,0.36)' : 'rgba(248,113,113,0.4)'}`, display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, fontWeight: 700, gap: 8 }}>
                 <span>Pre-Export QA Gate</span>
-                <span style={{ color: qaReport.canExport ? '#8DE9B8' : '#FCA5A5', fontFamily: 'var(--mono)' }}>{qaReport.overall}</span>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  {qaReport.overall === 'WARNING' && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ padding: '2px 7px', fontSize: 10 }}
+                      disabled={isFixingAllBeats}
+                      onClick={() => {
+                        handleAutoShortenLongLines();
+                        void handleAutoFixQaSubtitles();
+                        if (recapSegments.length > 0) {
+                          updateRecapWithUndo((prev) => deduplicateRecapSceneClips(prev, segments, mediaDurationMs));
+                        }
+                      }}
+                    >
+                      {isFixingAllBeats ? <Loader2 size={10} className="spin" /> : <Sparkles size={10} color="#9AF2C1" />}
+                      Fix All Warnings
+                    </button>
+                  )}
+                  <span
+                    style={{
+                      color: qaReport.overall === 'PASS' ? '#8DE9B8' : qaReport.overall === 'WARNING' ? '#F4C56B' : '#FCA5A5',
+                      fontFamily: 'var(--mono)',
+                      fontSize: 11,
+                    }}
+                  >
+                    {qaReport.overall}
+                  </span>
+                </div>
               </div>
               {qaReport.items.map((item) => (
                 <div key={item.code} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -7305,24 +7412,48 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     <span style={{ fontFamily: 'var(--mono)', color: item.severity === 'FAILED' ? '#FCA5A5' : item.severity === 'WARNING' ? '#F4C56B' : '#8DE9B8' }}>{item.severity}</span>
                   </div>
                   {item.severity !== 'PASS' && (
-                    <div style={{ fontSize: 10, color: item.severity === 'FAILED' ? '#FCA5A5' : '#FDE68A', opacity: 0.9 }}>
-                      {item.detail}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: 10, color: item.severity === 'FAILED' ? '#FCA5A5' : '#FDE68A', opacity: 0.92 }}>
+                        {item.detail}
+                      </span>
+                      {item.code === 'KHMER_VALIDATION' && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ fontSize: 9.5, padding: '2px 7px' }}
+                          disabled={isFixingAllBeats}
+                          onClick={() => void handleAutoFixQaSubtitles()}
+                        >
+                          {isFixingAllBeats ? <Loader2 size={10} className="spin" /> : <Sparkles size={10} color="#9AF2C1" />}
+                          Auto-Fix Khmer
+                        </button>
+                      )}
+                      {item.code === 'AUDIO_SPEED_FIT' && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ fontSize: 9.5, padding: '2px 7px' }}
+                          onClick={handleAutoShortenLongLines}
+                        >
+                          <Scissors size={10} color="#9AF2C1" /> Auto-Shorten
+                        </button>
+                      )}
+                      {item.code === 'SCENE_CONFIDENCE' && recapSegments.length > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ fontSize: 9.5, padding: '2px 7px' }}
+                          onClick={() => {
+                            const cleaned = deduplicateRecapSceneClips(recapSegments, segments, mediaDurationMs);
+                            updateRecapWithUndo(() => cleaned);
+                            appendLog(`Auto-fixed Scene Evidence Matching: deduplicated ${recapSegments.length} -> ${cleaned.length} disjoint beats.`);
+                            flashToast(`Fixed scene clips (${cleaned.length} clean non-overlapping beats)!`);
+                          }}
+                        >
+                          <Sparkles size={10} color="#9AF2C1" /> Auto-Fix Clips
+                        </button>
+                      )}
                     </div>
-                  )}
-                  {item.code === 'SCENE_CONFIDENCE' && item.severity !== 'PASS' && recapSegments.length > 0 && (
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      style={{ marginTop: 3, fontSize: 10.5, padding: '4px 8px', alignSelf: 'flex-start' }}
-                      onClick={() => {
-                        const cleaned = deduplicateRecapSceneClips(recapSegments, segments, mediaDurationMs);
-                        updateRecapWithUndo(() => cleaned);
-                        appendLog(`Auto-fixed Scene Evidence Matching: deduplicated ${recapSegments.length} -> ${cleaned.length} disjoint beats.`);
-                        flashToast(`Fixed scene clips (${cleaned.length} clean non-overlapping beats)!`);
-                      }}
-                    >
-                      <Sparkles size={11} color="#9AF2C1" /> Auto-Fix Scene Clips
-                    </button>
                   )}
                 </div>
               ))}
@@ -7341,18 +7472,18 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 </button>
               )}
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              <button type="button" className="btn btn-secondary" disabled={segments.length === 0} onClick={() => downloadTextFile(serializeDramaToSrt(segments, true), 'khmer_subtitles.srt')}>
-                <Download size={14} /> Export .SRT
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
+              <button type="button" className="btn btn-secondary btn-sm" style={{ padding: '6px 4px', fontSize: 11 }} disabled={segments.length === 0} onClick={() => downloadTextFile(serializeDramaToSrt(segments, true), 'khmer_subtitles.srt')}>
+                <Download size={12} /> .SRT
               </button>
-              <button type="button" className="btn btn-secondary" disabled={segments.length === 0} onClick={() => downloadTextFile(serializeDramaToVtt(segments, true), 'khmer_subtitles.vtt')}>
-                <Download size={14} /> Export .VTT
+              <button type="button" className="btn btn-secondary btn-sm" style={{ padding: '6px 4px', fontSize: 11 }} disabled={segments.length === 0} onClick={() => downloadTextFile(serializeDramaToVtt(segments, true), 'khmer_subtitles.vtt')}>
+                <Download size={12} /> .VTT
               </button>
-              <button type="button" className="btn btn-secondary" disabled={segments.length === 0} onClick={() => downloadTextFile(serializeDramaToAss(segments, projectTitle, true), 'khmer_subtitles.ass')}>
-                <Download size={14} /> Export .ASS
+              <button type="button" className="btn btn-secondary btn-sm" style={{ padding: '6px 4px', fontSize: 11 }} disabled={segments.length === 0} onClick={() => downloadTextFile(serializeDramaToAss(segments, projectTitle, true), 'khmer_subtitles.ass')}>
+                <Download size={12} /> .ASS
               </button>
-              <button type="button" className="btn btn-secondary" disabled={recapSegments.length === 0} onClick={() => downloadTextFile(JSON.stringify({ projectTitle, narrationStyle, aspectRatio, directorPlan, recapSegments }, null, 2), 'khmer_recap_plan.json', 'application/json')}>
-                <Download size={14} /> Script .JSON
+              <button type="button" className="btn btn-secondary btn-sm" style={{ padding: '6px 4px', fontSize: 11 }} disabled={recapSegments.length === 0} onClick={() => downloadTextFile(JSON.stringify({ projectTitle, narrationStyle, aspectRatio, directorPlan, recapSegments }, null, 2), 'khmer_recap_plan.json', 'application/json')}>
+                <Download size={12} /> .JSON
               </button>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -7494,22 +7625,29 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 </div>
               </div>
             )}
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={!qaReport.canExport || isExportingVideo || isRenderingMp4}
-              onClick={() => void handleRenderDirectVideo()}
-            >
-              {isExportingVideo ? <Loader2 size={15} className="spin" /> : <Download size={15} />}
-              {isExportingVideo
-                ? `Rendering Browser WebM (${exportProgressPct}%)…`
-                : 'Quick Browser Preview Export (.WebM)'}
-            </button>
-            {onSendToVideoEditor && (
-              <button type="button" className="btn btn-secondary" disabled={!qaReport.canExport || isExportingVideo} onClick={() => { setShowExportModal(false); handlePushToVideoEditor(); }}>
-                <Film size={15} /> Assemble &amp; Render MP4 in Video Editor
+            <div style={{ display: 'grid', gridTemplateColumns: onSendToVideoEditor ? '1fr 1fr' : '1fr', gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ padding: '7px 10px', fontSize: 11 }}
+                disabled={!qaReport.canExport || isExportingVideo || isRenderingMp4}
+                onClick={() => void handleRenderDirectVideo()}
+              >
+                {isExportingVideo ? <Loader2 size={13} className="spin" /> : <Download size={13} />}
+                {isExportingVideo ? `WebM (${exportProgressPct}%)…` : 'Quick Preview (.WebM)'}
               </button>
-            )}
+              {onSendToVideoEditor && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ padding: '7px 10px', fontSize: 11 }}
+                  disabled={!qaReport.canExport || isExportingVideo}
+                  onClick={() => { setShowExportModal(false); handlePushToVideoEditor(); }}
+                >
+                  <Film size={13} color="#BCA6FF" /> Open in Video Editor
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}
