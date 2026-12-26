@@ -3892,21 +3892,13 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                               </div>
                             </div>
 
-                            {/* Active Step Green Progress Bar (Matches Reference UI) */}
+                            {/* Active Step Animated Aurora Progress Bar */}
                             {isRunning && (
-                              <div style={{ paddingLeft: 22, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                                <div style={{ height: 4, borderRadius: 99, background: 'rgba(255,255,255,0.09)', overflow: 'hidden' }}>
-                                  <div
-                                    style={{
-                                      width: '68%',
-                                      height: '100%',
-                                      borderRadius: 99,
-                                      background: 'linear-gradient(90deg, #10B981, #34D399)',
-                                      transition: 'width 300ms ease',
-                                    }}
-                                  />
+                              <div style={{ paddingLeft: 28, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                <div className="kd-render-shimmer-track">
+                                  <div className="kd-render-shimmer-bar" />
                                 </div>
-                                <div style={{ fontSize: 10.5, color: '#94A3B8' }}>
+                                <div style={{ fontSize: 10.5, color: '#A7F3D0' }}>
                                   {pipelineMessage || `Processing ${def.title}…`}
                                 </div>
                               </div>
@@ -4120,6 +4112,25 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     </div>
                   )}
 
+                  {/* Live Translation & Gender Coverage Bar */}
+                  {segments.length > 0 && (() => {
+                    const translatedCnt = segments.filter((s) => s.translated_text.trim().length > 0).length;
+                    const femaleCnt = segments.filter((s) => (s.voice || '').toLowerCase().includes('sreymom')).length;
+                    const maleCnt = segments.length - femaleCnt;
+                    const pct = Math.round((translatedCnt / segments.length) * 100);
+                    return (
+                      <div style={{ padding: '6px 9px', borderRadius: 9, background: 'rgba(8, 12, 22, 0.78)', border: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9.5, fontFamily: 'var(--mono)' }}>
+                          <span style={{ color: '#9AF2C1', fontWeight: 700 }}>Translated {translatedCnt}/{segments.length} ({pct}%)</span>
+                          <span style={{ color: '#CBD5E1' }}>{maleCnt}♂ · {femaleCnt}♀</span>
+                        </div>
+                        <div style={{ height: 3.5, borderRadius: 99, background: 'rgba(255,255,255,0.07)', overflow: 'hidden' }}>
+                          <div style={{ width: `${pct}%`, height: '100%', borderRadius: 99, background: 'linear-gradient(90deg, #34D399, #9AF2C1)' }} />
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                   {/* Male / Female / Suggested Filter Strip */}
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
                     {([
@@ -4151,6 +4162,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     .map((seg) => {
                       const fit = computeAudioDurationFit(seg.end_ms - seg.start_ms, Math.max(1000, seg.translated_text.length * 65));
                       const isSubSelected = selectedSubIds.includes(seg.id);
+                      const isLiveActiveSub = activeSubtitle?.id === seg.id;
                       const isFemale = (seg.voice || '').toLowerCase().includes('sreymom');
                       return (
                         <div
@@ -4161,7 +4173,14 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                             display: 'flex',
                             flexDirection: 'column',
                             gap: 5,
-                            borderColor: isSubSelected ? 'rgba(154, 242, 193, 0.7)' : undefined,
+                            borderColor: isLiveActiveSub
+                              ? 'rgba(154, 242, 193, 0.75)'
+                              : isSubSelected
+                                ? 'rgba(188, 166, 255, 0.7)'
+                                : undefined,
+                            boxShadow: isLiveActiveSub
+                              ? 'inset 3px 0 0 #9AF2C1, 0 8px 22px rgba(52, 211, 153, 0.14)'
+                              : undefined,
                           }}
                         >
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10, fontFamily: 'var(--mono)' }}>
@@ -4177,7 +4196,16 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                                   );
                                 }}
                               />
-                              #{seg.id} · {formatClockShort(seg.start_ms)}
+                              <span
+                                onClick={(ev) => {
+                                  ev.preventDefault();
+                                  seekToMs(seg.start_ms);
+                                }}
+                                title="Click to jump video to this timestamp"
+                                style={{ textDecoration: 'underline', textDecorationColor: 'rgba(154,242,193,0.35)' }}
+                              >
+                                #{seg.id} · {formatClockShort(seg.start_ms)}
+                              </span>
                               {seg.voiceSuggested && (
                                 <span
                                   title={seg.speakerEvidence || 'Suggested gender — confirm Male or Female'}
@@ -5745,41 +5773,82 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     )}
                   </div>
 
-                  {analyzedScenes.map((sc) => (
+                  {analyzedScenes.map((sc) => {
+                    const isActiveSceneCard = playheadMs >= sc.start_ms && playheadMs <= sc.end_ms;
+                    return (
                     <div
                       key={sc.scene_id || sc.sceneIndex}
                       className="studio-card"
-                      style={{ padding: 9, display: 'flex', flexDirection: 'column', gap: 6, cursor: 'pointer' }}
+                      style={{
+                        padding: 8,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
+                        cursor: 'pointer',
+                        borderColor: isActiveSceneCard ? 'rgba(154, 242, 193, 0.72)' : undefined,
+                        boxShadow: isActiveSceneCard ? '0 0 0 1px rgba(154,242,193,0.35), 0 10px 26px rgba(52,211,153,0.16)' : undefined,
+                      }}
                       onClick={() => seekToMs(sc.start_ms)}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, fontFamily: 'var(--mono)' }}>
-                        <span style={{ color: '#9AF2C1', fontWeight: 700 }}>
-                          Scene {sc.sceneIndex} · {formatClockShort(sc.start_ms)}–{formatClockShort(sc.end_ms)}
+                      <div style={{ position: 'relative', borderRadius: 9, overflow: 'hidden', border: '1px solid rgba(255,255,255,0.1)' }}>
+                        <img
+                          src={sc.keyframeUrl}
+                          alt={`Scene ${sc.sceneIndex}`}
+                          style={{ width: '100%', height: 98, objectFit: 'cover', display: 'block' }}
+                        />
+                        <span
+                          style={{
+                            position: 'absolute',
+                            top: 6,
+                            left: 6,
+                            fontSize: 9.5,
+                            fontFamily: 'var(--mono)',
+                            fontWeight: 700,
+                            padding: '2px 7px',
+                            borderRadius: 999,
+                            background: isActiveSceneCard ? 'rgba(16, 185, 129, 0.88)' : 'rgba(6, 10, 18, 0.78)',
+                            backdropFilter: 'blur(8px)',
+                            color: isActiveSceneCard ? '#FFFFFF' : '#9AF2C1',
+                          }}
+                        >
+                          Scene {sc.sceneIndex} · {formatClockShort(sc.start_ms)}
                         </span>
                         {typeof sc.confidence_score === 'number' && (
-                          <span style={{ color: '#8DE9B8' }}>{Math.round(sc.confidence_score * 100)}%</span>
+                          <span
+                            style={{
+                              position: 'absolute',
+                              top: 6,
+                              right: 6,
+                              fontSize: 9.5,
+                              fontFamily: 'var(--mono)',
+                              fontWeight: 700,
+                              padding: '2px 6px',
+                              borderRadius: 999,
+                              background: 'rgba(6, 10, 18, 0.78)',
+                              backdropFilter: 'blur(8px)',
+                              color: '#8DE9B8',
+                            }}
+                          >
+                            {Math.round(sc.confidence_score * 100)}%
+                          </span>
                         )}
                       </div>
-                      <img
-                        src={sc.keyframeUrl}
-                        alt={`Scene ${sc.sceneIndex}`}
-                        style={{ width: '100%', height: 96, objectFit: 'cover', borderRadius: 8, border: '1px solid rgba(255,255,255,0.1)' }}
-                      />
                       {sc.location && (
-                        <div style={{ fontSize: 10.5, color: '#BCA6FF' }}>Location: {sc.location}</div>
+                        <div style={{ fontSize: 10.5, color: '#BCA6FF', fontWeight: 600 }}>{sc.location}</div>
                       )}
                       {sc.on_screen_ocr_text && (
-                        <div style={{ fontSize: 10.5, color: '#FDE68A', fontFamily: 'var(--mono)' }}>
+                        <div style={{ fontSize: 10, color: '#FDE68A', fontFamily: 'var(--mono)', padding: '3px 6px', borderRadius: 6, background: 'rgba(245, 158, 11, 0.09)', border: '1px solid rgba(245, 158, 11, 0.22)' }}>
                           OCR: {sc.on_screen_ocr_text}
                         </div>
                       )}
                       {sc.visual_description && (
-                        <div style={{ fontSize: 11, color: '#CBD5E1', lineHeight: 1.4 }}>
+                        <div style={{ fontSize: 11, color: '#CBD5E1', lineHeight: 1.42 }}>
                           {sc.visual_description}
                         </div>
                       )}
                     </div>
-                  ))}
+                    );
+                  })}
                 </>
               )}
 
