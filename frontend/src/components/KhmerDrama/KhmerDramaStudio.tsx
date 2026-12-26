@@ -2299,16 +2299,36 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     return `${API_BASE_URL}/api/drama/download-export?${params.toString()}`;
   };
 
-  const triggerServerFileDownload = (serverUrl: string, fileName?: string) => {
+  const [isDownloadingMp4, setIsDownloadingMp4] = useState<boolean>(false);
+
+  const triggerServerFileDownload = async (serverUrl: string, fileName?: string) => {
     const forcedUrl = buildForcedDownloadUrl(serverUrl, fileName);
-    const a = document.createElement('a');
-    a.href = forcedUrl;
-    if (fileName) a.download = fileName;
-    a.rel = 'noopener';
-    a.style.display = 'none';
-    document.body.appendChild(a);
-    a.click();
-    window.setTimeout(() => a.remove(), 1500);
+    const saveName = fileName || serverUrl.split('/').pop()?.split('?')[0] || 'khmer-drama-export.mp4';
+    setIsDownloadingMp4(true);
+    try {
+      // Fetch as same-origin Blob so Chrome/Edge ALWAYS triggers Save-As (bypasses cross-origin download blocks!)
+      const resp = await fetch(forcedUrl, { mode: 'cors', credentials: 'omit' });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const blob = await resp.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = saveName;
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      window.setTimeout(() => {
+        a.remove();
+        URL.revokeObjectURL(blobUrl);
+      }, 4000);
+      flashToast(`✓ Saved "${saveName}" (${(blob.size / 1024 / 1024).toFixed(2)} MB) to Downloads!`);
+    } catch {
+      // Fallback: open direct attachment URL in new tab so browser native downloader handles it
+      window.open(forcedUrl, '_blank', 'noopener,noreferrer');
+      flashToast(`Opened direct download for "${saveName}"!`);
+    } finally {
+      setIsDownloadingMp4(false);
+    }
   };
 
   // Live elapsed timer while FFmpeg MP4 render is running
@@ -2402,7 +2422,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
 
       if (res.data?.downloadUrl) {
         setLastRenderedMp4(res.data);
-        triggerServerFileDownload(res.data.downloadUrl, res.data.fileName);
+        void triggerServerFileDownload(res.data.downloadUrl, res.data.fileName);
         appendLog(
           `Rendered real MP4 "${res.data.fileName}" (${(res.data.sizeBytes / 1024 / 1024).toFixed(2)} MB · ${res.data.probe.width}x${res.data.probe.height} · ${res.data.probe.videoCodec}/${res.data.probe.audioCodec}).`
         );
@@ -2473,7 +2493,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       });
       if (res.data?.downloadUrl) {
         setLastRenderedMp4(res.data);
-        triggerServerFileDownload(res.data.downloadUrl, res.data.fileName);
+        void triggerServerFileDownload(res.data.downloadUrl, res.data.fileName);
         appendLog(
           `Rendered AI Dubbing MP4 "${res.data.fileName}" (${(res.data.sizeBytes / 1024 / 1024).toFixed(2)} MB · ${res.data.probe.width}x${res.data.probe.height} · ${res.data.probe.videoCodec}/${res.data.probe.audioCodec}).`
         );
@@ -7606,13 +7626,23 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     type="button"
                     className="btn btn-primary btn-sm"
                     style={{ flex: 1, fontSize: 11.5, padding: '6px 10px' }}
+                    disabled={isDownloadingMp4}
                     onClick={() => {
-                      triggerServerFileDownload(lastRenderedMp4.downloadUrl, lastRenderedMp4.fileName);
-                      flashToast(`Downloading ${lastRenderedMp4.fileName} to your computer…`);
+                      void triggerServerFileDownload(lastRenderedMp4.downloadUrl, lastRenderedMp4.fileName);
                     }}
                   >
-                    <Download size={13} /> Download MP4 to Computer
+                    {isDownloadingMp4 ? <Loader2 size={13} className="spin" /> : <Download size={13} />}
+                    {isDownloadingMp4 ? 'Saving MP4 to Downloads…' : 'Download MP4 to Computer'}
                   </button>
+                  <a
+                    href={buildForcedDownloadUrl(lastRenderedMp4.downloadUrl, lastRenderedMp4.fileName)}
+                    download={lastRenderedMp4.fileName}
+                    className="btn btn-secondary btn-sm"
+                    style={{ fontSize: 11, padding: '6px 9px', textDecoration: 'none' }}
+                    title="Direct browser download link"
+                  >
+                    Direct
+                  </a>
                   <a
                     href={`${API_BASE_URL}${lastRenderedMp4.downloadUrl}`}
                     target="_blank"

@@ -844,9 +844,13 @@ router.get('/download-export', (req: Request, res: Response) => {
 
   const rawFileName = requestedName || path.basename(resolvedPath);
   const safeFileName = rawFileName.replace(/[^a-zA-Z0-9._-]+/g, '_') || 'khmer-drama-export.mp4';
+  res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, Content-Length');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  res.setHeader('Content-Type', safeFileName.endsWith('.mp4') ? 'video/mp4' : 'application/octet-stream');
+  res.setHeader('Content-Disposition', `attachment; filename="${safeFileName}"`);
   res.setHeader('Cache-Control', 'no-store');
-  return res.download(resolvedPath, safeFileName);
+  return res.sendFile(resolvedPath);
 });
 
 router.post('/render-mp4', async (req: Request, res: Response) => {
