@@ -1015,7 +1015,10 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     const renderAspect = req.aspectRatio || '16:9';
     const renderBgm = req.bgmDuckPercent ?? 60;
     const renderAudioMode: SourceAudioMixMode = req.sourceAudioMode || 'sfx_vocal_cut';
-    const includeCaptions = req.showSubtitles !== false;
+    // Step 09 preview.mp4 is ALWAYS rendered clean (without baked-in captions) so Show/Hide,
+    // Font Size, and Top/Center/Bottom update instantaneously in the live Preview Monitor!
+    // Step 10 Export Final MP4 burns captions according to req.showSubtitles.
+    const includeCaptions = false;
     const renderSignature = crypto
       .createHash('sha1')
       .update(
@@ -1040,9 +1043,6 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
       ...(req.sourceVideoUrl ? { sourceVideoUrl: req.sourceVideoUrl } : {}),
       narrationAudioUrls,
       ...(recapCutClips.length > 0 ? { recapCutClips } : {}),
-      ...(includeCaptions && burnCaptions.length > 0 ? { burnCaptions } : {}),
-      ...(req.subtitlePosition ? { subtitlePosition: req.subtitlePosition } : {}),
-      ...(typeof req.subtitleFontSize === 'number' ? { subtitleFontSize: req.subtitleFontSize } : {}),
       ...(req.chineseTextRemoval ? { chineseTextRemoval: req.chineseTextRemoval } : {}),
       aspectRatio: renderAspect,
       resolution: '720p',

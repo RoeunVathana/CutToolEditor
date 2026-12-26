@@ -5325,17 +5325,14 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 </button>
               )}
 
-              {/* Khmer Subtitle Overlay (hidden when preview.mp4 already has burned-in Noto Sans Khmer captions, or while running/stale) */}
+              {/* Live Khmer Subtitle Overlay — instant 0ms Show/Hide, Font Size & Position on both Source & Recap Preview! */}
               {(() => {
                 const liveCaptionText =
                   workMode === 'recap'
                     ? activeRecapBeat?.narration_km?.trim() || ''
                     : (activeSubtitle?.translated_text || activeSubtitle?.source_text || '').trim();
-                const hasBurnedInPreviewCaptions =
-                  (previewModeSource === 'recap' || previewModeSource === 'compare') &&
-                  Boolean(previewVideoUrl);
                 if (
-                  hasBurnedInPreviewCaptions ||
+                  previewModeSource === 'compare' ||
                   !liveCaptionText ||
                   mutedTracks.subtitles ||
                   isRecapStaleOrRunning ||
@@ -5937,8 +5934,24 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       </div>
                     </div>
                     {mutedTracks.subtitles ? (
-                      <div style={{ fontSize: 10.5, color: '#94A3B8', padding: '4px 2px' }}>
-                        Subtitle &amp; title overlay is hidden in Preview and will NOT be burned into exported MP4.
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '4px 2px' }}>
+                        <div style={{ fontSize: 10.5, color: '#94A3B8' }}>
+                          Subtitle &amp; title overlay is hidden in Preview and will NOT be burned into exported MP4.
+                        </div>
+                        {previewVideoUrl && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{ fontSize: 10, padding: '4px 8px' }}
+                            disabled={isRunningPipeline}
+                            onClick={() => {
+                              setIsRunningPipeline(true);
+                              void handleRunSinglePipelineStep(9).finally(() => setIsRunningPipeline(false));
+                            }}
+                          >
+                            <RefreshCw size={11} color="#9AF2C1" /> Refresh Clean Preview (No Text)
+                          </button>
+                        )}
                       </div>
                     ) : (
                       <>
