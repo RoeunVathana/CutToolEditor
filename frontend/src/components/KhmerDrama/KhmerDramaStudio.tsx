@@ -339,7 +339,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const [aspectRatio, setAspectRatio] = useState<DramaAspectRatio>(
     initialDraft?.aspectRatio || '16:9'
   );
-  const [bgmDuckPercent, setBgmDuckPercent] = useState<number>(35);
+  const [bgmDuckPercent, setBgmDuckPercent] = useState<number>(60);
   const [sourceAudioMode, setSourceAudioMode] = useState<'sfx_vocal_cut' | 'soft_bgm' | 'muted'>('sfx_vocal_cut');
   const [backingAudioUrl, setBackingAudioUrl] = useState<string | null>(null);
   const [segmentAudioMap, setSegmentAudioMap] = useState<Record<number, string>>({});
@@ -3244,7 +3244,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     const backVol =
       mutedTracks.bgm || sourceAudioMode === 'muted'
         ? 0
-        : Math.max(0, Math.min(1, bgmDuckPercent / 100));
+        : Math.max(0, Math.min(1, (bgmDuckPercent / 100) * 1.4));
     if (sourceAudioMode === 'sfx_vocal_cut' && videoRef.current) {
       // Always mute raw video speech so only AI-separated SFX/BGM + Khmer voice are heard!
       videoRef.current.muted = true;
@@ -5478,7 +5478,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       <input
                         type="range"
                         min={0}
-                        max={80}
+                        max={100}
                         value={sourceAudioMode === 'muted' ? 0 : bgmDuckPercent}
                         onChange={(e) => {
                           const v = Number(e.target.value);
@@ -5492,10 +5492,10 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                           type="button"
                           className={sourceAudioMode === 'sfx_vocal_cut' && bgmDuckPercent > 0 ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
                           style={{ fontSize: 9.5, padding: '4px 5px' }}
-                          title="Keeps punches, explosions, sword SFX & BGM while cutting center Chinese voices"
+                          title="Keeps punches, explosions, sword SFX & BGM while removing Chinese speech via AI UVR"
                           onClick={() => {
                             setSourceAudioMode('sfx_vocal_cut');
-                            setBgmDuckPercent((prev) => (prev < 15 ? 30 : prev));
+                            setBgmDuckPercent((prev) => (prev < 30 ? 60 : prev));
                           }}
                         >
                           SFX + BGM
@@ -5525,20 +5525,44 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                           Mute (0%)
                         </button>
                       </div>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        style={{ width: '100%', marginTop: 5, fontSize: 10 }}
-                        disabled={!videoFileUrl || isExtractingBacking}
-                        onClick={() => void handleExtractBackingTrack()}
-                      >
-                        {isExtractingBacking ? (
-                          <Loader2 size={11} className="spin" />
-                        ) : (
-                          <Volume2 size={11} color="#9AF2C1" />
+                      <div style={{ display: 'flex', gap: 5, marginTop: 5 }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ flex: 1, fontSize: 10 }}
+                          disabled={!videoFileUrl || isExtractingBacking}
+                          onClick={() => void handleExtractBackingTrack()}
+                        >
+                          {isExtractingBacking ? (
+                            <Loader2 size={11} className="spin" />
+                          ) : (
+                            <Volume2 size={11} color="#9AF2C1" />
+                          )}
+                          {backingAudioUrl ? 'AI SFX ✓ Ready' : 'Extract AI SFX'}
+                        </button>
+                        {backingAudioUrl && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{ padding: '4px 8px', fontSize: 10 }}
+                            title="Audition pure AI-separated SFX + BGM track (0% speech)"
+                            onClick={() => {
+                              if (!backingAudioRef.current) return;
+                              if (!backingAudioRef.current.paused) {
+                                backingAudioRef.current.pause();
+                                flashToast('Paused SFX audition.');
+                              } else {
+                                backingAudioRef.current.volume = Math.max(0.25, Math.min(1, (bgmDuckPercent / 100) * 1.4));
+                                backingAudioRef.current.currentTime = Math.max(0, playheadMs / 1000);
+                                void backingAudioRef.current.play().catch(() => {});
+                                flashToast('Playing pure AI SFX + BGM track (0% speech)…');
+                              }
+                            }}
+                          >
+                            <Play size={10} color="#9AF2C1" /> Test SFX
+                          </button>
                         )}
-                        {backingAudioUrl ? 'Vocal-Cut SFX Backing ✓ Ready (Re-Extract)' : 'Extract Vocal-Cut SFX Backing Track'}
-                      </button>
+                      </div>
                     </div>
                   </div>
 

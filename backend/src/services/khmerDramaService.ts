@@ -485,7 +485,7 @@ const DEFAULT_CUSTOM_PREFS = {
   ttsRatePercent: 0,
   ttsPitchHz: 0,
   backingMode: 'sfx_vocal_cut' as SourceAudioMixMode,
-  backingVolumePct: 35,
+  backingVolumePct: 60,
   renderStyle: 'clean' as RenderVisualStyle,
   chineseRemoveMode: 'off' as ChineseTextRemovalConfig['mode'],
   chineseRemoveBottomPct: 16,
@@ -2456,7 +2456,7 @@ export async function renderKhmerDramaMp4(params: {
   const bgmGain =
     sourceAudioMode === 'muted'
       ? 0
-      : Math.max(0, Math.min(1, (params.bgmDuckPercent ?? 30) / 100));
+      : Math.max(0, Math.min(1, (params.bgmDuckPercent ?? 60) / 100));
 
   const mediaDir = getMediaUploadDir();
   const ttsDir = getDramaTtsDir();
@@ -2851,10 +2851,11 @@ export async function renderKhmerDramaMp4(params: {
       if (aiSeparatedSfxPath) {
         const sfxIdx = nextInputIdx++;
         args.push('-i', aiSeparatedSfxPath);
-        const safeSfxGain = Math.max(0.05, Math.min(1.5, bgmGain * 1.15));
+        // Normalize AI vocal-removed SFX+BGM to -19 LUFS first so quiet punches/explosions/music stay rich & audible!
+        const safeSfxGain = Math.max(0.25, Math.min(2.0, bgmGain * 1.65));
         filterParts.push(
-          `[${sfxIdx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${safeSfxGain.toFixed(2)}[bgm]`,
-          `[nar]asplit=2[nar_sc][nar_mix];[bgm][nar_sc]sidechaincompress=threshold=0.06:ratio=2.2:attack=25:release=220[bgm_ducked];[bgm_ducked][nar_mix]amix=inputs=2:duration=shortest:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]`
+          `[${sfxIdx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,loudnorm=I=-19:TP=-2:LRA=12,volume=${safeSfxGain.toFixed(2)}[bgm]`,
+          `[nar]asplit=2[nar_sc][nar_mix];[bgm][nar_sc]sidechaincompress=threshold=0.14:ratio=1.5:attack=35:release=280[bgm_ducked];[bgm_ducked][nar_mix]amix=inputs=2:duration=shortest:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]`
         );
       } else {
         filterParts.push(
@@ -3218,11 +3219,11 @@ export async function renderKhmerDubbingMp4(params: {
     let audioMapLabel = '[dub_nar]';
     if (includeSourceAudio) {
       if (dubAiBackingPath) {
-        const safeSfxGain = Math.max(0.05, Math.min(1.5, bgmGain * 1.15));
+        const safeSfxGain = Math.max(0.25, Math.min(2.0, bgmGain * 1.65));
         filterParts.push(
-          `[2:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${safeSfxGain.toFixed(2)}[bgm]`,
+          `[2:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,loudnorm=I=-19:TP=-2:LRA=12,volume=${safeSfxGain.toFixed(2)}[bgm]`,
           `[dub_nar]asplit=2[dub_sc][dub_mix]`,
-          `[bgm][dub_sc]sidechaincompress=threshold=0.06:ratio=2.2:attack=25:release=220[bgm_ducked]`,
+          `[bgm][dub_sc]sidechaincompress=threshold=0.14:ratio=1.5:attack=35:release=280[bgm_ducked]`,
           `[bgm_ducked][dub_mix]amix=inputs=2:duration=shortest:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]`
         );
       } else {

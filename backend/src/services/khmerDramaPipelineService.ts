@@ -1013,7 +1013,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
     });
 
     const renderAspect = req.aspectRatio || '16:9';
-    const renderBgm = req.bgmDuckPercent ?? 30;
+    const renderBgm = req.bgmDuckPercent ?? 60;
     const renderAudioMode: SourceAudioMixMode = req.sourceAudioMode || 'sfx_vocal_cut';
     const includeCaptions = req.showSubtitles !== false;
     const renderSignature = crypto
@@ -1091,7 +1091,7 @@ export async function executePipelineStep(req: PipelineStepRequest): Promise<Pip
 
     const exportAspect = req.aspectRatio || '16:9';
     const exportRes = req.resolution || '720p';
-    const exportBgm = req.bgmDuckPercent ?? 30;
+    const exportBgm = req.bgmDuckPercent ?? 60;
     const exportAudioMode: SourceAudioMixMode = req.sourceAudioMode || 'sfx_vocal_cut';
     const includeExportCaptions = req.showSubtitles !== false;
     const exportSignature = crypto
