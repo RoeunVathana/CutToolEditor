@@ -3506,15 +3506,58 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                        <span style={{ fontSize: 12.5, fontWeight: 700, color: '#F8FAFC', letterSpacing: '-0.01em' }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700, color: '#F8FAFC' }}>
+                          <Sparkles size={13} color="#9AF2C1" />
                           AI Processing Pipeline
                         </span>
-                        <span style={{ fontSize: 11, fontFamily: 'var(--mono)', fontWeight: 700, color: pipelineProgress.percent === 100 ? '#34D399' : '#9AF2C1' }}>
+                        <span
+                          style={{
+                            fontSize: 10.5,
+                            fontFamily: 'var(--mono)',
+                            fontWeight: 700,
+                            padding: '2px 7px',
+                            borderRadius: 999,
+                            background: pipelineProgress.percent === 100 ? 'rgba(52, 211, 153, 0.18)' : 'rgba(154, 242, 193, 0.12)',
+                            border: '1px solid rgba(154, 242, 193, 0.28)',
+                            color: pipelineProgress.percent === 100 ? '#34D399' : '#9AF2C1',
+                          }}
+                        >
                           {pipelineProgress.completedCount}/10 · {pipelineProgress.percent}%
                         </span>
                       </div>
-                      <div className="kd-progress-track">
-                        <div className="kd-progress-fill" style={{ width: `${pipelineProgress.percent}%` }} />
+                      {/* 10-Segment Glowing Pipeline Health Bar */}
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(10, 1fr)', gap: 3 }}>
+                        {TEN_STEP_PIPELINE_DEFS.map((d) => {
+                          const sNorm = normalizeLegacyStatus(pipelineSteps[d.step]?.status);
+                          const segBg =
+                            sNorm === 'COMPLETED'
+                              ? 'linear-gradient(90deg, #34D399, #9AF2C1)'
+                              : sNorm === 'RUNNING'
+                                ? 'linear-gradient(90deg, #38BDF8, #9AF2C1)'
+                                : sNorm === 'FAILED'
+                                  ? '#F87171'
+                                  : sNorm === 'REVIEW_REQUIRED' || sNorm === 'STALE'
+                                    ? '#FBBF24'
+                                    : 'rgba(255, 255, 255, 0.08)';
+                          return (
+                            <span
+                              key={d.step}
+                              title={`${d.code}. ${d.title} (${sNorm})`}
+                              style={{
+                                height: 5,
+                                borderRadius: 999,
+                                background: segBg,
+                                boxShadow:
+                                  sNorm === 'COMPLETED'
+                                    ? '0 0 8px rgba(52, 211, 153, 0.45)'
+                                    : sNorm === 'RUNNING'
+                                      ? '0 0 10px rgba(56, 189, 248, 0.7)'
+                                      : 'none',
+                                transition: 'background 220ms ease',
+                              }}
+                            />
+                          );
+                        })}
                       </div>
 
                       {/* Run All / Pause / Cancel Controls */}
@@ -3634,9 +3677,9 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                         const isReview = displayStatus === 'REVIEW_REQUIRED';
 
                         const statusLabel = isDone
-                          ? 'Completed'
+                          ? 'Done'
                           : isRunning
-                            ? 'Running…'
+                            ? 'Live'
                             : isFailed
                               ? 'Failed'
                               : isReview
@@ -3645,64 +3688,133 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                                   ? 'Stale'
                                   : displayStatus === 'READY'
                                     ? 'Ready'
-                                    : 'Pending';
+                                    : 'Wait';
 
                         const statusColor = isDone
-                          ? '#22C55E'
+                          ? '#34D399'
                           : isRunning
-                            ? '#34D399'
+                            ? '#5EEAD4'
                             : isFailed
-                              ? '#F87171'
+                              ? '#FCA5A5'
                               : isReview || isStale
-                                ? '#FBBF24'
+                                ? '#FDE68A'
                                 : '#94A3B8';
+
+                        const statusBg = isDone
+                          ? 'rgba(16, 185, 129, 0.14)'
+                          : isRunning
+                            ? 'rgba(56, 189, 248, 0.18)'
+                            : isFailed
+                              ? 'rgba(239, 68, 68, 0.16)'
+                              : isReview || isStale
+                                ? 'rgba(245, 158, 11, 0.16)'
+                                : 'rgba(255, 255, 255, 0.04)';
 
                         return (
                           <div
                             key={def.step}
+                            className={`kd-step-row${isRunning ? ' is-running' : isDone ? ' is-done' : isFailed ? ' is-failed' : ''}`}
                             style={{
-                              padding: '9px 12px',
+                              position: 'relative',
+                              padding: '8px 10px 8px 12px',
                               borderBottom:
                                 idx < TEN_STEP_PIPELINE_DEFS.length - 1
-                                  ? '1px solid rgba(255, 255, 255, 0.06)'
+                                  ? '1px solid rgba(255, 255, 255, 0.055)'
                                   : 'none',
-                              background: isRunning
-                                ? 'rgba(16, 185, 129, 0.06)'
-                                : isFailed
-                                  ? 'rgba(248, 113, 113, 0.06)'
-                                  : 'transparent',
                               display: 'flex',
                               flexDirection: 'column',
                               gap: 5,
                             }}
                           >
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                            {/* Connected vertical progress rail linking Step 01 -> Step 10 */}
+                            {idx < TEN_STEP_PIPELINE_DEFS.length - 1 && (
+                              <span
+                                aria-hidden="true"
+                                style={{
+                                  position: 'absolute',
+                                  left: 21,
+                                  top: 26,
+                                  bottom: -10,
+                                  width: 2,
+                                  borderRadius: 99,
+                                  background: isDone
+                                    ? 'linear-gradient(180deg, rgba(52, 211, 153, 0.65), rgba(52, 211, 153, 0.2))'
+                                    : 'rgba(255, 255, 255, 0.07)',
+                                  pointerEvents: 'none',
+                                }}
+                              />
+                            )}
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                                {isDone ? (
-                                  <CheckCircle2 size={14} color="#22C55E" style={{ flexShrink: 0 }} />
-                                ) : isRunning ? (
-                                  <Loader2 size={14} color="#60A5FA" className="spin" style={{ flexShrink: 0 }} />
-                                ) : isFailed || isReview || isStale ? (
-                                  <AlertTriangle size={14} color={statusColor} style={{ flexShrink: 0 }} />
-                                ) : (
-                                  <Clock size={14} color="#64748B" style={{ flexShrink: 0 }} />
-                                )}
+                                <span
+                                  className={`kd-step-node${isRunning ? ' is-running' : isDone ? ' is-done' : ''}`}
+                                  style={{
+                                    width: 20,
+                                    height: 20,
+                                    borderRadius: '50%',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    flexShrink: 0,
+                                    position: 'relative',
+                                    zIndex: 1,
+                                    background: isDone
+                                      ? 'rgba(16, 185, 129, 0.22)'
+                                      : isRunning
+                                        ? 'rgba(56, 189, 248, 0.24)'
+                                        : isFailed
+                                          ? 'rgba(239, 68, 68, 0.2)'
+                                          : 'rgba(15, 23, 42, 0.9)',
+                                    border: `1px solid ${
+                                      isDone
+                                        ? 'rgba(52, 211, 153, 0.65)'
+                                        : isRunning
+                                          ? 'rgba(94, 234, 212, 0.85)'
+                                          : isFailed
+                                            ? 'rgba(248, 113, 113, 0.65)'
+                                            : 'rgba(255, 255, 255, 0.14)'
+                                    }`,
+                                  }}
+                                >
+                                  {isDone ? (
+                                    <CheckCircle2 size={12} color="#34D399" />
+                                  ) : isRunning ? (
+                                    <Loader2 size={11} color="#5EEAD4" className="spin" />
+                                  ) : isFailed || isReview || isStale ? (
+                                    <AlertTriangle size={11} color={statusColor} />
+                                  ) : (
+                                    <span style={{ fontSize: 8.5, fontFamily: 'var(--mono)', fontWeight: 700, color: '#64748B' }}>
+                                      {def.code}
+                                    </span>
+                                  )}
+                                </span>
                                 <span
                                   style={{
-                                    fontSize: 12,
+                                    fontSize: 11.5,
                                     fontWeight: isRunning || isDone ? 600 : 500,
-                                    color: isRunning ? '#FFFFFF' : isDone ? '#E2E8F0' : '#CBD5E1',
+                                    color: isRunning ? '#FFFFFF' : isDone ? '#F1F5F9' : '#CBD5E1',
                                     overflow: 'hidden',
                                     textOverflow: 'ellipsis',
                                     whiteSpace: 'nowrap',
                                   }}
                                 >
-                                  {def.code}. {def.title}
+                                  {def.title}
                                 </span>
                               </div>
 
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                                <span style={{ fontSize: 11, fontWeight: 500, color: statusColor }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                                <span
+                                  style={{
+                                    fontSize: 9.5,
+                                    fontWeight: 700,
+                                    fontFamily: 'var(--mono)',
+                                    color: statusColor,
+                                    background: statusBg,
+                                    border: `1px solid ${statusColor}33`,
+                                    padding: '1px 6px',
+                                    borderRadius: 999,
+                                  }}
+                                >
                                   {statusLabel}
                                 </span>
                                 {def.step === 2 && isDone && (
@@ -4535,6 +4647,24 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   }
                 />
               </div>
+              {/* Visual 6-Stage Live Process Stepper */}
+              <div className="kd-live-stepper">
+                {[
+                  { label: 'Import', done: normalizeLegacyStatus(pipelineSteps[1]?.status) === 'COMPLETED', active: normalizeLegacyStatus(pipelineSteps[1]?.status) === 'RUNNING' },
+                  { label: 'ASR', done: normalizeLegacyStatus(pipelineSteps[2]?.status) === 'COMPLETED', active: normalizeLegacyStatus(pipelineSteps[2]?.status) === 'RUNNING' },
+                  { label: 'Vision', done: normalizeLegacyStatus(pipelineSteps[3]?.status) === 'COMPLETED', active: normalizeLegacyStatus(pipelineSteps[3]?.status) === 'RUNNING' },
+                  { label: 'Recap', done: normalizeLegacyStatus(pipelineSteps[4]?.status) === 'COMPLETED', active: normalizeLegacyStatus(pipelineSteps[4]?.status) === 'RUNNING' || isFixingAllBeats },
+                  { label: 'Voice · SFX', done: normalizeLegacyStatus(pipelineSteps[6]?.status) === 'COMPLETED', active: normalizeLegacyStatus(pipelineSteps[6]?.status) === 'RUNNING' || isSynthesizingVoices || isExtractingBacking },
+                  { label: 'Render', done: normalizeLegacyStatus(pipelineSteps[9]?.status) === 'COMPLETED', active: normalizeLegacyStatus(pipelineSteps[9]?.status) === 'RUNNING' || normalizeLegacyStatus(pipelineSteps[10]?.status) === 'RUNNING' || isAutoDubRunning },
+                ].map((stg) => (
+                  <span
+                    key={stg.label}
+                    className={`kd-live-stepper-pill${stg.active ? ' is-active' : stg.done ? ' is-done' : ''}`}
+                  >
+                    {stg.done ? '✓' : stg.active ? '●' : '○'} {stg.label}
+                  </span>
+                ))}
+              </div>
             </div>
           ) : videoFileUrl ? (
             <div className="kd-smart-coach-bar">
@@ -4733,18 +4863,67 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                           : 'Import any video — AI transcribes dialogue, assigns character voices, and dubs into Khmer at exact original timestamps.'}
                       </div>
                     </div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 6 }}>
-                      <span className="kd-quick-step-pill"><span className="kd-quick-step-num">1</span> Import Video</span>
-                      <span className="kd-quick-step-pill"><span className="kd-quick-step-num">2</span> Run AI Pipeline</span>
-                      <span className="kd-quick-step-pill"><span className="kd-quick-step-num">3</span> Export MP4</span>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 7, width: '100%', maxWidth: 420 }}>
+                      <button
+                        type="button"
+                        className="kd-recipe-card"
+                        onClick={() => {
+                          setAspectRatio('9:16');
+                          setTargetDurationSec(60);
+                          setNarrationStyle('Suspense');
+                          setSelectedVoice('auto-gender');
+                          setSourceAudioMode('sfx_vocal_cut');
+                          setRenderStyle('vivid');
+                          flashToast('Recipe applied: TikTok 9:16 Viral Recap — select your video!');
+                          fileInputRef.current?.click();
+                        }}
+                      >
+                        <span className="kd-recipe-badge" style={{ color: '#9AF2C1' }}>9:16 · 1m</span>
+                        <span className="kd-recipe-title">TikTok Viral</span>
+                        <span className="kd-recipe-sub">Suspense · Vivid · AI SFX</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="kd-recipe-card"
+                        onClick={() => {
+                          setAspectRatio('16:9');
+                          setTargetDurationSec(300);
+                          setNarrationStyle('Cinematic');
+                          setSelectedVoice('auto-gender');
+                          setSourceAudioMode('sfx_vocal_cut');
+                          setRenderStyle('cinematic');
+                          flashToast('Recipe applied: YouTube 16:9 Cinema Recap — select your video!');
+                          fileInputRef.current?.click();
+                        }}
+                      >
+                        <span className="kd-recipe-badge" style={{ color: '#BCA6FF' }}>16:9 · 5m</span>
+                        <span className="kd-recipe-title">YouTube Recap</span>
+                        <span className="kd-recipe-sub">Cinematic · Auto ♂/♀</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="kd-recipe-card"
+                        onClick={() => {
+                          setAspectRatio('16:9');
+                          setSelectedVoice('auto-gender');
+                          setSourceAudioMode('sfx_vocal_cut');
+                          setRenderStyle('clean');
+                          flashToast('Recipe applied: Auto Dub (♂/♀ + AI SFX) — select your video!');
+                          fileInputRef.current?.click();
+                        }}
+                      >
+                        <span className="kd-recipe-badge" style={{ color: '#5EEAD4' }}>♂/♀ Dub</span>
+                        <span className="kd-recipe-title">Auto Dub AI</span>
+                        <span className="kd-recipe-sub">0% Speech · Pure SFX</span>
+                      </button>
                     </div>
                     <button
                       type="button"
                       className="btn btn-primary"
-                      style={{ borderRadius: 12, padding: '9px 18px', fontSize: 12.5, fontWeight: 700, boxShadow: '0 10px 26px rgba(52, 211, 153, 0.28)' }}
+                      style={{ borderRadius: 12, padding: '8px 18px', fontSize: 12, fontWeight: 700, boxShadow: '0 10px 26px rgba(52, 211, 153, 0.28)' }}
                       onClick={() => fileInputRef.current?.click()}
                     >
-                      <Upload size={15} /> Import Video (MP4 · MKV · WebM)
+                      <Upload size={14} /> Import Video (MP4 · MKV · WebM)
                     </button>
                   </div>
                 )}
