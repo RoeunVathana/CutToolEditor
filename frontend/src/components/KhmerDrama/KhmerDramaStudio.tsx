@@ -5131,7 +5131,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                           : 'Import any video — AI transcribes dialogue, assigns character voices, and dubs into Khmer at exact original timestamps.'}
                       </div>
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 7, width: '100%', maxWidth: 420 }}>
+                    <div className="kd-recipe-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 7, width: '100%', maxWidth: 420 }}>
                       <button
                         type="button"
                         className="kd-recipe-card"
@@ -7505,7 +7505,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 </button>
               )}
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
+            <div className="kd-export-files-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
               <button type="button" className="btn btn-secondary btn-sm" style={{ padding: '6px 4px', fontSize: 11 }} disabled={segments.length === 0} onClick={() => downloadTextFile(serializeDramaToSrt(segments, true), 'khmer_subtitles.srt')}>
                 <Download size={12} /> .SRT
               </button>
@@ -7524,7 +7524,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 <span>Render Visual Style</span>
                 <span style={{ fontFamily: 'var(--mono)', fontSize: 10.5, color: '#9AF2C1', textTransform: 'uppercase' }}>{renderStyle.replace('_', ' ')}</span>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 5 }}>
+              <div className="kd-export-styles-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 5 }}>
                 {([
                   { id: 'clean', label: 'Clean', swatch: 'linear-gradient(135deg, #CBD5E1, #64748B)' },
                   { id: 'cinematic', label: 'Cinematic', swatch: 'linear-gradient(135deg, #0EA5E9, #1E293B)' },
@@ -7668,7 +7668,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 </div>
               </div>
             )}
-            <div style={{ display: 'grid', gridTemplateColumns: onSendToVideoEditor ? '1fr 1fr' : '1fr', gap: 8 }}>
+            <div className="kd-export-secondary-grid" style={{ display: 'grid', gridTemplateColumns: onSendToVideoEditor ? '1fr 1fr' : '1fr', gap: 8 }}>
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
