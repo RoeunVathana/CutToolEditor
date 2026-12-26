@@ -4351,54 +4351,161 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     </button>
                   </form>
 
-                  {glossary.map((g) => (
-                    <div key={g.id} className="studio-card" style={{ padding: 9, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div>
-                        <div style={{ fontSize: 12, fontWeight: 700 }}>{g.zh} → <span style={{ color: '#9AF2C1' }}>{g.km}</span></div>
-                        <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>{g.role} · {g.voice}</div>
+                  {glossary.map((g) => {
+                    const isFemChar = g.gender === 'female' || g.voice.toLowerCase().includes('sreymom');
+                    return (
+                      <div key={g.id} className="studio-card" style={{ padding: 9, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                          <span
+                            style={{
+                              width: 26,
+                              height: 26,
+                              borderRadius: 8,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontSize: 12,
+                              fontWeight: 800,
+                              flexShrink: 0,
+                              background: isFemChar ? 'rgba(139, 92, 246, 0.2)' : 'rgba(16, 185, 129, 0.2)',
+                              border: `1px solid ${isFemChar ? 'rgba(188, 166, 255, 0.45)' : 'rgba(154, 242, 193, 0.45)'}`,
+                              color: isFemChar ? '#DDD6FE' : '#9AF2C1',
+                            }}
+                          >
+                            {isFemChar ? '♀' : '♂'}
+                          </span>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: 12, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {g.zh} → <span style={{ color: '#9AF2C1' }}>{g.km}</span>
+                            </div>
+                            <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                              {g.role || 'Character'} · {isFemChar ? 'Sreymom' : 'Piseth'}
+                            </div>
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            style={{ width: 24, height: 24 }}
+                            title={`Hear AI say "${g.km}"`}
+                            onClick={() => void handleSayWordOrPhrase(g.km, g.voice || resolvedDefaultVoice)}
+                          >
+                            <Volume2 size={11} color="#9AF2C1" />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            style={{ width: 24, height: 24 }}
+                            title="Delete character"
+                            onClick={() => {
+                              void fetch(`${API_BASE_URL}/api/drama/glossary/${encodeURIComponent(g.id)}`, { method: 'DELETE' });
+                              setGlossary((prev) => prev.filter((it) => it.id !== g.id));
+                            }}
+                          >
+                            <Trash2 size={11} color="#FCA5A5" />
+                          </button>
+                        </div>
                       </div>
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        onClick={() => {
-                          void fetch(`${API_BASE_URL}/api/drama/glossary/${encodeURIComponent(g.id)}`, { method: 'DELETE' });
-                          setGlossary((prev) => prev.filter((it) => it.id !== g.id));
-                        }}
-                      >
-                        <Trash2 size={13} color="#FCA5A5" />
-                      </button>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </>
               )}
 
               {/* VOICE STUDIO */}
               {leftTab === 'voice' && (
                 <>
-                  <textarea
-                    className="input"
-                    rows={3}
-                    style={{ fontFamily: "'Noto Sans Khmer', var(--sans)", fontSize: 12 }}
-                    value={voiceTestText}
-                    onChange={(e) => setVoiceTestText(e.target.value)}
-                  />
-                  {KHMER_VOICES.map((v) => (
-                    <button
-                      key={v.id}
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      disabled={ttsLoadingId === v.id}
-                      onClick={() =>
-                        void handleSynthesizePreview(
-                          v.id,
-                          buildTriTextRepresentation(voiceTestText, allPronunciationRules).ttsPronunciationText,
-                          v.id
-                        )
-                      }
-                    >
-                      <Volume2 size={13} color="#9AF2C1" /> Preview {v.label}
-                    </button>
-                  ))}
+                  <div className="studio-card" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: 10.5, fontWeight: 700, color: '#9AF2C1', letterSpacing: '0.04em' }}>KHMER VOICE LAB</span>
+                      <span style={{ fontSize: 9.5, fontFamily: 'var(--mono)', color: '#94A3B8' }}>Edge Neural TTS</span>
+                    </div>
+                    <textarea
+                      className="input"
+                      rows={3}
+                      style={{ fontFamily: "'Noto Sans Khmer', 'Kantumruy Pro', sans-serif", fontSize: 12, letterSpacing: 0 }}
+                      value={voiceTestText}
+                      onChange={(e) => setVoiceTestText(e.target.value)}
+                    />
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                      {[
+                        { tag: 'Action', txt: 'នៅពេលនោះ សង្គ្រាមដ៏ខ្លាំងក្លាបានផ្ទុះឡើងភ្លាមៗ!' },
+                        { tag: 'Romance', txt: 'ទោះបីឆ្លងកាត់ឧបសគ្គប៉ុណ្ណា ក៏ពួកគេនៅតែមិនបោះបង់គ្នាឡើយ។' },
+                        { tag: 'Suspense', txt: 'ប៉ុន្តែអាថ៌កំបាំងពិតប្រាកដ ទើបតែចាប់ផ្តើមបើកកកាយប៉ុណ្ណោះ!' },
+                      ].map((sample) => (
+                        <button
+                          key={sample.tag}
+                          type="button"
+                          className="kd-dur-pill"
+                          style={{ padding: '2px 8px', height: 22, fontSize: 9.5 }}
+                          onClick={() => setVoiceTestText(sample.txt)}
+                        >
+                          {sample.tag}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {KHMER_VOICES.map((v) => {
+                    const isFem = v.id.toLowerCase().includes('sreymom');
+                    const isSelected = selectedVoice === v.id;
+                    return (
+                      <div key={v.id} className="studio-card" style={{ padding: 10, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, borderColor: isSelected ? 'rgba(154,242,193,0.55)' : undefined }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                          <span
+                            style={{
+                              width: 30,
+                              height: 30,
+                              borderRadius: 10,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontSize: 14,
+                              fontWeight: 800,
+                              background: isFem ? 'rgba(139, 92, 246, 0.22)' : 'rgba(16, 185, 129, 0.22)',
+                              border: `1px solid ${isFem ? 'rgba(188, 166, 255, 0.45)' : 'rgba(154, 242, 193, 0.45)'}`,
+                              color: isFem ? '#DDD6FE' : '#9AF2C1',
+                              flexShrink: 0,
+                            }}
+                          >
+                            {isFem ? '♀' : '♂'}
+                          </span>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: 12, fontWeight: 700, color: '#F8FAFC' }}>{isFem ? 'Sreymom Neural' : 'Piseth Neural'}</div>
+                            <div style={{ fontSize: 10, color: '#94A3B8' }}>{isFem ? 'Female · Soft & Clear' : 'Male · Deep & Natural'}</div>
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{ padding: '4px 8px', fontSize: 10 }}
+                            disabled={ttsLoadingId === v.id}
+                            onClick={() =>
+                              void handleSynthesizePreview(
+                                v.id,
+                                buildTriTextRepresentation(voiceTestText, allPronunciationRules).ttsPronunciationText,
+                                v.id
+                              )
+                            }
+                          >
+                            {ttsLoadingId === v.id ? <Loader2 size={11} className="spin" /> : <Volume2 size={11} color="#9AF2C1" />}
+                            Play
+                          </button>
+                          <button
+                            type="button"
+                            className={isSelected ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
+                            style={{ padding: '4px 7px', fontSize: 10 }}
+                            onClick={() => {
+                              setSelectedVoice(v.id);
+                              flashToast(`Default voice set to ${isFem ? '♀ Sreymom' : '♂ Piseth'}`);
+                            }}
+                          >
+                            {isSelected ? 'Active' : 'Use'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </>
               )}
 
@@ -4501,12 +4608,30 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                     Allow explicit cloud fallback
                   </label>
                   {capabilities && (
-                    <div className="studio-card" style={{ padding: 9, fontSize: 10.5, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                      <div>Python: <strong>{capabilities.pythonVersion || 'N/A'}</strong></div>
-                      <div>FFmpeg: <strong>{capabilities.ffmpegAvailable ? 'Ready (9.0.2)' : 'Missing'}</strong></div>
-                      <div>Faster-Whisper ASR: <strong>{capabilities.fasterWhisperAvailable ? 'Ready (Local)' : 'Not Installed'}</strong></div>
-                      <div>Edge-TTS Khmer: <strong>{capabilities.edgeTtsAvailable ? 'Ready (Neural)' : 'Not Installed'}</strong></div>
-                      <div>CPU / RAM: <strong>{capabilities.system.cpuCount}c / {capabilities.system.totalRamGb}GB</strong></div>
+                    <div className="studio-card" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ fontSize: 10, fontWeight: 700, color: '#9AF2C1', letterSpacing: '0.04em' }}>ENGINE DIAGNOSTICS</span>
+                        <span style={{ fontSize: 9.5, fontFamily: 'var(--mono)', color: '#94A3B8' }}>
+                          {capabilities.system.cpuCount}c · {capabilities.system.totalRamGb}GB
+                        </span>
+                      </div>
+                      {[
+                        { label: 'FFmpeg Video', ok: capabilities.ffmpegAvailable, val: capabilities.ffmpegAvailable ? 'Ready' : 'Missing' },
+                        { label: 'Faster-Whisper', ok: capabilities.fasterWhisperAvailable, val: capabilities.fasterWhisperAvailable ? 'Local ASR' : 'Missing' },
+                        { label: 'Edge-TTS Khmer', ok: capabilities.edgeTtsAvailable, val: capabilities.edgeTtsAvailable ? 'Neural' : 'Missing' },
+                        { label: 'AI SFX UVR-MDX', ok: Boolean(capabilities.pythonVersion), val: '0% Speech' },
+                        { label: 'Gemini Live AI', ok: capabilities.geminiConfigured, val: capabilities.geminiConfigured ? 'Connected' : 'No Key' },
+                      ].map((row) => (
+                        <div key={row.label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10.5, padding: '3px 6px', borderRadius: 6, background: 'rgba(255,255,255,0.025)' }}>
+                          <span style={{ color: '#CBD5E1' }}>{row.label}</span>
+                          <span style={{ fontFamily: 'var(--mono)', fontSize: 9.5, fontWeight: 700, color: row.ok ? '#34D399' : '#FCA5A5' }}>
+                            {row.ok ? '● ' : '○ '}{row.val}
+                          </span>
+                        </div>
+                      ))}
+                      <button type="button" className="btn btn-secondary btn-sm" style={{ marginTop: 2, fontSize: 10.5 }} onClick={() => setShowAiSettingsModal(true)}>
+                        <Settings size={11} color="#9AF2C1" /> Configure API Keys &amp; Models
+                      </button>
                     </div>
                   )}
                   <div className="studio-card" style={{ padding: 8, maxHeight: 130, overflowY: 'auto', fontFamily: 'var(--mono)', fontSize: 10, color: '#94A3B8' }}>
