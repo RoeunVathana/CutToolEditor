@@ -3494,7 +3494,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   </div>
 
                   {/* Clean Sleek AI Processing Pipeline Card */}
-                  <div className="kd-pipeline-card" style={{ marginTop: 2 }}>
+                  <div className={`kd-pipeline-card${isRunningPipeline ? ' is-active-run' : ''}`} style={{ marginTop: 2 }}>
                     {/* Card Header */}
                     <div
                       style={{
@@ -5003,6 +5003,34 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 </>
               )}
 
+              {/* Floating Cinema Live Beat HUD Pill (top-left of Preview Monitor) */}
+              {(videoFileUrl || previewVideoUrl) && activeRecapBeat && previewModeSource !== 'compare' && (
+                <div className="kd-stage-live-hud" aria-hidden="true">
+                  <span
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: '50%',
+                      background: isPlaying ? '#34D399' : '#94A3B8',
+                      boxShadow: isPlaying ? '0 0 8px #34D399' : 'none',
+                    }}
+                  />
+                  <span style={{ color: '#F8FAFC', fontWeight: 700 }}>
+                    Scene {Math.max(1, recapSegments.findIndex((r) => r.segment_id === activeRecapBeat.segment_id) + 1)}/{recapSegments.length}
+                  </span>
+                  <span style={{ color: 'rgba(255,255,255,0.22)' }}>·</span>
+                  <span style={{ color: (activeRecapBeat.voice || '').includes('Sreymom') ? '#DDD6FE' : '#9AF2C1', fontWeight: 600 }}>
+                    {(activeRecapBeat.voice || '').includes('Sreymom') ? '♀ Sreymom' : '♂ Piseth'}
+                  </span>
+                  {activeRecapBeat.emotion && (
+                    <>
+                      <span style={{ color: 'rgba(255,255,255,0.22)' }}>·</span>
+                      <span style={{ color: '#94A3B8', textTransform: 'capitalize' }}>{activeRecapBeat.emotion}</span>
+                    </>
+                  )}
+                </div>
+              )}
+
               {/* Floating Delete Video Container button right on the Preview Monitor */}
               {(videoFileUrl || previewVideoUrl) && (
                 <button
@@ -5847,6 +5875,49 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                       Expand
                     </button>
                   </div>
+                  {/* Live Beat Intelligence Meter (Word count · Est. Duration · Clean Khmer Score) */}
+                  {(() => {
+                    const txt = activeRecapBeat.narration_km || '';
+                    const issueHits = (txt.match(/[\u4E00-\u9FFF]+|[\u0E00-\u0E7F]+|[A-Za-z]{2,}|\d[\d,.]*/g) || []).length;
+                    const purity = Math.max(0, Math.min(100, 100 - issueHits * 15));
+                    const estSec = Math.max(1, Number((activeRecapBeat.estimated_duration_ms / 1000).toFixed(1)));
+                    return (
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 5,
+                          padding: '7px 9px',
+                          borderRadius: 9,
+                          background: 'rgba(8, 12, 22, 0.78)',
+                          border: '1px solid rgba(255, 255, 255, 0.08)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 10, fontFamily: 'var(--mono)' }}>
+                          <span style={{ color: '#94A3B8' }}>
+                            {activeBeatWordChips.length} words · ~{estSec}s
+                          </span>
+                          <span style={{ color: purity === 100 ? '#34D399' : '#FBBF24', fontWeight: 700 }}>
+                            {purity === 100 ? '✓ 100% Clean Khmer' : `⚠ ${issueHits} issue(s) · ${purity}%`}
+                          </span>
+                        </div>
+                        <div style={{ height: 4, borderRadius: 999, background: 'rgba(255,255,255,0.07)', overflow: 'hidden' }}>
+                          <div
+                            style={{
+                              width: `${purity}%`,
+                              height: '100%',
+                              borderRadius: 999,
+                              background:
+                                purity === 100
+                                  ? 'linear-gradient(90deg, #34D399, #9AF2C1)'
+                                  : 'linear-gradient(90deg, #F59E0B, #FDE68A)',
+                              transition: 'width 220ms ease',
+                            }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })()}
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
@@ -6852,6 +6923,10 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                 window.addEventListener('pointercancel', onUp);
               }}
             >
+              {/* Floating Hover/Scrub Timecode Capsule */}
+              <div className="kd-playhead-tooltip" aria-hidden="true">
+                {formatClockShort(playheadMs)}
+              </div>
               {/* Tactile Top CapCut Playhead Head */}
               <div
                 className="kd-playhead-cap"
