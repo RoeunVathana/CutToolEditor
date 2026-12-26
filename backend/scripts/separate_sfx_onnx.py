@@ -157,7 +157,7 @@ def separate_instrumental_sfx(
         opts.intra_op_num_threads = threads
     else:
         cpu_count = os.cpu_count() or 4
-        opts.intra_op_num_threads = max(2, min(12, cpu_count))
+        opts.intra_op_num_threads = max(2, min(4, cpu_count // 2))
 
     providers = ort.get_available_providers()
     preferred = [p for p in ["CUDAExecutionProvider", "DmlExecutionProvider", "CPUExecutionProvider"] if p in providers]

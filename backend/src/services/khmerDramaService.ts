@@ -2360,6 +2360,7 @@ export function getRenderStyleFfmpegFilter(style?: RenderVisualStyle): string | 
 export type SourceAudioMixMode = 'sfx_vocal_cut' | 'soft_bgm' | 'muted';
 
 const inFlightVocalSeparations = new Map<string, Promise<boolean>>();
+let uvrGlobalMutex: Promise<void> = Promise.resolve();
 
 function getUvrOnnxPaths(): { scriptPath: string; modelPath: string } {
   const backendRoot = path.resolve(__dirname, '..', '..');
@@ -2372,6 +2373,7 @@ function getUvrOnnxPaths(): { scriptPath: string; modelPath: string } {
 /**
  * Runs real neural AI vocal separation (UVR-MDX-NET-Inst_HQ_3 ONNX) to strip 98%+ of human
  * speech (both mono & stereo) while preserving crisp movie Sound Effects (SFX) & BGM.
+ * Uses a global single-slot mutex + 180s safety cap so concurrent imports never exhaust RAM/CPU.
  */
 export async function runAiVocalRemovalSfx(
   inputPath: string,
@@ -2386,17 +2388,31 @@ export async function runAiVocalRemovalSfx(
   if (existing) return existing;
 
   const task = (async (): Promise<boolean> => {
+    const prev = uvrGlobalMutex;
+    let release!: () => void;
+    uvrGlobalMutex = new Promise<void>((res) => {
+      release = res;
+    });
+    await prev;
     try {
+      // Skip CPU ONNX if input clip is excessively long (> 5 min) so renders never hang for 30+ min
+      try {
+        const p = await probeMediaWithFfmpeg(inputPath);
+        if (p.durationSec > 300) return false;
+      } catch {
+        // proceed if probe fails
+      }
       const pyExe = process.platform === 'win32' ? 'python' : 'python3';
       await execFileAsync(
         pyExe,
         [scriptPath, '--input', inputPath, '--output', outputPath, '--model', modelPath],
-        { timeout: 600000, maxBuffer: 8 * 1024 * 1024 }
+        { timeout: 180000, maxBuffer: 8 * 1024 * 1024 }
       );
       return fs.existsSync(outputPath) && fs.statSync(outputPath).size > 1000;
     } catch {
       return false;
     } finally {
+      release();
       inFlightVocalSeparations.delete(dedupKey);
     }
   })();
@@ -4602,7 +4618,9 @@ export async function extractBackingTrackAndWaveform(params: {
     cached = true;
     usedAiUvr = mode === 'sfx_vocal_cut';
   } else {
-    if (mode === 'sfx_vocal_cut') {
+    // Only auto-run CPU UVR-MDX-Net on short videos (<= 2 min) for background preview backing;
+    // longer movies use fast FFmpeg vocal-cut (1.5s) for preview, while Recap renders run full UVR on the cut clips!
+    if (mode === 'sfx_vocal_cut' && probe.durationSec <= 120) {
       usedAiUvr = await runAiVocalRemovalSfx(sourceVideoPath, backingFullPath);
     }
     if (!usedAiUvr) {

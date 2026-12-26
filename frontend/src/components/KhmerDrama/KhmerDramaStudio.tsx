@@ -3035,8 +3035,10 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     }
   }, [customPronunciationRules]);
 
+  // Only foreground user-triggered jobs show the main Processing HUD & elapsed timer
+  // (background preview backing extraction runs quietly on its own button without hijacking the HUD!)
   const isAnyAiJobActive =
-    isRunningPipeline || isAutoDubRunning || isSynthesizingVoices || isExtractingBacking || isRemovingChineseText || isFixingAllBeats;
+    isRunningPipeline || isAutoDubRunning || isSynthesizingVoices || isRemovingChineseText || isFixingAllBeats;
 
   useEffect(() => {
     if (!isAnyAiJobActive) return;
@@ -3222,10 +3224,13 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     };
   }, []);
 
-  // Auto-load vocal-cut SFX/BGM backing track when an existing uploaded video is restored
+  // Auto-load vocal-cut SFX/BGM backing track ONLY once when an existing uploaded video is restored from draft
+  const autoBackingRequestedForRef = useRef<string>('');
   useEffect(() => {
     if (!videoFileUrl || !videoFileUrl.includes('/uploads/media/')) return;
-    if (backingAudioUrl) return;
+    if (backingAudioUrl || isUploadingMedia || isExtractingBacking) return;
+    if (autoBackingRequestedForRef.current === videoFileUrl) return;
+    autoBackingRequestedForRef.current = videoFileUrl;
     let active = true;
     void apiPost<{
       data: { backingAudioUrl: string | null };
@@ -3242,7 +3247,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     return () => {
       active = false;
     };
-  }, [videoFileUrl, backingAudioUrl]);
+  }, [videoFileUrl, backingAudioUrl, isUploadingMedia, isExtractingBacking]);
 
   // Sync AI vocal-removed SFX/BGM backing track (0% original speech!) for BOTH Recap & Auto Dub in live Source preview
   useEffect(() => {
