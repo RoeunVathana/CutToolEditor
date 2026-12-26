@@ -403,6 +403,7 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [stageZoom, setStageZoom] = useState<number>(1);
   const [timelineZoom, setTimelineZoom] = useState<number>(1);
+  const [followPlayhead, setFollowPlayhead] = useState<boolean>(true);
   const [timelineTool, setTimelineTool] = useState<'select' | 'razor'>('select');
   const [timelineMarkers, setTimelineMarkers] = useState<number[]>([]);
   const [selectedTimelineItem, setSelectedTimelineItem] = useState<{
@@ -3046,6 +3047,19 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
     return () => window.clearInterval(id);
   }, [isAnyAiJobActive]);
   const displayedElapsedSec = isAnyAiJobActive ? processingElapsedSec : 0;
+
+  // Smart Timeline Auto-Follow: smoothly keeps playhead centered in view when zoomed & playing
+  useEffect(() => {
+    if (!followPlayhead || !isPlaying || timelineZoom <= 1.05) return;
+    const scroller = timelineScrollRef.current;
+    if (!scroller) return;
+    const dur = Math.max(1000, activePreviewDurationMs);
+    const ratio = Math.max(0, Math.min(1, playheadMs / dur));
+    const targetX = ratio * Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+    if (Math.abs(scroller.scrollLeft - targetX) > 48) {
+      scroller.scrollLeft = targetX;
+    }
+  }, [followPlayhead, isPlaying, timelineZoom, playheadMs, activePreviewDurationMs]);
 
   const beatsWithWordIssues = useMemo(
     () =>
@@ -6437,6 +6451,20 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
             </span>
             <button
               type="button"
+              className={followPlayhead ? 'btn btn-secondary btn-sm' : 'btn btn-ghost btn-sm'}
+              style={{
+                padding: '2px 7px',
+                fontSize: 10,
+                color: followPlayhead ? '#9AF2C1' : '#94A3B8',
+                borderColor: followPlayhead ? 'rgba(154, 242, 193, 0.35)' : undefined,
+              }}
+              title="Auto-follow playhead while playing zoomed timeline"
+              onClick={() => setFollowPlayhead((v) => !v)}
+            >
+              Follow
+            </button>
+            <button
+              type="button"
               className="btn btn-ghost btn-sm"
               style={{ padding: '2px 6px', fontSize: 10 }}
               title="Fit Timeline Zoom (Shift+Z)"
@@ -7135,28 +7163,29 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 5 }}>
                 {([
-                  { id: 'clean', label: 'Clean' },
-                  { id: 'cinematic', label: 'Cinematic' },
-                  { id: 'vivid', label: 'Vivid' },
-                  { id: 'warm_drama', label: 'Warm' },
-                  { id: 'cool_noir', label: 'Noir' },
+                  { id: 'clean', label: 'Clean', swatch: 'linear-gradient(135deg, #CBD5E1, #64748B)' },
+                  { id: 'cinematic', label: 'Cinematic', swatch: 'linear-gradient(135deg, #0EA5E9, #1E293B)' },
+                  { id: 'vivid', label: 'Vivid', swatch: 'linear-gradient(135deg, #34D399, #F59E0B)' },
+                  { id: 'warm_drama', label: 'Warm', swatch: 'linear-gradient(135deg, #FB923C, #B45309)' },
+                  { id: 'cool_noir', label: 'Noir', swatch: 'linear-gradient(135deg, #6366F1, #0F172A)' },
                 ] as const).map((st) => (
                   <button
                     key={st.id}
                     type="button"
                     className={`kd-dur-pill${renderStyle === st.id ? ' active' : ''}`}
-                    style={{ fontSize: 10.5, padding: '6px 4px' }}
+                    style={{ fontSize: 10.5, padding: '6px 4px', gap: 5 }}
                     disabled={isRenderingMp4}
                     onClick={() => setRenderStyle(st.id)}
                   >
-                    {st.label}
+                    <span className="kd-swatch-dot" style={{ background: st.swatch }} />
+                    <span>{st.label}</span>
                   </button>
                 ))}
               </div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
               <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>FFmpeg Output Resolution ({aspectRatio})</span>
-              <div className="pill-tabs" style={{ padding: 2 }}>
+              <div className="pill-tabs kd-segmented-tray">
                 {(['720p', '1080p', '4k'] as const).map((resOpt) => (
                   <button
                     key={resOpt}
@@ -7169,6 +7198,21 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
                   </button>
                 ))}
               </div>
+            </div>
+            {/* Live Export Spec Summary Chips */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, fontSize: 10, fontFamily: 'var(--mono)' }}>
+              <span className="badge" style={{ color: '#9AF2C1', background: 'rgba(154,242,193,0.09)' }}>
+                {aspectRatio} · {exportResolution.toUpperCase()}
+              </span>
+              <span className="badge" style={{ color: '#CBD5E1', background: 'rgba(255,255,255,0.05)' }}>
+                {sourceAudioMode === 'muted' || bgmDuckPercent === 0 ? 'SFX Muted' : `AI SFX ${bgmDuckPercent}%`}
+              </span>
+              <span className="badge" style={{ color: mutedTracks.subtitles ? '#94A3B8' : '#FDE68A', background: 'rgba(255,255,255,0.05)' }}>
+                {mutedTracks.subtitles ? 'Subtitles Hidden' : `Subtitles ${subtitlePos} (${subtitleFontSize}px)`}
+              </span>
+              <span className="badge" style={{ color: '#BCA6FF', background: 'rgba(188,166,255,0.09)' }}>
+                {encoderChoice}
+              </span>
             </div>
             {isRenderingMp4 && (
               <div className="kd-render-card">
@@ -7450,8 +7494,11 @@ export const KhmerDramaStudio: React.FC<KhmerDramaStudioProps> = ({
       )}
 
       {toastMsg && (
-        <div style={{ position: 'fixed', top: 68, right: 20, zIndex: 120, maxWidth: 440, padding: '9px 14px', borderRadius: 12, background: 'rgba(13, 19, 31, 0.96)', border: '1px solid rgba(154, 242, 193, 0.45)', color: '#9AF2C1', fontSize: 12, fontWeight: 600, boxShadow: '0 14px 36px rgba(0,0,0,0.55)', wordBreak: 'break-word' }}>
-          {toastMsg}
+        <div className="kd-toast-pill" role="status" aria-live="polite">
+          <span className="kd-toast-icon">
+            <Sparkles size={12} color="#9AF2C1" />
+          </span>
+          <span>{toastMsg}</span>
         </div>
       )}
     </div>
